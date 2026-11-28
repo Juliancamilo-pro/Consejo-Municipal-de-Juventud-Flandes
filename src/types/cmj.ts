@@ -720,6 +720,9 @@ export interface PortalNotification {
     | 'relevo_cancelado'
     | 'chat_mencion'
     | 'chat_privado'
+    | 'ciudadano_solicitud'
+    | 'ciudadano_mensaje'
+    | 'ciudadano_estado'
     | 'general';
   title: string;
   message: string;
@@ -933,8 +936,8 @@ export interface HeartToggleResponse {
   count: number;
 }
 
-// Chat Interno CMJ
-export type ChatRoomType = 'general' | 'commission' | 'board' | 'direct';
+// Chat Interno CMJ y Canal Ciudadano
+export type ChatRoomType = 'general' | 'commission' | 'board' | 'direct' | 'citizen';
 
 export type ChatAttachmentKind =
   | 'image'
@@ -991,12 +994,37 @@ export interface ChatReactionSummary {
   users: ChatReactionReactor[];
 }
 
+export type ChatMessageDeliveryStatus = 'sent' | 'delivered' | 'seen';
+
+export interface ChatMessageReceiptDetail {
+  uid: string;
+  fullName: string;
+  recipientType: 'councilor' | 'citizen';
+  sentAt: string;
+  deliveredAt?: string;
+  seenAt?: string;
+}
+
+export interface ChatMessageReceiptSummary {
+  status: ChatMessageDeliveryStatus;
+  sentAt: string;
+  deliveredAt?: string;
+  seenAt?: string;
+  deliveredCount: number;
+  seenCount: number;
+  totalRecipients: number;
+  recipients: ChatMessageReceiptDetail[];
+}
+
 export interface ChatMessage {
   id: string;
   roomId: string;
   senderUid: string;
+  senderType?: 'councilor' | 'citizen';
   senderName: string;
-  senderRoleLabel: RoleLabel;
+  senderRoleLabel: RoleLabel | 'Ciudadano';
+  senderCommissionName?: string;
+  senderVerificado?: boolean;
   senderPhotoUrl?: string;
   senderThumbUrl?: string;
   senderAccentColor?: string;
@@ -1008,6 +1036,7 @@ export interface ChatMessage {
   attachments: ChatAttachment[];
   mentions: string[];
   reactions: ChatReactionSummary[];
+  receiptSummary?: ChatMessageReceiptSummary;
   isPinned?: boolean;
   editedAt?: string;
   deletedAt?: string;
@@ -1023,6 +1052,7 @@ export interface ChatRoomMemberSummary {
   photoUrl?: string;
   thumbUrl?: string;
   accentColor?: string;
+  verificado?: boolean;
   roomRole: 'admin' | 'member';
   online: boolean;
   lastSeenAt?: string;
@@ -1034,6 +1064,8 @@ export interface ChatRoom {
   type: ChatRoomType;
   name: string;
   commissionId: string;
+  citizenCaseId?: string;
+  citizenCase?: CitizenCase | null;
   iconName?: string;
   accentColor?: string;
   directKey?: string | null;
@@ -1075,10 +1107,17 @@ export interface ChatCouncilorItem {
   lastSeenAt?: string;
 }
 
+export interface ChatQuickReply {
+  id: string;
+  label: string;
+  body: string;
+}
+
 export interface ChatPollResponse {
   serverTime: string;
   messages: ChatMessage[];
   reactionsByMessage: Record<string, ChatReactionSummary[]>;
+  receiptUpdates?: Record<string, ChatMessageReceiptSummary>;
   pins: ChatPinItem[];
   typingUsers: Array<{ uid: string; fullName: string }>;
   otherLastReadAt: string;
@@ -1092,6 +1131,100 @@ export interface ChatPollResponse {
     lastMessageSenderName: string;
   }>;
 }
+
+// Fase 1 & 2: Cuentas ciudadanas, casos y avisos legales
+export type CitizenStatus =
+  | 'verificando_correo'
+  | 'pendiente'
+  | 'aprobada'
+  | 'rechazada'
+  | 'suspendida'
+  | 'eliminada';
+
+export interface CitizenAccount {
+  uid: string;
+  fullName: string;
+  email: string;
+  phone: string;
+  occupation: string;
+  neighborhoodOrSchool: string;
+  photoUrl: string;
+  photoMediaId?: string;
+  isMinor: boolean;
+  guardianName: string;
+  guardianPhoneOrId: string;
+  guardianAuthorized: boolean;
+  acceptedTermsAt: string;
+  acceptedDataPolicyAt: string;
+  emailVerified: boolean;
+  status: CitizenStatus;
+  rejectionReason: string;
+  suspensionReason: string;
+  reviewedByName?: string;
+  reviewedAt?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export type CitizenTargetType = 'board' | 'councilor' | 'any';
+export type CitizenCaseStatus = 'recibido' | 'en_tramite' | 'respondido' | 'cerrado';
+
+export interface CitizenCase {
+  id: string;
+  radicado: string;
+  citizenUid?: string;
+  citizenName: string;
+  citizenEmail?: string;
+  citizenOccupation?: string;
+  citizenNeighborhood?: string;
+  citizenPhotoUrl?: string;
+  targetType: CitizenTargetType;
+  targetUid: string;
+  targetName?: string;
+  targetCommissionId?: string;
+  assignedUid: string;
+  assignedName: string;
+  assignedCommissionId?: string;
+  category: string;
+  subject: string;
+  message: string;
+  status: CitizenCaseStatus;
+  roomId: string;
+  dueDate: string;
+  closedAt?: string;
+  closedByName?: string;
+  unreadForCitizen?: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CitizenRecipientOption {
+  uid: string;
+  fullName: string;
+  roleLabel: RoleLabel;
+  commissionId: string;
+  commissionName: string;
+  photoUrl?: string;
+  verificado?: boolean;
+}
+
+export interface CitizenPortalConfig {
+  id: string;
+  daysGeneral: number;
+  daysDocuments: number;
+  daysConsultations: number;
+  showSeenToCitizen: boolean;
+  legalNoticeRegister: string;
+  legalNoticeMailbox: string;
+  legalNoticeChat: string;
+  dataPolicyText: string;
+  quickReplies: ChatQuickReply[];
+  reviewedByLegal: boolean;
+  legalReviewNote: string;
+  updatedByName?: string;
+  updatedAt?: string;
+}
+
 
 
 

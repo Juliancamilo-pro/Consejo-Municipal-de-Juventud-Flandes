@@ -360,6 +360,10 @@ export async function ensureDatabaseTables(): Promise<void> {
           subject TEXT NOT NULL,
           message TEXT NOT NULL,
           category TEXT NOT NULL DEFAULT 'Consulta',
+          target_type TEXT NOT NULL DEFAULT 'board',
+          target_uid TEXT NOT NULL DEFAULT '',
+          radicado TEXT NOT NULL DEFAULT '',
+          citizen_uid TEXT NOT NULL DEFAULT '',
           status TEXT NOT NULL DEFAULT 'nuevo',
           created_at TIMESTAMP NOT NULL DEFAULT NOW()
         )`,
@@ -797,6 +801,7 @@ export async function ensureDatabaseTables(): Promise<void> {
           type TEXT NOT NULL,
           name TEXT NOT NULL,
           commission_id TEXT NOT NULL DEFAULT '',
+          citizen_case_id TEXT NOT NULL DEFAULT '',
           direct_key TEXT UNIQUE,
           last_message_at TEXT NOT NULL DEFAULT '',
           last_message_preview TEXT NOT NULL DEFAULT '',
@@ -823,12 +828,14 @@ export async function ensureDatabaseTables(): Promise<void> {
           id TEXT PRIMARY KEY,
           room_id TEXT NOT NULL,
           sender_uid TEXT NOT NULL,
+          sender_type TEXT NOT NULL DEFAULT 'councilor',
           kind TEXT NOT NULL DEFAULT 'text',
           body TEXT NOT NULL DEFAULT '',
           reply_to_id TEXT NOT NULL DEFAULT '',
           forwarded_from JSONB DEFAULT NULL,
           attachments JSONB NOT NULL DEFAULT '[]'::jsonb,
           mentions JSONB NOT NULL DEFAULT '[]'::jsonb,
+          sent_at TEXT NOT NULL DEFAULT '',
           edited_at TEXT NOT NULL DEFAULT '',
           deleted_at TEXT NOT NULL DEFAULT '',
           created_at TIMESTAMP NOT NULL DEFAULT NOW()
@@ -874,6 +881,108 @@ export async function ensureDatabaseTables(): Promise<void> {
           created_at TIMESTAMP NOT NULL DEFAULT NOW()
         )`,
       ],
+      [
+        'chat_message_receipts',
+        `CREATE TABLE IF NOT EXISTS chat_message_receipts (
+          message_id TEXT NOT NULL,
+          recipient_uid TEXT NOT NULL,
+          recipient_type TEXT NOT NULL DEFAULT 'councilor',
+          sent_at TEXT NOT NULL,
+          delivered_at TEXT NOT NULL DEFAULT '',
+          seen_at TEXT NOT NULL DEFAULT '',
+          PRIMARY KEY (message_id, recipient_uid)
+        )`,
+      ],
+      [
+        'citizen_accounts',
+        `CREATE TABLE IF NOT EXISTS citizen_accounts (
+          uid TEXT PRIMARY KEY,
+          full_name TEXT NOT NULL,
+          email TEXT NOT NULL UNIQUE,
+          password_hash TEXT NOT NULL,
+          phone TEXT NOT NULL DEFAULT '',
+          occupation TEXT NOT NULL,
+          neighborhood_or_school TEXT NOT NULL,
+          photo_url TEXT NOT NULL DEFAULT '',
+          photo_media_id TEXT NOT NULL DEFAULT '',
+          is_minor BOOLEAN NOT NULL DEFAULT false,
+          guardian_name TEXT NOT NULL DEFAULT '',
+          guardian_phone_or_id TEXT NOT NULL DEFAULT '',
+          guardian_authorized BOOLEAN NOT NULL DEFAULT false,
+          accepted_terms_at TEXT NOT NULL DEFAULT '',
+          accepted_data_policy_at TEXT NOT NULL DEFAULT '',
+          email_verified BOOLEAN NOT NULL DEFAULT false,
+          status TEXT NOT NULL DEFAULT 'verificando_correo',
+          rejection_reason TEXT NOT NULL DEFAULT '',
+          suspension_reason TEXT NOT NULL DEFAULT '',
+          reviewed_by_uid TEXT NOT NULL DEFAULT '',
+          reviewed_by_name TEXT NOT NULL DEFAULT '',
+          reviewed_at TEXT NOT NULL DEFAULT '',
+          deleted_at TEXT NOT NULL DEFAULT '',
+          created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )`,
+      ],
+      [
+        'citizen_tokens',
+        `CREATE TABLE IF NOT EXISTS citizen_tokens (
+          id TEXT PRIMARY KEY,
+          citizen_uid TEXT NOT NULL,
+          email TEXT NOT NULL,
+          purpose TEXT NOT NULL,
+          token_hash TEXT NOT NULL,
+          expires_at TEXT NOT NULL,
+          used_at TEXT NOT NULL DEFAULT '',
+          created_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )`,
+      ],
+      [
+        'citizen_portal_config',
+        `CREATE TABLE IF NOT EXISTS citizen_portal_config (
+          id TEXT PRIMARY KEY,
+          days_general INTEGER NOT NULL DEFAULT 15,
+          days_documents INTEGER NOT NULL DEFAULT 10,
+          days_consultations INTEGER NOT NULL DEFAULT 30,
+          show_seen_to_citizen BOOLEAN NOT NULL DEFAULT true,
+          legal_notice_register TEXT NOT NULL,
+          legal_notice_mailbox TEXT NOT NULL,
+          legal_notice_chat TEXT NOT NULL,
+          data_policy_text TEXT NOT NULL,
+          quick_replies JSONB NOT NULL DEFAULT '[]'::jsonb,
+          reviewed_by_legal BOOLEAN NOT NULL DEFAULT false,
+          legal_review_note TEXT NOT NULL DEFAULT '',
+          updated_by_uid TEXT NOT NULL DEFAULT '',
+          updated_by_name TEXT NOT NULL DEFAULT '',
+          updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )`,
+      ],
+      [
+        'citizen_cases',
+        `CREATE TABLE IF NOT EXISTS citizen_cases (
+          id TEXT PRIMARY KEY,
+          radicado TEXT NOT NULL UNIQUE,
+          citizen_uid TEXT NOT NULL,
+          citizen_name TEXT NOT NULL,
+          citizen_email TEXT NOT NULL,
+          target_type TEXT NOT NULL DEFAULT 'board',
+          target_uid TEXT NOT NULL DEFAULT '',
+          target_commission_id TEXT NOT NULL DEFAULT '',
+          assigned_uid TEXT NOT NULL DEFAULT '',
+          assigned_name TEXT NOT NULL DEFAULT '',
+          assigned_commission_id TEXT NOT NULL DEFAULT '',
+          category TEXT NOT NULL,
+          subject TEXT NOT NULL,
+          message TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'recibido',
+          room_id TEXT NOT NULL UNIQUE,
+          due_date TEXT NOT NULL DEFAULT '',
+          closed_at TEXT NOT NULL DEFAULT '',
+          closed_by_uid TEXT NOT NULL DEFAULT '',
+          closed_by_name TEXT NOT NULL DEFAULT '',
+          created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )`,
+      ],
     ];
 
     try {
@@ -888,7 +997,7 @@ export async function ensureDatabaseTables(): Promise<void> {
         }
       }
 
-      // Índices críticos de chat (solo si no existen aún en pg_indexes)
+      // Índices críticos de chat y canal ciudadano (solo si no existen aún en pg_indexes)
       const idxRes = await pool
         .query<{ indexname: string }>(
           `SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()`
@@ -907,6 +1016,30 @@ export async function ensureDatabaseTables(): Promise<void> {
         [
           'chat_media_access_room_idx',
           `CREATE INDEX IF NOT EXISTS chat_media_access_room_idx ON chat_media_access (room_id)`,
+        ],
+        [
+          'chat_msg_receipts_msg_idx',
+          `CREATE INDEX IF NOT EXISTS chat_msg_receipts_msg_idx ON chat_message_receipts (message_id)`,
+        ],
+        [
+          'chat_msg_receipts_recipient_idx',
+          `CREATE INDEX IF NOT EXISTS chat_msg_receipts_recipient_idx ON chat_message_receipts (recipient_uid)`,
+        ],
+        [
+          'citizen_accounts_status_idx',
+          `CREATE INDEX IF NOT EXISTS citizen_accounts_status_idx ON citizen_accounts (status)`,
+        ],
+        [
+          'citizen_tokens_uid_purpose_idx',
+          `CREATE INDEX IF NOT EXISTS citizen_tokens_uid_purpose_idx ON citizen_tokens (citizen_uid, purpose)`,
+        ],
+        [
+          'citizen_cases_citizen_idx',
+          `CREATE INDEX IF NOT EXISTS citizen_cases_citizen_idx ON citizen_cases (citizen_uid)`,
+        ],
+        [
+          'citizen_cases_status_idx',
+          `CREATE INDEX IF NOT EXISTS citizen_cases_status_idx ON citizen_cases (status)`,
         ],
       ];
       for (const [idxName, idxSql] of chatIndexes) {
@@ -961,6 +1094,13 @@ export async function ensureDatabaseTables(): Promise<void> {
         ['votes.winner_name', `ALTER TABLE votes ADD COLUMN IF NOT EXISTS winner_name TEXT NOT NULL DEFAULT ''`],
         ['votes.tied_candidate_uids', `ALTER TABLE votes ADD COLUMN IF NOT EXISTS tied_candidate_uids JSONB NOT NULL DEFAULT '[]'::jsonb`],
         ['votes.parent_vote_id', `ALTER TABLE votes ADD COLUMN IF NOT EXISTS parent_vote_id TEXT NOT NULL DEFAULT ''`],
+        ['contact_messages.target_type', `ALTER TABLE contact_messages ADD COLUMN IF NOT EXISTS target_type TEXT NOT NULL DEFAULT 'board'`],
+        ['contact_messages.target_uid', `ALTER TABLE contact_messages ADD COLUMN IF NOT EXISTS target_uid TEXT NOT NULL DEFAULT ''`],
+        ['contact_messages.radicado', `ALTER TABLE contact_messages ADD COLUMN IF NOT EXISTS radicado TEXT NOT NULL DEFAULT ''`],
+        ['contact_messages.citizen_uid', `ALTER TABLE contact_messages ADD COLUMN IF NOT EXISTS citizen_uid TEXT NOT NULL DEFAULT ''`],
+        ['chat_rooms.citizen_case_id', `ALTER TABLE chat_rooms ADD COLUMN IF NOT EXISTS citizen_case_id TEXT NOT NULL DEFAULT ''`],
+        ['chat_messages.sender_type', `ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS sender_type TEXT NOT NULL DEFAULT 'councilor'`],
+        ['chat_messages.sent_at', `ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS sent_at TEXT NOT NULL DEFAULT ''`],
       ];
 
       for (const [key, alterSql] of columnPatches) {

@@ -2,17 +2,22 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowLeft,
+  ArrowUp,
   Bell,
   BellOff,
+  CheckCircle2,
   FolderKanban,
   Forward,
   Globe2,
+  Inbox,
   Info,
   Loader2,
   Pin,
+  Scale,
   Search,
   Shield,
   Upload,
+  UserCheck,
   X,
 } from 'lucide-react';
 import { apiRequest } from '../../../lib/apiClient';
@@ -20,9 +25,14 @@ import type {
   ChatAttachment,
   ChatMessage,
   ChatPinItem,
+  ChatQuickReply,
   ChatRoom,
   ChatRoomMemberSummary,
+  CitizenCaseStatus,
+  Commission,
+  PublicCouncilor,
 } from '../../../types/cmj';
+import { VerifiedBadge } from '../../VerifiedBadge';
 import { AvatarBadge } from '../../public/AvatarBadge';
 import { Composer } from './Composer';
 import { MessageBubble } from './MessageBubble';
@@ -77,12 +87,22 @@ export function ConversationView({
   onSendMessage,
   onEditMessage,
   onDeleteMessage,
+  onDeleteAttachment,
   onForwardMessage,
   onToggleReaction,
   onTogglePin,
+  onViewProfile,
   onPreviewMedia,
   onCopySuccess,
   onError,
+  firstUnreadMessageId = null,
+  quickReplies = [],
+  legalNoticeChat = '',
+  councilors = [],
+  commissions = [],
+  onMarkMessagesSeen,
+  onUpdateCaseStatus,
+  onReassignCase,
 }: {
   room: ChatRoom;
   rooms: ChatRoom[];
@@ -109,18 +129,34 @@ export function ConversationView({
   }) => Promise<void>;
   onEditMessage: (messageId: string, nextBody: string) => Promise<void>;
   onDeleteMessage: (messageId: string) => Promise<void>;
+  onDeleteAttachment: (messageId: string, attachmentId: string) => Promise<void>;
   onForwardMessage: (messageId: string, targetRoomId: string) => Promise<void>;
   onToggleReaction: (messageId: string, emojiKey: string, currentlyReacted: boolean) => Promise<void>;
   onTogglePin: (message: ChatMessage) => Promise<void>;
-  onPreviewMedia: (att: ChatAttachment, senderName: string) => void;
+  onViewProfile: (uid: string) => void;
+  onPreviewMedia: (att: ChatAttachment, msg: ChatMessage) => void;
   onCopySuccess: () => void;
   onError: (msg: string) => void;
+  firstUnreadMessageId?: string | null;
+  quickReplies?: ChatQuickReply[];
+  legalNoticeChat?: string;
+  councilors?: PublicCouncilor[];
+  commissions?: Commission[];
+  onMarkMessagesSeen?: (roomId: string, messageIds: string[]) => void;
+  onUpdateCaseStatus?: (caseId: string, status: CitizenCaseStatus) => Promise<void>;
+  onReassignCase?: (
+    caseId: string,
+    target: { targetUid?: string; targetCommissionId?: string }
+  ) => Promise<void>;
 }) {
   const [replyingTo, setReplyingTo] = useState<ChatMessage | null>(null);
   const [editingMessage, setEditingMessage] = useState<ChatMessage | null>(null);
   const [forwardingMessage, setForwardingMessage] = useState<ChatMessage | null>(null);
   const [forwardingBusy, setForwardingBusy] = useState<string | null>(null);
-  const [confirmDeleteMsg, setConfirmDeleteMsg] = useState<ChatMessage | null>(null);
+  const [confirmDeleteTarget, setConfirmDeleteTarget] = useState<{
+    message: ChatMessage;
+    attachment?: ChatAttachment;
+  } | null>(null);
   const [deletingBusy, setDeletingBusy] = useState(false);
 
   const [searchOpen, setSearchOpen] = useState(false);
@@ -131,31 +167,46 @@ export function ConversationView({
 
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [unseenBelow, setUnseenBelow] = useState(0);
+  const [unreadBannerDismissed, setUnreadBannerDismissed] = useState(false);
   const [dragOverlay, setDragOverlay] = useState(false);
   const [droppedFiles, setDroppedFiles] = useState<File[] | null>(null);
   const [pinIndex, setPinIndex] = useState(0);
+
+  // Gestión caso ciudadano
+  const [caseStatusBusy, setCaseStatusBusy] = useState(false);
+  const [showLegalStrip, setShowLegalStrip] = useState(false);
+  const [reassignOpen, setReassignOpen] = useState(false);
+  const [reassignMode, setReassignMode] = useState<'councilor' | 'commission'>('councilor');
+  const [reassignTargetUid, setReassignTargetUid] = useState('');
+  const [reassignCommId, setReassignCommId] = useState('');
+  const [reassignBusy, setReassignBusy] = useState(false);
 
   const feedRef = useRef<HTMLDivElement | null>(null);
   const prevRoomIdRef = useRef<string>(room.id);
   const prevMsgCountRef = useRef<number>(messages.length);
   const nearBottomRef = useRef<boolean>(true);
+  const seenQueueRef = useRef<Set<string>>(new Set());
+  const seenTimerRef = useRef<number | null>(null);
 
   const canModerate = room.myRole === 'admin' || canModerateGlobal;
-  const isGroupRoom = room.type !== 'direct';
 
   // Reset UI local al cambiar de sala
   useEffect(() => {
     setReplyingTo(null);
     setEditingMessage(null);
     setForwardingMessage(null);
-    setConfirmDeleteMsg(null);
+    setConfirmDeleteTarget(null);
     setSearchOpen(false);
     setSearchQuery('');
     setSearchResults([]);
     setHighlightedMsgId(null);
     setShowScrollBottom(false);
     setUnseenBelow(0);
+    setUnreadBannerDismissed(false);
+    setReassignOpen(false);
+    setShowLegalStrip(false);
     setPinIndex(0);
+    seenQueueRef.current.clear();
     nearBottomRef.current = true;
     prevRoomIdRef.current = room.id;
   }, [room.id]);
@@ -182,6 +233,67 @@ export function ConversationView({
     }
     prevMsgCountRef.current = messages.length;
   }, [messages, myUid, room.id]);
+
+  // IntersectionObserver para registrar mensajes entrantes realmente vistos en pantalla
+  useEffect(() => {
+    if (!onMarkMessagesSeen || !feedRef.current) return;
+    const rootEl = feedRef.current;
+
+    const flushSeen = () => {
+      if (document.visibilityState !== 'visible') return;
+      const ids = Array.from(seenQueueRef.current);
+      if (ids.length === 0) return;
+      seenQueueRef.current.clear();
+      onMarkMessagesSeen(room.id, ids);
+    };
+
+    const scheduleFlush = () => {
+      if (seenTimerRef.current !== null) window.clearTimeout(seenTimerRef.current);
+      seenTimerRef.current = window.setTimeout(flushSeen, 450);
+    };
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (document.visibilityState !== 'visible') return;
+        let added = false;
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const target = entry.target as HTMLElement;
+          const msgId = target.dataset.msgId;
+          if (msgId) {
+            seenQueueRef.current.add(msgId);
+            added = true;
+          }
+        }
+        if (added) scheduleFlush();
+      },
+      { root: rootEl, threshold: 0.45 }
+    );
+
+    const nodes = rootEl.querySelectorAll('[data-msg-id][data-incoming="1"]');
+    nodes.forEach((n) => observer.observe(n));
+
+    const onVisChange = () => {
+      if (document.visibilityState === 'visible') {
+        nodes.forEach((n) => {
+          const rect = n.getBoundingClientRect();
+          const rootRect = rootEl.getBoundingClientRect();
+          if (rect.bottom > rootRect.top && rect.top < rootRect.bottom) {
+            const msgId = (n as HTMLElement).dataset.msgId;
+            if (msgId) seenQueueRef.current.add(msgId);
+          }
+        });
+        scheduleFlush();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisChange);
+
+    return () => {
+      observer.disconnect();
+      document.removeEventListener('visibilitychange', onVisChange);
+      if (seenTimerRef.current !== null) window.clearTimeout(seenTimerRef.current);
+    };
+  }, [room.id, messages, onMarkMessagesSeen]);
 
   // Búsqueda dentro de la sala
   useEffect(() => {
@@ -246,15 +358,19 @@ export function ConversationView({
 
   const activePin = pins.length > 0 ? pins[pinIndex % pins.length] : null;
 
+  const citizenCase = room.type === 'citizen' ? room.citizenCase || null : null;
+
   const statusText =
     typingUsers.length > 0
       ? typingUsers.length === 1
         ? `${typingUsers[0].fullName.split(' ')[0]} está escribiendo...`
         : `${typingUsers.length} consejeros están escribiendo...`
+      : room.type === 'citizen' && citizenCase
+      ? `Radicado ${citizenCase.radicado} · ${citizenCase.category}`
       : room.type === 'direct' && room.otherMember
-      ? room.otherMember.online
-        ? 'En línea'
-        : formatLastSeenShort(room.otherMember.lastSeenAt)
+      ? `${room.otherMember.roleLabel} · ${
+          room.otherMember.online ? 'En línea' : formatLastSeenShort(room.otherMember.lastSeenAt)
+        } · Ver perfil`
       : `${room.memberCount} integrantes`;
 
   return (
@@ -301,50 +417,84 @@ export function ConversationView({
           </button>
 
           {room.type === 'direct' && room.otherMember ? (
-            <AvatarBadge
-              name={room.otherMember.fullName}
-              photoUrl={room.otherMember.photoUrl}
-              thumbUrl={room.otherMember.thumbUrl}
-              accentColor={room.otherMember.accentColor}
-              statusIndicator={room.otherMember.online ? 'active' : 'inactive'}
-              size="sm"
-            />
-          ) : (
-            <div
-              className="h-9 w-9 rounded-2xl flex items-center justify-center shrink-0 text-white"
-              style={{
-                backgroundColor:
-                  room.type === 'general'
-                    ? '#047857'
-                    : room.type === 'board'
-                    ? '#003893'
-                    : room.accentColor || '#059669',
-              }}
+            <button
+              type="button"
+              onClick={() => onViewProfile(room.otherMember!.uid)}
+              title={`Ver perfil completo de ${room.otherMember.fullName}`}
+              className="flex items-center gap-2.5 min-w-0 text-left rounded-xl px-1.5 py-1 -my-1 hover:bg-[var(--cmj-surface-muted)] cursor-pointer transition-colors"
             >
-              {room.type === 'general' ? (
-                <Globe2 className="h-4 w-4" />
-              ) : room.type === 'board' ? (
-                <Shield className="h-4 w-4" />
-              ) : (
-                <FolderKanban className="h-4 w-4" />
-              )}
+              <AvatarBadge
+                name={room.otherMember.fullName}
+                photoUrl={room.otherMember.photoUrl}
+                thumbUrl={room.otherMember.thumbUrl}
+                accentColor={room.otherMember.accentColor}
+                statusIndicator={room.otherMember.online ? 'active' : 'inactive'}
+                size="sm"
+              />
+              <div className="min-w-0">
+                <h2 className="text-sm font-extrabold text-[var(--cmj-text)] flex items-center gap-1 truncate">
+                  <span className="truncate">{room.name}</span>
+                  {room.otherMember.verificado && <VerifiedBadge size="xs" />}
+                </h2>
+                <p
+                  className={`text-[11px] truncate ${
+                    typingUsers.length > 0
+                      ? 'text-emerald-700 dark:text-emerald-400 font-semibold'
+                      : 'text-[var(--cmj-text-muted)]'
+                  }`}
+                >
+                  {statusText}
+                </p>
+              </div>
+            </button>
+          ) : (
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div
+                className="h-9 w-9 rounded-2xl flex items-center justify-center shrink-0 text-white"
+                style={{
+                  backgroundColor:
+                    room.type === 'general'
+                      ? '#047857'
+                      : room.type === 'board'
+                      ? '#003893'
+                      : room.type === 'citizen'
+                      ? '#0f766e'
+                      : room.accentColor || '#059669',
+                }}
+              >
+                {room.type === 'general' ? (
+                  <Globe2 className="h-4 w-4" />
+                ) : room.type === 'board' ? (
+                  <Shield className="h-4 w-4" />
+                ) : room.type === 'citizen' ? (
+                  <Inbox className="h-4 w-4" />
+                ) : (
+                  <FolderKanban className="h-4 w-4" />
+                )}
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <h2 className="text-sm font-extrabold text-[var(--cmj-text)] truncate">
+                    {citizenCase ? citizenCase.citizenName : room.name}
+                  </h2>
+                  {citizenCase && (
+                    <span className="shrink-0 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide bg-teal-100 text-teal-800 dark:bg-teal-950/70 dark:text-teal-300">
+                      Ciudadano
+                    </span>
+                  )}
+                </div>
+                <p
+                  className={`text-[11px] truncate ${
+                    typingUsers.length > 0
+                      ? 'text-emerald-700 dark:text-emerald-400 font-semibold'
+                      : 'text-[var(--cmj-text-muted)]'
+                  }`}
+                >
+                  {statusText}
+                </p>
+              </div>
             </div>
           )}
-
-          <div className="min-w-0">
-            <h2 className="text-sm font-extrabold text-[var(--cmj-text)] truncate">
-              {room.name}
-            </h2>
-            <p
-              className={`text-[11px] truncate ${
-                typingUsers.length > 0
-                  ? 'text-emerald-700 dark:text-emerald-400 font-semibold'
-                  : 'text-[var(--cmj-text-muted)]'
-              }`}
-            >
-              {statusText}
-            </p>
-          </div>
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
@@ -437,6 +587,102 @@ export function ConversationView({
         </div>
       )}
 
+      {/* Barra de gestión de caso ciudadano */}
+      {citizenCase && (
+        <div className="border-b border-[var(--cmj-border)] bg-teal-50/70 dark:bg-teal-950/20 px-3 sm:px-4 py-2 space-y-2 shrink-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="min-w-0 space-y-0.5">
+              <p className="font-bold text-[var(--cmj-text)] truncate">
+                {citizenCase.subject}
+              </p>
+              <p className="text-[11px] text-[var(--cmj-text-muted)] truncate">
+                {citizenCase.citizenNeighborhood || 'Flandes'}
+                {citizenCase.citizenOccupation ? ` · ${citizenCase.citizenOccupation}` : ''}
+                {citizenCase.dueDate ? ` · Plazo legal: ${citizenCase.dueDate}` : ''}
+                {citizenCase.assignedName ? ` · Asignado: ${citizenCase.assignedName}` : ''}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              {onUpdateCaseStatus && (
+                <select
+                  disabled={caseStatusBusy}
+                  value={citizenCase.status}
+                  aria-label="Estado del caso ciudadano"
+                  onChange={async (e) => {
+                    const next = e.target.value as CitizenCaseStatus;
+                    setCaseStatusBusy(true);
+                    try {
+                      await onUpdateCaseStatus(citizenCase.id, next);
+                    } finally {
+                      setCaseStatusBusy(false);
+                    }
+                  }}
+                  className="min-h-[34px] rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface)] px-2.5 py-1 text-[11px] font-bold text-[var(--cmj-text)] cursor-pointer disabled:opacity-60"
+                >
+                  <option value="recibido">Recibido</option>
+                  <option value="en_tramite">En trámite</option>
+                  <option value="respondido">Respondido</option>
+                  <option value="cerrado">Cerrado</option>
+                </select>
+              )}
+
+              {onReassignCase && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReassignTargetUid(councilors[0]?.uid || '');
+                    setReassignCommId(commissions[0]?.id || '');
+                    setReassignOpen(true);
+                  }}
+                  className="min-h-[34px] inline-flex items-center gap-1 rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--cmj-text)] hover:bg-[var(--cmj-surface-muted)] cursor-pointer"
+                >
+                  <UserCheck className="h-3.5 w-3.5 text-teal-700 dark:text-teal-400" />
+                  Reasignar
+                </button>
+              )}
+
+              {onUpdateCaseStatus && citizenCase.status !== 'cerrado' && (
+                <button
+                  type="button"
+                  disabled={caseStatusBusy}
+                  onClick={async () => {
+                    setCaseStatusBusy(true);
+                    try {
+                      await onUpdateCaseStatus(citizenCase.id, 'cerrado');
+                    } finally {
+                      setCaseStatusBusy(false);
+                    }
+                  }}
+                  className="min-h-[34px] inline-flex items-center gap-1 rounded-xl bg-teal-700 hover:bg-teal-800 px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer disabled:opacity-60"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  Cerrar caso
+                </button>
+              )}
+
+              {legalNoticeChat && (
+                <button
+                  type="button"
+                  onClick={() => setShowLegalStrip((v) => !v)}
+                  title="Ver aviso legal del canal ciudadano"
+                  className="min-h-[34px] inline-flex items-center gap-1 rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--cmj-text-muted)] hover:text-[var(--cmj-text)] cursor-pointer"
+                >
+                  <Scale className="h-3.5 w-3.5" />
+                  Legal
+                </button>
+              )}
+            </div>
+          </div>
+
+          {showLegalStrip && legalNoticeChat && (
+            <p className="text-[11px] leading-relaxed text-slate-700 dark:text-slate-300 bg-[var(--cmj-surface)] rounded-xl border border-[var(--cmj-border)] p-2.5">
+              {legalNoticeChat}
+            </p>
+          )}
+        </div>
+      )}
+
       {/* Pinned Banner */}
       {activePin && activePin.message && (
         <div className="flex items-center justify-between gap-2 px-3 sm:px-4 py-2 border-b border-[var(--cmj-border)] bg-amber-50/70 dark:bg-amber-950/20 text-xs shrink-0">
@@ -460,6 +706,25 @@ export function ConversationView({
           </button>
         </div>
       )}
+
+      {/* Botón "Ir al primer no leído" */}
+      {firstUnreadMessageId &&
+        !unreadBannerDismissed &&
+        messages.some((m) => m.id === firstUnreadMessageId) && (
+          <div className="flex items-center justify-center px-3 py-1.5 bg-emerald-50 dark:bg-emerald-950/40 border-b border-emerald-200 dark:border-emerald-900/50 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                jumpToMessage(firstUnreadMessageId);
+                setUnreadBannerDismissed(true);
+              }}
+              className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-800 dark:text-emerald-300 hover:underline cursor-pointer"
+            >
+              <ArrowUp className="h-3.5 w-3.5" />
+              Ir al primer mensaje no leído
+            </button>
+          </div>
+        )}
 
       {/* Message List Feed */}
       <div
@@ -522,7 +787,6 @@ export function ConversationView({
                       message={msg}
                       isOwn={msg.senderUid === myUid}
                       showSenderHeader={showSenderHeader}
-                      isGroupRoom={isGroupRoom}
                       canModerate={canModerate}
                       otherLastReadAt={otherLastReadAt}
                       highlighted={highlightedMsgId === msg.id}
@@ -534,12 +798,16 @@ export function ConversationView({
                         setReplyingTo(null);
                         setEditingMessage(m);
                       }}
-                      onDelete={(m) => setConfirmDeleteMsg(m)}
+                      onDelete={(m) => setConfirmDeleteTarget({ message: m })}
+                      onDeleteAttachment={(m, att) =>
+                        setConfirmDeleteTarget({ message: m, attachment: att })
+                      }
                       onForward={(m) => setForwardingMessage(m)}
                       onToggleReaction={(msgId, emojiKey, reacted) =>
                         onToggleReaction(msgId, emojiKey, reacted)
                       }
                       onTogglePin={(m) => onTogglePin(m)}
+                      onViewProfile={onViewProfile}
                       onJumpToMessage={jumpToMessage}
                       onPreviewMedia={onPreviewMedia}
                       onCopySuccess={onCopySuccess}
@@ -565,24 +833,174 @@ export function ConversationView({
         </button>
       )}
 
-      {/* Composer */}
-      <Composer
-        roomId={room.id}
-        myUid={myUid}
-        members={members}
-        replyingTo={replyingTo}
-        editingMessage={editingMessage}
-        onCancelReply={() => setReplyingTo(null)}
-        onCancelEdit={() => setEditingMessage(null)}
-        onSendMessage={async (payload) => {
-          await onSendMessage(payload);
-          setReplyingTo(null);
-        }}
-        onSaveEdit={onEditMessage}
-        onError={onError}
-        externalFiles={droppedFiles}
-        onClearExternalFiles={() => setDroppedFiles(null)}
-      />
+      {/* Composer o aviso de caso cerrado */}
+      {citizenCase?.status === 'cerrado' ? (
+        <div className="border-t border-[var(--cmj-border)] bg-[var(--cmj-surface)] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="text-[var(--cmj-text-muted)]">
+            Este caso ciudadano fue cerrado{citizenCase.closedByName ? ` por ${citizenCase.closedByName}` : ''}.
+          </span>
+          {onUpdateCaseStatus && (
+            <button
+              type="button"
+              disabled={caseStatusBusy}
+              onClick={async () => {
+                setCaseStatusBusy(true);
+                try {
+                  await onUpdateCaseStatus(citizenCase.id, 'en_tramite');
+                } finally {
+                  setCaseStatusBusy(false);
+                }
+              }}
+              className="px-3 py-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-semibold cursor-pointer disabled:opacity-60"
+            >
+              Reabrir a En trámite
+            </button>
+          )}
+        </div>
+      ) : (
+        <Composer
+          roomId={room.id}
+          myUid={myUid}
+          members={members}
+          replyingTo={replyingTo}
+          editingMessage={editingMessage}
+          onCancelReply={() => setReplyingTo(null)}
+          onCancelEdit={() => setEditingMessage(null)}
+          onSendMessage={async (payload) => {
+            await onSendMessage(payload);
+            setReplyingTo(null);
+          }}
+          onSaveEdit={onEditMessage}
+          onError={onError}
+          externalFiles={droppedFiles}
+          onClearExternalFiles={() => setDroppedFiles(null)}
+          quickReplies={quickReplies}
+        />
+      )}
+
+      {/* Modal Reasignar Caso Ciudadano */}
+      {reassignOpen && citizenCase && onReassignCase && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Reasignar caso ciudadano"
+          onClick={() => !reassignBusy && setReassignOpen(false)}
+          className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl border border-[var(--cmj-border)] bg-[var(--cmj-surface)] shadow-2xl p-5 space-y-4"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-extrabold">
+                  Reasignar caso {citizenCase.radicado}
+                </h3>
+                <p className="text-[11px] text-[var(--cmj-text-muted)]">
+                  Asigna el seguimiento a otro consejero o a una comisión del CMJ.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReassignOpen(false)}
+                className="p-1.5 rounded-lg hover:bg-[var(--cmj-surface-muted)] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[var(--cmj-surface-muted)]">
+              <button
+                type="button"
+                onClick={() => setReassignMode('councilor')}
+                className={`py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                  reassignMode === 'councilor'
+                    ? 'bg-[var(--cmj-surface)] shadow-sm text-[var(--cmj-text)]'
+                    : 'text-[var(--cmj-text-muted)]'
+                }`}
+              >
+                A consejero
+              </button>
+              <button
+                type="button"
+                onClick={() => setReassignMode('commission')}
+                className={`py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                  reassignMode === 'commission'
+                    ? 'bg-[var(--cmj-surface)] shadow-sm text-[var(--cmj-text)]'
+                    : 'text-[var(--cmj-text-muted)]'
+                }`}
+              >
+                A comisión
+              </button>
+            </div>
+
+            {reassignMode === 'councilor' ? (
+              <select
+                value={reassignTargetUid}
+                onChange={(e) => setReassignTargetUid(e.target.value)}
+                className="w-full rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] px-3 py-2.5 text-xs"
+              >
+                <option value="">Selecciona un consejero activo...</option>
+                {councilors
+                  .filter((c) => c.active)
+                  .map((c) => (
+                    <option key={c.uid} value={c.uid}>
+                      {c.fullName} — {c.roleLabel} ({c.commissionName || 'Sin comisión'})
+                    </option>
+                  ))}
+              </select>
+            ) : (
+              <select
+                value={reassignCommId}
+                onChange={(e) => setReassignCommId(e.target.value)}
+                className="w-full rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] px-3 py-2.5 text-xs"
+              >
+                <option value="">Selecciona una comisión...</option>
+                {commissions.map((comm) => (
+                  <option key={comm.id} value={comm.id}>
+                    {comm.name}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={reassignBusy}
+                onClick={() => setReassignOpen(false)}
+                className="px-4 py-2 rounded-xl border border-[var(--cmj-border)] text-xs font-semibold cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={
+                  reassignBusy ||
+                  (reassignMode === 'councilor' ? !reassignTargetUid : !reassignCommId)
+                }
+                onClick={async () => {
+                  setReassignBusy(true);
+                  try {
+                    await onReassignCase(
+                      citizenCase.id,
+                      reassignMode === 'councilor'
+                        ? { targetUid: reassignTargetUid }
+                        : { targetCommissionId: reassignCommId }
+                    );
+                    setReassignOpen(false);
+                  } finally {
+                    setReassignBusy(false);
+                  }
+                }}
+                className="px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+              >
+                {reassignBusy ? 'Reasignando...' : 'Confirmar reasignación'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Forward Modal */}
       {forwardingMessage && (
@@ -641,12 +1059,12 @@ export function ConversationView({
       )}
 
       {/* Confirm Delete Modal */}
-      {confirmDeleteMsg && (
+      {confirmDeleteTarget && (
         <div
           role="dialog"
           aria-modal="true"
           aria-label="Confirmar eliminación"
-          onClick={() => setConfirmDeleteMsg(null)}
+          onClick={() => !deletingBusy && setConfirmDeleteTarget(null)}
           className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4"
         >
           <div
@@ -654,16 +1072,36 @@ export function ConversationView({
             className="w-full max-w-sm rounded-2xl border border-[var(--cmj-border)] bg-[var(--cmj-surface)] shadow-2xl p-5 space-y-4"
           >
             <div className="space-y-1">
-              <h3 className="text-sm font-extrabold">¿Eliminar este mensaje?</h3>
+              <h3 className="text-sm font-extrabold">
+                {confirmDeleteTarget.attachment
+                  ? confirmDeleteTarget.attachment.kind === 'image'
+                    ? '¿Eliminar esta foto?'
+                    : confirmDeleteTarget.attachment.kind === 'video'
+                    ? '¿Eliminar este video?'
+                    : confirmDeleteTarget.attachment.kind === 'voice'
+                    ? '¿Eliminar esta nota de voz?'
+                    : confirmDeleteTarget.attachment.kind === 'audio'
+                    ? '¿Eliminar este audio?'
+                    : '¿Eliminar este archivo?'
+                  : '¿Eliminar este mensaje?'}
+              </h3>
               <p className="text-xs text-[var(--cmj-text-muted)]">
-                El contenido y sus adjuntos se retirarán de la conversación para todos los integrantes.
+                {confirmDeleteTarget.attachment
+                  ? `Se retirará «${confirmDeleteTarget.attachment.fileName}» de la conversación para todos los integrantes.${
+                      !confirmDeleteTarget.message.body.trim() &&
+                      confirmDeleteTarget.message.attachments.length <= 1
+                        ? ' Como no tiene texto adicional, el mensaje completo también se eliminará.'
+                        : ''
+                    }`
+                  : 'El contenido y sus adjuntos se retirarán de la conversación para todos los integrantes.'}
               </p>
             </div>
             <div className="flex items-center justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setConfirmDeleteMsg(null)}
-                className="px-4 py-2 rounded-xl border border-[var(--cmj-border)] text-xs font-semibold hover:bg-[var(--cmj-surface-muted)] cursor-pointer"
+                disabled={deletingBusy}
+                onClick={() => setConfirmDeleteTarget(null)}
+                className="px-4 py-2 rounded-xl border border-[var(--cmj-border)] text-xs font-semibold hover:bg-[var(--cmj-surface-muted)] cursor-pointer disabled:opacity-50"
               >
                 Cancelar
               </button>
@@ -673,8 +1111,15 @@ export function ConversationView({
                 onClick={async () => {
                   setDeletingBusy(true);
                   try {
-                    await onDeleteMessage(confirmDeleteMsg.id);
-                    setConfirmDeleteMsg(null);
+                    if (confirmDeleteTarget.attachment) {
+                      await onDeleteAttachment(
+                        confirmDeleteTarget.message.id,
+                        confirmDeleteTarget.attachment.id
+                      );
+                    } else {
+                      await onDeleteMessage(confirmDeleteTarget.message.id);
+                    }
+                    setConfirmDeleteTarget(null);
                   } finally {
                     setDeletingBusy(false);
                   }

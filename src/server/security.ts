@@ -91,6 +91,7 @@ export interface SessionTokenPayload {
   uid: string;
   email: string;
   exp: number;
+  typ?: 'councilor' | 'citizen';
 }
 
 export function signSessionToken(uid: string, email: string): string {
@@ -98,6 +99,7 @@ export function signSessionToken(uid: string, email: string): string {
     uid,
     email,
     exp: Date.now() + 7 * 24 * 60 * 60 * 1000,
+    typ: 'councilor',
   };
   const payloadB64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
   const sig = crypto
@@ -128,6 +130,52 @@ export function verifySessionToken(token: string): SessionTokenPayload | null {
       Buffer.from(payloadB64, 'base64url').toString('utf8')
     ) as SessionTokenPayload;
     if (!parsed.uid || !parsed.email || typeof parsed.exp !== 'number') return null;
+    // Aislamiento estricto: jamás aceptar un token ciudadano como sesión de consejero
+    if (parsed.typ === 'citizen') return null;
+    if (Date.now() > parsed.exp) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function signCitizenSessionToken(uid: string, email: string): string {
+  const payload: SessionTokenPayload = {
+    uid,
+    email,
+    exp: Date.now() + 7 * 24 * 60 * 60 * 1000,
+    typ: 'citizen',
+  };
+  const payloadB64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getRuntimeSessionSecret())
+    .update(`citizen:${payloadB64}`)
+    .digest('base64url');
+  return `${payloadB64}.${sig}`;
+}
+
+export function verifyCitizenSessionToken(token: string): SessionTokenPayload | null {
+  if (!token || !token.includes('.')) return null;
+  const [payloadB64, sig] = token.split('.');
+  if (!payloadB64 || !sig) return null;
+
+  const expectedSig = crypto
+    .createHmac('sha256', getRuntimeSessionSecret())
+    .update(`citizen:${payloadB64}`)
+    .digest('base64url');
+
+  const sigBuf = Buffer.from(sig);
+  const expectedBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+    return null;
+  }
+
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(payloadB64, 'base64url').toString('utf8')
+    ) as SessionTokenPayload;
+    if (!parsed.uid || !parsed.email || typeof parsed.exp !== 'number') return null;
+    if (parsed.typ !== 'citizen') return null;
     if (Date.now() > parsed.exp) return null;
     return parsed;
   } catch {

@@ -17,6 +17,7 @@ import { registerDepartamentalRoutes } from './routes/departamental.ts';
 import { registerCouncilorPublicProfileRoutes } from './routes/councilorPublicProfiles.ts';
 import { registerRoleTermRoutes } from './routes/roleTerms.ts';
 import { registerChatRoutes } from './routes/chat.ts';
+import { registerCitizenRoutes } from './routes/citizenAuthAndPortal.ts';
 
 export { ensureMinimalStructure, ensureServerlessPath, STRUCTURAL_COMMISSIONS_BASE };
 
@@ -99,6 +100,7 @@ export function getApiApp(): express.Express {
   registerCouncilorPublicProfileRoutes(app);
   registerRoleTermRoutes(app);
   registerChatRoutes(app);
+  registerCitizenRoutes(app);
 
   cachedApp = app;
   return app;

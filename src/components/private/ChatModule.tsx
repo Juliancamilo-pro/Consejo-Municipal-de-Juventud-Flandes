@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Loader2, MessageCircle } from 'lucide-react';
+import { Loader2, MessageCircle, X } from 'lucide-react';
 import { apiRequest } from '../../lib/apiClient';
 import { useToast } from '../ToastProvider';
 import type {
@@ -7,9 +7,16 @@ import type {
   ChatMessage,
   ChatPinItem,
   ChatPollResponse,
+  ChatQuickReply,
   ChatRoom,
   ChatRoomMemberSummary,
+  CitizenCaseStatus,
+  Commission,
+  PublicCouncilor,
+  RoleLabel,
 } from '../../types/cmj';
+import { CouncilorProfileModal } from '../public/CouncilorProfileModal';
+import { CitizenAdminModule } from './CitizenAdminModule';
 import { ChatSidebar } from './chat/ChatSidebar';
 import { ConversationView } from './chat/ConversationView';
 import { MediaViewer } from './chat/MediaViewer';
@@ -18,18 +25,25 @@ import { RoomInfoPanel } from './chat/RoomInfoPanel';
 
 export function ChatModule({
   uid,
+  roleLabel = 'Consejero',
   canModerate,
+  publicCouncilors = [],
+  commissions = [],
   initialRoomId,
   onClearInitialRoom,
   onUnreadTotalChange,
 }: {
   uid: string;
+  roleLabel?: RoleLabel;
   canModerate: boolean;
+  publicCouncilors?: PublicCouncilor[];
+  commissions?: Commission[];
   initialRoomId?: string | null;
   onClearInitialRoom?: () => void;
   onUnreadTotalChange?: (total: number) => void;
 }) {
   const { showToast } = useToast();
+  const isLeadership = ['Presidente', 'Vicepresidente', 'Secretario'].includes(roleLabel);
 
   const [rooms, setRooms] = useState<ChatRoom[]>([]);
   const [loadingRooms, setLoadingRooms] = useState(true);
@@ -48,10 +62,27 @@ export function ChatModule({
   const [newChatOpen, setNewChatOpen] = useState(false);
   const [viewerMedia, setViewerMedia] = useState<{
     attachment: ChatAttachment;
+    messageId: string;
+    senderUid: string;
+    senderType?: 'councilor' | 'citizen';
     senderName: string;
+    senderRoleLabel: RoleLabel | 'Ciudadano';
   } | null>(null);
+  const [profileTargetUid, setProfileTargetUid] = useState<string | null>(null);
+  const [pendingAttachmentDelete, setPendingAttachmentDelete] = useState<{
+    messageId: string;
+    attachment: ChatAttachment;
+    resolve: (confirmed: boolean) => void;
+  } | null>(null);
+  const [deletingAttachmentBusy, setDeletingAttachmentBusy] = useState(false);
+  const [filesVersion, setFilesVersion] = useState(0);
+  const [quickReplies, setQuickReplies] = useState<ChatQuickReply[]>([]);
+  const [legalNoticeChat, setLegalNoticeChat] = useState('');
+  const [firstUnreadMessageId, setFirstUnreadMessageId] = useState<string | null>(null);
+  const [citizenAdminOpen, setCitizenAdminOpen] = useState(false);
 
   const lastPollIsoRef = useRef<string>('');
+  const seenSentIdsRef = useRef<Set<string>>(new Set());
   const selectedRoomRef = useRef<string | null>(selectedRoomId);
   selectedRoomRef.current = selectedRoomId;
 
@@ -59,6 +90,66 @@ export function ChatModule({
     () => rooms.find((r) => r.id === selectedRoomId) || null,
     [rooms, selectedRoomId]
   );
+
+  const profileTargetCouncilor = useMemo<PublicCouncilor | null>(() => {
+    if (!profileTargetUid) return null;
+    const fromPublic = publicCouncilors.find((c) => c.uid === profileTargetUid);
+    if (fromPublic) return fromPublic;
+
+    const fromMember = members.find((m) => m.uid === profileTargetUid);
+    if (fromMember) {
+      return {
+        id: fromMember.uid,
+        uid: fromMember.uid,
+        fullName: fromMember.fullName,
+        roleLabel: fromMember.roleLabel,
+        commissionId: fromMember.commissionId,
+        commissionName: fromMember.commissionName,
+        photoUrl: fromMember.photoUrl,
+        photoThumbUrl: fromMember.thumbUrl,
+        active: true,
+        verificado: fromMember.verificado,
+      };
+    }
+
+    const fromRoomOther = rooms.find((r) => r.otherMember?.uid === profileTargetUid)?.otherMember;
+    if (fromRoomOther) {
+      return {
+        id: fromRoomOther.uid,
+        uid: fromRoomOther.uid,
+        fullName: fromRoomOther.fullName,
+        roleLabel: fromRoomOther.roleLabel,
+        commissionId: fromRoomOther.commissionId,
+        commissionName: fromRoomOther.commissionName,
+        photoUrl: fromRoomOther.photoUrl,
+        photoThumbUrl: fromRoomOther.thumbUrl,
+        active: true,
+        verificado: fromRoomOther.verificado,
+      };
+    }
+
+    const fromMsg = messages.find((m) => m.senderUid === profileTargetUid);
+    if (
+      fromMsg &&
+      fromMsg.senderType !== 'citizen' &&
+      fromMsg.senderRoleLabel !== 'Ciudadano'
+    ) {
+      return {
+        id: fromMsg.senderUid,
+        uid: fromMsg.senderUid,
+        fullName: fromMsg.senderName,
+        roleLabel: fromMsg.senderRoleLabel as RoleLabel,
+        commissionId: '',
+        commissionName: fromMsg.senderCommissionName || '',
+        photoUrl: fromMsg.senderPhotoUrl,
+        photoThumbUrl: fromMsg.senderThumbUrl,
+        active: true,
+        verificado: fromMsg.senderVerificado,
+      };
+    }
+
+    return null;
+  }, [profileTargetUid, publicCouncilors, members, rooms, messages]);
 
   const fetchRooms = useCallback(async () => {
     try {
@@ -84,6 +175,18 @@ export function ChatModule({
   useEffect(() => {
     fetchRooms();
   }, [fetchRooms]);
+
+  useEffect(() => {
+    apiRequest<{ quickReplies?: ChatQuickReply[]; legalNoticeChat?: string }>(
+      '/api/chat/quick-replies',
+      { skipRefresh: true }
+    )
+      .then((res) => {
+        if (Array.isArray(res.quickReplies)) setQuickReplies(res.quickReplies);
+        if (res.legalNoticeChat) setLegalNoticeChat(res.legalNoticeChat);
+      })
+      .catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     if (initialRoomId) {
@@ -118,18 +221,36 @@ export function ChatModule({
     [onUnreadTotalChange]
   );
 
+  const handleMarkMessagesSeen = useCallback(async (roomId: string, messageIds: string[]) => {
+    const fresh = messageIds.filter((id) => !seenSentIdsRef.current.has(id));
+    if (fresh.length === 0) return;
+    fresh.forEach((id) => seenSentIdsRef.current.add(id));
+    try {
+      await apiRequest(`/api/chat/rooms/${roomId}/seen`, {
+        method: 'POST',
+        body: { messageIds: fresh },
+        skipRefresh: true,
+      });
+    } catch {
+      fresh.forEach((id) => seenSentIdsRef.current.delete(id));
+    }
+  }, []);
+
   // Cargar historial y miembros al cambiar de sala
   useEffect(() => {
     if (!selectedRoomId) return;
     let active = true;
     setLoadingMessages(true);
     setTypingUsers([]);
+    setFirstUnreadMessageId(null);
     setInfoOpen(false);
+    seenSentIdsRef.current.clear();
 
     Promise.all([
       apiRequest<{
         messages: ChatMessage[];
         hasMore: boolean;
+        firstUnreadMessageId?: string | null;
         pins: ChatPinItem[];
         otherLastReadAt: string;
         serverTime: string;
@@ -144,6 +265,7 @@ export function ChatModule({
         const loaded = msgRes.messages || [];
         setMessages(loaded);
         setHasMore(Boolean(msgRes.hasMore));
+        setFirstUnreadMessageId(msgRes.firstUnreadMessageId || null);
         setPins(msgRes.pins || []);
         setOtherLastReadAt(msgRes.otherLastReadAt || '');
         lastPollIsoRef.current = msgRes.serverTime || new Date().toISOString();
@@ -243,6 +365,7 @@ export function ChatModule({
         const merged = Array.from(byId.values()).map((m) => ({
           ...m,
           reactions: poll.reactionsByMessage[m.id] ?? m.reactions,
+          receiptSummary: poll.receiptUpdates?.[m.id] ?? m.receiptSummary,
         }));
         merged.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
         return merged;
@@ -366,11 +489,71 @@ export function ChatModule({
         )
       );
       setPins((prev) => prev.filter((p) => p.messageId !== messageId));
+      setViewerMedia((prev) => (prev && prev.messageId === messageId ? null : prev));
+      setFilesVersion((v) => v + 1);
       fetchRooms();
+      showToast('Mensaje eliminado del chat', 'info');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'No se pudo eliminar el mensaje.', 'error');
     }
   };
+
+  const handleDeleteAttachment = useCallback(
+    async (messageId: string, attachmentId: string): Promise<boolean> => {
+      try {
+        const res = await apiRequest<{
+          ok: boolean;
+          deletedWholeMessage: boolean;
+          deletedAt?: string;
+          message?: ChatMessage;
+        }>(`/api/chat/messages/${messageId}/attachments/${attachmentId}`, {
+          method: 'DELETE',
+          skipRefresh: true,
+        });
+
+        if (res.deletedWholeMessage) {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === messageId
+                ? {
+                    ...m,
+                    deletedAt: res.deletedAt || new Date().toISOString(),
+                    body: '',
+                    attachments: [],
+                    reactions: [],
+                    isPinned: false,
+                  }
+                : m
+            )
+          );
+          setPins((prev) => prev.filter((p) => p.messageId !== messageId));
+        } else if (res.message) {
+          setMessages((prev) => prev.map((m) => (m.id === messageId ? res.message! : m)));
+        }
+
+        setViewerMedia((prev) =>
+          prev && prev.messageId === messageId && prev.attachment.id === attachmentId ? null : prev
+        );
+        setFilesVersion((v) => v + 1);
+        fetchRooms();
+        showToast('Archivo eliminado del chat', 'info');
+        return true;
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'No se pudo eliminar el archivo.', 'error');
+        return false;
+      }
+    },
+    [fetchRooms, showToast]
+  );
+
+  const requestConfirmDeleteAttachment = useCallback(
+    (messageId: string, attachment: ChatAttachment): Promise<boolean> => {
+      return new Promise((resolve) => {
+        setPendingAttachmentDelete({ messageId, attachment, resolve });
+      });
+    },
+    []
+  );
 
   const handleForwardMessage = async (messageId: string, targetRoomId: string) => {
     try {
@@ -475,6 +658,40 @@ export function ChatModule({
     }
   };
 
+  const handleUpdateCaseStatus = async (caseId: string, status: CitizenCaseStatus) => {
+    try {
+      await apiRequest(`/api/chat/citizen-cases/${caseId}/status`, {
+        method: 'PATCH',
+        body: { status },
+        skipRefresh: true,
+      });
+      await fetchRooms();
+      showToast('Estado del caso actualizado', 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'No se pudo actualizar el estado.', 'error');
+    }
+  };
+
+  const handleReassignCase = async (
+    caseId: string,
+    target: { targetUid?: string; targetCommissionId?: string }
+  ) => {
+    try {
+      const res = await apiRequest<{ assignedName?: string }>(
+        `/api/chat/citizen-cases/${caseId}/reassign`,
+        {
+          method: 'PATCH',
+          body: target,
+          skipRefresh: true,
+        }
+      );
+      await fetchRooms();
+      showToast(`Caso reasignado a ${res.assignedName || 'destinatario'}`, 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'No se pudo reasignar el caso.', 'error');
+    }
+  };
+
   return (
     <div className="cmj-card overflow-hidden h-[calc(100dvh-9.5rem)] lg:h-[calc(100dvh-7.5rem)] min-h-[480px] flex relative">
       {/* Sidebar: siempre visible en desktop, o cuando no hay sala seleccionada en móvil */}
@@ -493,6 +710,8 @@ export function ChatModule({
             selectedRoomId={selectedRoomId}
             onSelectRoom={(roomId) => setSelectedRoomId(roomId)}
             onOpenNewChat={() => setNewChatOpen(true)}
+            isLeadership={isLeadership}
+            onOpenCitizenAdmin={() => setCitizenAdminOpen(true)}
           />
         )}
       </div>
@@ -522,20 +741,40 @@ export function ChatModule({
               onSendMessage={handleSendMessage}
               onEditMessage={handleEditMessage}
               onDeleteMessage={handleDeleteMessage}
+              onDeleteAttachment={async (messageId, attachmentId) => {
+                await handleDeleteAttachment(messageId, attachmentId);
+              }}
               onForwardMessage={handleForwardMessage}
               onToggleReaction={handleToggleReaction}
               onTogglePin={handleTogglePin}
-              onPreviewMedia={(attachment, senderName) =>
-                setViewerMedia({ attachment, senderName })
+              onViewProfile={(targetUid) => setProfileTargetUid(targetUid)}
+              onPreviewMedia={(attachment, msg) =>
+                setViewerMedia({
+                  attachment,
+                  messageId: msg.id,
+                  senderUid: msg.senderUid,
+                  senderType: msg.senderType,
+                  senderName: msg.senderName,
+                  senderRoleLabel: msg.senderRoleLabel,
+                })
               }
               onCopySuccess={() => showToast('Texto copiado al portapapeles', 'info')}
               onError={(msg) => showToast(msg, 'error')}
+              firstUnreadMessageId={firstUnreadMessageId}
+              quickReplies={quickReplies}
+              legalNoticeChat={legalNoticeChat}
+              councilors={publicCouncilors}
+              commissions={commissions}
+              onMarkMessagesSeen={handleMarkMessagesSeen}
+              onUpdateCaseStatus={handleUpdateCaseStatus}
+              onReassignCase={handleReassignCase}
             />
           </div>
 
           {infoOpen && (
             <RoomInfoPanel
               room={selectedRoom}
+              myUid={uid}
               members={members}
               pins={pins}
               canModerate={selectedRoom.myRole === 'admin' || canModerate}
@@ -551,9 +790,18 @@ export function ChatModule({
                   el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
                 }, 60);
               }}
-              onPreviewMedia={(attachment, senderName) =>
-                setViewerMedia({ attachment, senderName })
+              onViewProfile={(targetUid) => setProfileTargetUid(targetUid)}
+              onPreviewMedia={(file) =>
+                setViewerMedia({
+                  attachment: file,
+                  messageId: file.messageId,
+                  senderUid: file.senderUid,
+                  senderName: file.senderName,
+                  senderRoleLabel: file.senderRoleLabel,
+                })
               }
+              onDeleteAttachment={requestConfirmDeleteAttachment}
+              filesRefreshKey={filesVersion}
               onClose={() => setInfoOpen(false)}
             />
           )}
@@ -582,8 +830,145 @@ export function ChatModule({
       <MediaViewer
         attachment={viewerMedia?.attachment || null}
         senderName={viewerMedia?.senderName}
+        senderRoleLabel={viewerMedia?.senderRoleLabel}
+        canDelete={
+          viewerMedia
+            ? viewerMedia.senderUid === uid ||
+              Boolean(selectedRoom && selectedRoom.myRole === 'admin') ||
+              canModerate
+            : false
+        }
+        onDelete={
+          viewerMedia
+            ? () => {
+                void requestConfirmDeleteAttachment(viewerMedia.messageId, viewerMedia.attachment);
+              }
+            : undefined
+        }
+        onViewProfile={
+          viewerMedia &&
+          viewerMedia.senderType !== 'citizen' &&
+          viewerMedia.senderRoleLabel !== 'Ciudadano'
+            ? () => {
+                const target = viewerMedia.senderUid;
+                setViewerMedia(null);
+                setProfileTargetUid(target);
+              }
+            : undefined
+        }
         onClose={() => setViewerMedia(null)}
       />
+
+      {pendingAttachmentDelete && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirmar eliminación de archivo"
+          onClick={() => {
+            if (!deletingAttachmentBusy) {
+              pendingAttachmentDelete.resolve(false);
+              setPendingAttachmentDelete(null);
+            }
+          }}
+          className="fixed inset-0 z-[60] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-2xl border border-[var(--cmj-border)] bg-[var(--cmj-surface)] shadow-2xl p-5 space-y-4"
+          >
+            <div className="space-y-1">
+              <h3 className="text-sm font-extrabold">
+                {pendingAttachmentDelete.attachment.kind === 'image'
+                  ? '¿Eliminar esta foto?'
+                  : pendingAttachmentDelete.attachment.kind === 'video'
+                  ? '¿Eliminar este video?'
+                  : pendingAttachmentDelete.attachment.kind === 'voice'
+                  ? '¿Eliminar esta nota de voz?'
+                  : pendingAttachmentDelete.attachment.kind === 'audio'
+                  ? '¿Eliminar este audio?'
+                  : '¿Eliminar este archivo?'}
+              </h3>
+              <p className="text-xs text-[var(--cmj-text-muted)]">
+                Se retirará «{pendingAttachmentDelete.attachment.fileName}» del chat para todos los integrantes.
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={deletingAttachmentBusy}
+                onClick={() => {
+                  pendingAttachmentDelete.resolve(false);
+                  setPendingAttachmentDelete(null);
+                }}
+                className="px-4 py-2 rounded-xl border border-[var(--cmj-border)] text-xs font-semibold hover:bg-[var(--cmj-surface-muted)] cursor-pointer disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={deletingAttachmentBusy}
+                onClick={async () => {
+                  setDeletingAttachmentBusy(true);
+                  try {
+                    const ok = await handleDeleteAttachment(
+                      pendingAttachmentDelete.messageId,
+                      pendingAttachmentDelete.attachment.id
+                    );
+                    pendingAttachmentDelete.resolve(ok);
+                    setPendingAttachmentDelete(null);
+                  } finally {
+                    setDeletingAttachmentBusy(false);
+                  }
+                }}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {deletingAttachmentBusy ? 'Eliminando...' : 'Eliminar'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {profileTargetCouncilor && (
+        <CouncilorProfileModal
+          councilor={profileTargetCouncilor}
+          commissions={commissions}
+          initialHeartCount={0}
+          initialHearted={false}
+          viewerUid={uid}
+          onClose={() => setProfileTargetUid(null)}
+          onHeartChange={() => {}}
+        />
+      )}
+
+      {citizenAdminOpen && isLeadership && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Moderación de cuentas ciudadanas"
+          onClick={() => setCitizenAdminOpen(false)}
+          className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-5xl max-h-[92dvh] overflow-y-auto rounded-3xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-4 sm:p-6 shadow-2xl space-y-4"
+          >
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
+              <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
+                Cuentas Ciudadanas y Configuración Legal
+              </h3>
+              <button
+                type="button"
+                onClick={() => setCitizenAdminOpen(false)}
+                className="min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center hover:bg-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <CitizenAdminModule />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

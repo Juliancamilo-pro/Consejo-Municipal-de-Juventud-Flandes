@@ -10,7 +10,7 @@ import {
   timestamp,
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
-import type { ChatAttachment, ChatForwardedMeta } from '../types/cmj.ts';
+import type { ChatAttachment, ChatForwardedMeta, ChatQuickReply } from '../types/cmj.ts';
 
 // Cuentas de acceso interno (contraseña hasheada con scrypt en servidor, cero MFA/2FA)
 export const users = pgTable('users', {
@@ -251,6 +251,10 @@ export const contactMessages = pgTable('contact_messages', {
   subject: text('subject').notNull(),
   message: text('message').notNull(),
   category: text('category').notNull().default('Consulta'),
+  targetType: text('target_type').notNull().default('board'),
+  targetUid: text('target_uid').notNull().default(''),
+  radicado: text('radicado').notNull().default(''),
+  citizenUid: text('citizen_uid').notNull().default(''),
   status: text('status').notNull().default('nuevo'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
@@ -698,14 +702,15 @@ export const roleTerms = pgTable('role_terms', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
-// Salas del Chat Interno CMJ (General, Comisiones 1-5, Mesa Directiva, Directos 1 a 1)
+// Salas del Chat Interno CMJ (General, Comisiones 1-5, Mesa Directiva, Directos 1 a 1, Casos Ciudadanos)
 export const chatRooms = pgTable(
   'chat_rooms',
   {
     id: text('id').primaryKey(),
-    type: text('type').notNull(), // 'general' | 'commission' | 'board' | 'direct'
+    type: text('type').notNull(), // 'general' | 'commission' | 'board' | 'direct' | 'citizen'
     name: text('name').notNull(),
     commissionId: text('commission_id').notNull().default(''),
+    citizenCaseId: text('citizen_case_id').notNull().default(''),
     directKey: text('direct_key'),
     lastMessageAt: text('last_message_at').notNull().default(''),
     lastMessagePreview: text('last_message_preview').notNull().default(''),
@@ -733,19 +738,21 @@ export const chatMembers = pgTable(
   ]
 );
 
-// Mensajes del Chat Interno CMJ
+// Mensajes del Chat Interno CMJ y Casos Ciudadanos
 export const chatMessages = pgTable(
   'chat_messages',
   {
     id: text('id').primaryKey(),
     roomId: text('room_id').notNull(),
     senderUid: text('sender_uid').notNull(),
+    senderType: text('sender_type').notNull().default('councilor'), // 'councilor' | 'citizen'
     kind: text('kind').notNull().default('text'),
     body: text('body').notNull().default(''),
     replyToId: text('reply_to_id').notNull().default(''),
     forwardedFrom: jsonb('forwarded_from').$type<ChatForwardedMeta | null>().default(null),
     attachments: jsonb('attachments').$type<ChatAttachment[]>().notNull().default([]),
     mentions: jsonb('mentions').$type<string[]>().notNull().default([]),
+    sentAt: text('sent_at').notNull().default(''),
     editedAt: text('edited_at').notNull().default(''),
     deletedAt: text('deleted_at').notNull().default(''),
     createdAt: timestamp('created_at').defaultNow().notNull(),
@@ -798,4 +805,124 @@ export const chatMediaAccess = pgTable(
   },
   (table) => [index('chat_media_access_room_idx').on(table.roomId)]
 );
+
+// Estados de entrega y lectura por mensaje y destinatario (1, 2 y 3 chulos)
+export const chatMessageReceipts = pgTable(
+  'chat_message_receipts',
+  {
+    messageId: text('message_id').notNull(),
+    recipientUid: text('recipient_uid').notNull(),
+    recipientType: text('recipient_type').notNull().default('councilor'), // 'councilor' | 'citizen'
+    sentAt: text('sent_at').notNull(),
+    deliveredAt: text('delivered_at').notNull().default(''),
+    seenAt: text('seen_at').notNull().default(''),
+  },
+  (table) => [
+    primaryKey({ columns: [table.messageId, table.recipientUid] }),
+    index('chat_msg_receipts_msg_idx').on(table.messageId),
+    index('chat_msg_receipts_recipient_idx').on(table.recipientUid),
+  ]
+);
+
+// Cuentas de ciudadanos aisladas del directorio de consejeros (Fase 1)
+export const citizenAccounts = pgTable(
+  'citizen_accounts',
+  {
+    uid: text('uid').primaryKey(),
+    fullName: text('full_name').notNull(),
+    email: text('email').notNull().unique(),
+    passwordHash: text('password_hash').notNull(),
+    phone: text('phone').notNull().default(''),
+    occupation: text('occupation').notNull(),
+    neighborhoodOrSchool: text('neighborhood_or_school').notNull(),
+    photoUrl: text('photo_url').notNull().default(''),
+    photoMediaId: text('photo_media_id').notNull().default(''),
+    isMinor: boolean('is_minor').notNull().default(false),
+    guardianName: text('guardian_name').notNull().default(''),
+    guardianPhoneOrId: text('guardian_phone_or_id').notNull().default(''),
+    guardianAuthorized: boolean('guardian_authorized').notNull().default(false),
+    acceptedTermsAt: text('accepted_terms_at').notNull().default(''),
+    acceptedDataPolicyAt: text('accepted_data_policy_at').notNull().default(''),
+    emailVerified: boolean('email_verified').notNull().default(false),
+    status: text('status').notNull().default('verificando_correo'),
+    rejectionReason: text('rejection_reason').notNull().default(''),
+    suspensionReason: text('suspension_reason').notNull().default(''),
+    reviewedByUid: text('reviewed_by_uid').notNull().default(''),
+    reviewedByName: text('reviewed_by_name').notNull().default(''),
+    reviewedAt: text('reviewed_at').notNull().default(''),
+    deletedAt: text('deleted_at').notNull().default(''),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [index('citizen_accounts_status_idx').on(table.status)]
+);
+
+// Tokens temporales hasheados para verificación de correo y recuperación de clave ciudadana
+export const citizenTokens = pgTable(
+  'citizen_tokens',
+  {
+    id: text('id').primaryKey(),
+    citizenUid: text('citizen_uid').notNull(),
+    email: text('email').notNull(),
+    purpose: text('purpose').notNull(), // 'verify_email' | 'reset_password'
+    tokenHash: text('token_hash').notNull(),
+    expiresAt: text('expires_at').notNull(),
+    usedAt: text('used_at').notNull().default(''),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [index('citizen_tokens_uid_purpose_idx').on(table.citizenUid, table.purpose)]
+);
+
+// Configuración editable de avisos legales, plazos Ley 1755 y respuestas rápidas
+export const citizenPortalConfig = pgTable('citizen_portal_config', {
+  id: text('id').primaryKey(),
+  daysGeneral: integer('days_general').notNull().default(15),
+  daysDocuments: integer('days_documents').notNull().default(10),
+  daysConsultations: integer('days_consultations').notNull().default(30),
+  showSeenToCitizen: boolean('show_seen_to_citizen').notNull().default(true),
+  legalNoticeRegister: text('legal_notice_register').notNull(),
+  legalNoticeMailbox: text('legal_notice_mailbox').notNull(),
+  legalNoticeChat: text('legal_notice_chat').notNull(),
+  dataPolicyText: text('data_policy_text').notNull(),
+  quickReplies: jsonb('quick_replies').$type<ChatQuickReply[]>().notNull().default([]),
+  reviewedByLegal: boolean('reviewed_by_legal').notNull().default(false),
+  legalReviewNote: text('legal_review_note').notNull().default(''),
+  updatedByUid: text('updated_by_uid').notNull().default(''),
+  updatedByName: text('updated_by_name').notNull().default(''),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// Casos / radicados ciudadanos integrados al Chat CMJ (Fase 2)
+export const citizenCases = pgTable(
+  'citizen_cases',
+  {
+    id: text('id').primaryKey(),
+    radicado: text('radicado').notNull().unique(),
+    citizenUid: text('citizen_uid').notNull(),
+    citizenName: text('citizen_name').notNull(),
+    citizenEmail: text('citizen_email').notNull(),
+    targetType: text('target_type').notNull().default('board'), // 'board' | 'councilor' | 'any'
+    targetUid: text('target_uid').notNull().default(''),
+    targetCommissionId: text('target_commission_id').notNull().default(''),
+    assignedUid: text('assigned_uid').notNull().default(''),
+    assignedName: text('assigned_name').notNull().default(''),
+    assignedCommissionId: text('assigned_commission_id').notNull().default(''),
+    category: text('category').notNull(),
+    subject: text('subject').notNull(),
+    message: text('message').notNull(),
+    status: text('status').notNull().default('recibido'), // 'recibido' | 'en_tramite' | 'respondido' | 'cerrado'
+    roomId: text('room_id').notNull().unique(),
+    dueDate: text('due_date').notNull().default(''),
+    closedAt: text('closed_at').notNull().default(''),
+    closedByUid: text('closed_by_uid').notNull().default(''),
+    closedByName: text('closed_by_name').notNull().default(''),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('citizen_cases_citizen_idx').on(table.citizenUid),
+    index('citizen_cases_status_idx').on(table.status),
+  ]
+);
+
 

@@ -38,6 +38,7 @@ import {
   ensureDefaultChatRoomsAndBackfill,
   getUserChatUnreadTotal,
 } from './services/chatSync.ts';
+import { ensureCitizenPortalConfig } from './services/citizenConfig.ts';
 import {
   getInitialSecurityHashesFromEnvOrDefaults,
   hasEnvSessionSecret,
@@ -60,6 +61,7 @@ import type {
 } from '../types/cmj.ts';
 
 export const COOKIE_NAME = 'cmj_session';
+export const CITIZEN_COOKIE_NAME = 'cmj_citizen_session';
 
 export const STRUCTURAL_COMMISSIONS_BASE = [
   {
@@ -228,6 +230,17 @@ export function setSessionCookie(req: Request, res: Response, token: string) {
 
 export function clearSessionCookie(req: Request, res: Response) {
   res.setHeader('Set-Cookie', `${COOKIE_NAME}=; ${buildCookieAttributes(req, 0)}`);
+}
+
+export function setCitizenSessionCookie(req: Request, res: Response, token: string) {
+  res.setHeader(
+    'Set-Cookie',
+    `${CITIZEN_COOKIE_NAME}=${encodeURIComponent(token)}; ${buildCookieAttributes(req, 604800)}`
+  );
+}
+
+export function clearCitizenSessionCookie(req: Request, res: Response) {
+  res.setHeader('Set-Cookie', `${CITIZEN_COOKIE_NAME}=; ${buildCookieAttributes(req, 0)}`);
 }
 
 export async function buildAuthedUserProfile(userRow: typeof users.$inferSelect): Promise<AuthedUser> {
@@ -680,7 +693,7 @@ export async function ensureMinimalStructure() {
         }
       }
 
-      await ensureDefaultChatRoomsAndBackfill();
+      await Promise.all([ensureDefaultChatRoomsAndBackfill(), ensureCitizenPortalConfig()]);
     } catch (error) {
       structureInitPromise = null;
       throw error;

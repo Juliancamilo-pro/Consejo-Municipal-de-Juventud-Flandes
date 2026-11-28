@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Download, Loader2, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { Download, Loader2, Trash2, User, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { formatBytes } from '../../../lib/mediaProcessor';
 import type { ChatAttachment } from '../../../types/cmj';
 import { downloadAuthorizedMedia, useAuthorizedMediaUrl } from './chatMediaCache';
@@ -7,10 +7,18 @@ import { downloadAuthorizedMedia, useAuthorizedMediaUrl } from './chatMediaCache
 export function MediaViewer({
   attachment,
   senderName,
+  senderRoleLabel,
+  canDelete = false,
+  onDelete,
+  onViewProfile,
   onClose,
 }: {
   attachment: ChatAttachment | null;
   senderName?: string;
+  senderRoleLabel?: string;
+  canDelete?: boolean;
+  onDelete?: () => void;
+  onViewProfile?: () => void;
   onClose: () => void;
 }) {
   const { src, loading, error } = useAuthorizedMediaUrl(attachment?.url);
@@ -56,10 +64,27 @@ export function MediaViewer({
       >
         <div className="min-w-0">
           <p className="text-sm font-bold truncate">{attachment.fileName}</p>
-          <p className="text-xs text-slate-300 font-mono-num truncate">
-            {senderName ? `${senderName} · ` : ''}
-            {formatBytes(attachment.fileSize)}
-          </p>
+          <div className="flex items-center gap-1.5 text-xs text-slate-300 font-mono-num truncate">
+            {senderName && onViewProfile ? (
+              <button
+                type="button"
+                onClick={onViewProfile}
+                className="font-sans inline-flex items-center gap-1 text-emerald-300 hover:text-emerald-200 hover:underline cursor-pointer truncate"
+                title={`Ver perfil de ${senderName}`}
+              >
+                <User className="h-3 w-3 shrink-0" />
+                <span>{senderName}</span>
+                {senderRoleLabel ? <span>· {senderRoleLabel}</span> : null}
+              </button>
+            ) : senderName ? (
+              <span className="font-sans">
+                {senderName}
+                {senderRoleLabel ? ` · ${senderRoleLabel}` : ''}
+              </span>
+            ) : null}
+            {senderName ? <span aria-hidden="true">·</span> : null}
+            <span>{formatBytes(attachment.fileSize)}</span>
+          </div>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
@@ -83,6 +108,18 @@ export function MediaViewer({
             {downloading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
             <span className="hidden sm:inline">Descargar</span>
           </button>
+          {canDelete && onDelete && (
+            <button
+              type="button"
+              onClick={onDelete}
+              aria-label="Eliminar archivo"
+              title="Eliminar del chat"
+              className="min-h-[40px] px-3 rounded-xl bg-rose-600/90 hover:bg-rose-600 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Trash2 className="h-4 w-4" />
+              <span className="hidden sm:inline">Eliminar</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onClose}

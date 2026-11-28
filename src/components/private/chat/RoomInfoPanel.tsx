@@ -5,6 +5,7 @@ import {
   Loader2,
   Pin,
   PinOff,
+  Trash2,
   Users,
   X,
 } from 'lucide-react';
@@ -14,7 +15,9 @@ import type {
   ChatPinItem,
   ChatRoom,
   ChatRoomMemberSummary,
+  RoleLabel,
 } from '../../../types/cmj';
+import { VerifiedBadge } from '../../VerifiedBadge';
 import { AvatarBadge } from '../../public/AvatarBadge';
 import { AttachmentCard } from './AttachmentCard';
 import { useAuthorizedMediaUrl } from './chatMediaCache';
@@ -22,9 +25,11 @@ import { useAuthorizedMediaUrl } from './chatMediaCache';
 type PanelTab = 'miembros' | 'fijados' | 'archivos';
 type FileCategory = 'fotos' | 'videos' | 'documentos' | 'audios';
 
-interface SharedFileEntry extends ChatAttachment {
+export interface SharedFileEntry extends ChatAttachment {
   messageId: string;
+  senderUid: string;
   senderName: string;
+  senderRoleLabel: RoleLabel;
   createdAt: string;
 }
 
@@ -47,47 +52,75 @@ function formatLastSeen(iso?: string): string {
 
 function SharedPhotoThumb({
   file,
+  canDelete,
   onPreview,
+  onDelete,
 }: {
   file: SharedFileEntry;
-  onPreview: (att: ChatAttachment, senderName: string) => void;
+  canDelete: boolean;
+  onPreview: (file: SharedFileEntry) => void;
+  onDelete: () => void;
 }) {
   const { src, loading } = useAuthorizedMediaUrl(file.url);
   return (
-    <button
-      type="button"
-      onClick={() => onPreview(file, file.senderName)}
-      className="aspect-square rounded-xl overflow-hidden border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] cursor-pointer flex items-center justify-center"
-      title={`${file.fileName} · ${file.senderName}`}
-    >
-      {loading || !src ? (
-        <Loader2 className="h-4 w-4 animate-spin text-[var(--cmj-text-muted)]" />
-      ) : (
-        <img src={src} alt={file.fileName} className="w-full h-full object-cover" />
+    <div className="group/thumb relative aspect-square rounded-xl overflow-hidden border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)]">
+      <button
+        type="button"
+        onClick={() => onPreview(file)}
+        className="w-full h-full cursor-pointer flex items-center justify-center"
+        title={`${file.fileName} · ${file.senderName}`}
+      >
+        {loading || !src ? (
+          <Loader2 className="h-4 w-4 animate-spin text-[var(--cmj-text-muted)]" />
+        ) : (
+          <img src={src} alt={file.fileName} className="w-full h-full object-cover" />
+        )}
+      </button>
+      {canDelete && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onDelete();
+          }}
+          title="Eliminar foto"
+          aria-label="Eliminar foto"
+          className="absolute top-1 right-1 h-7 w-7 rounded-lg bg-slate-950/75 text-white hover:bg-rose-600 flex items-center justify-center cursor-pointer opacity-95 sm:opacity-0 sm:group-hover/thumb:opacity-100 focus-visible:opacity-100 transition-opacity"
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+        </button>
       )}
-    </button>
+    </div>
   );
 }
 
 export function RoomInfoPanel({
   room,
+  myUid,
   members,
   pins,
   canModerate,
   onToggleMute,
   onUnpinMessage,
   onJumpToMessage,
+  onViewProfile,
   onPreviewMedia,
+  onDeleteAttachment,
+  filesRefreshKey = 0,
   onClose,
 }: {
   room: ChatRoom;
+  myUid: string;
   members: ChatRoomMemberSummary[];
   pins: ChatPinItem[];
   canModerate: boolean;
   onToggleMute: () => void;
   onUnpinMessage: (messageId: string) => void;
   onJumpToMessage: (messageId: string) => void;
-  onPreviewMedia: (att: ChatAttachment, senderName: string) => void;
+  onViewProfile: (uid: string) => void;
+  onPreviewMedia: (file: SharedFileEntry) => void;
+  onDeleteAttachment: (messageId: string, attachment: ChatAttachment) => Promise<boolean | void>;
+  filesRefreshKey?: number;
   onClose: () => void;
 }) {
   const [activeTab, setActiveTab] = useState<PanelTab>('miembros');
@@ -115,7 +148,14 @@ export function RoomInfoPanel({
     return () => {
       active = false;
     };
-  }, [activeTab, fileCategory, room.id]);
+  }, [activeTab, fileCategory, room.id, filesRefreshKey]);
+
+  const handleDeleteFileEntry = async (entry: SharedFileEntry) => {
+    const confirmed = await onDeleteAttachment(entry.messageId, entry);
+    if (confirmed !== false) {
+      setFiles((prev) => prev.filter((f) => !(f.messageId === entry.messageId && f.id === entry.id)));
+    }
+  };
 
   return (
     <aside className="flex flex-col h-full w-full lg:w-80 border-l border-[var(--cmj-border)] bg-[var(--cmj-surface)] shrink-0">
@@ -206,9 +246,12 @@ export function RoomInfoPanel({
               </div>
             ) : (
               members.map((m) => (
-                <div
+                <button
                   key={m.uid}
-                  className="flex items-center gap-2.5 rounded-xl p-2 hover:bg-[var(--cmj-surface-muted)]"
+                  type="button"
+                  onClick={() => onViewProfile(m.uid)}
+                  title={`Ver perfil completo de ${m.fullName}`}
+                  className="w-full text-left flex items-center gap-2.5 rounded-xl p-2 hover:bg-[var(--cmj-surface-muted)] cursor-pointer transition-colors"
                 >
                   <AvatarBadge
                     name={m.fullName}
@@ -219,18 +262,19 @@ export function RoomInfoPanel({
                     size="sm"
                   />
                   <div className="min-w-0 flex-1">
-                    <p className="text-xs font-bold truncate text-[var(--cmj-text)]">
-                      {m.fullName}
+                    <p className="text-xs font-bold flex items-center gap-1 truncate text-[var(--cmj-text)]">
+                      <span className="truncate">{m.fullName}</span>
+                      {m.verificado && <VerifiedBadge size="xs" />}
                     </p>
                     <p className="text-[11px] text-[var(--cmj-text-muted)] truncate">
                       {m.roleLabel}
                       {m.roomRole === 'admin' ? ' · Admin' : ''}
                     </p>
                     <p className="text-[10px] text-[var(--cmj-text-muted)]">
-                      {m.online ? 'En línea' : `Últ. vez: ${formatLastSeen(m.lastSeenAt)}`}
+                      {m.online ? 'En línea' : `Últ. vez: ${formatLastSeen(m.lastSeenAt)}`} · Ver perfil
                     </p>
                   </div>
-                </div>
+                </button>
               ))
             )}
           </>
@@ -316,22 +360,41 @@ export function RoomInfoPanel({
             ) : fileCategory === 'fotos' ? (
               <div className="grid grid-cols-3 gap-1.5">
                 {files.map((f) => (
-                  <SharedPhotoThumb key={`${f.messageId}-${f.id}`} file={f} onPreview={onPreviewMedia} />
+                  <SharedPhotoThumb
+                    key={`${f.messageId}-${f.id}`}
+                    file={f}
+                    canDelete={f.senderUid === myUid || canModerate}
+                    onPreview={onPreviewMedia}
+                    onDelete={() => handleDeleteFileEntry(f)}
+                  />
                 ))}
               </div>
             ) : (
               <div className="space-y-2">
-                {files.map((f) => (
-                  <div key={`${f.messageId}-${f.id}`} className="space-y-0.5">
-                    <AttachmentCard
-                      attachment={f}
-                      onPreview={(att) => onPreviewMedia(att, f.senderName)}
-                    />
-                    <p className="text-[10px] text-[var(--cmj-text-muted)] px-1">
-                      Enviado por {f.senderName}
-                    </p>
-                  </div>
-                ))}
+                {files.map((f) => {
+                  const canDel = f.senderUid === myUid || canModerate;
+                  return (
+                    <div key={`${f.messageId}-${f.id}`} className="space-y-0.5">
+                      <AttachmentCard
+                        attachment={f}
+                        canDelete={canDel}
+                        onPreview={() => onPreviewMedia(f)}
+                        onDelete={() => handleDeleteFileEntry(f)}
+                      />
+                      <p className="text-[10px] text-[var(--cmj-text-muted)] px-1">
+                        Enviado por{' '}
+                        <button
+                          type="button"
+                          onClick={() => onViewProfile(f.senderUid)}
+                          className="font-semibold hover:underline text-emerald-700 dark:text-emerald-400 cursor-pointer"
+                        >
+                          {f.senderName}
+                        </button>{' '}
+                        ({f.senderRoleLabel})
+                      </p>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>

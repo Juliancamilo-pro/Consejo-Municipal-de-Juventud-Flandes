@@ -42,6 +42,7 @@ import {
   SortableHeader,
 } from '../ui/DataTableUI';
 import { recordAudit } from './auditHelper';
+import { CitizenAdminModule } from './CitizenAdminModule';
 import { PermissionDeniedBanner, usePermissions } from './PermissionGate';
 import { RoleTermsPanel } from './RoleTermsPanel';
 
@@ -81,7 +82,8 @@ export function UsersAndBoardModule({
 }) {
   const { showToast } = useToast();
   const { can } = usePermissions();
-  const [subTab, setSubTab] = useState<'directorio' | 'relevos'>('directorio');
+  const isLeadershipBoard = ['Presidente', 'Vicepresidente', 'Secretario'].includes(actorRoleLabel);
+  const [subTab, setSubTab] = useState<'directorio' | 'relevos' | 'ciudadanos'>('directorio');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
   const [commissionFilter, setCommissionFilter] = useState('all');
@@ -634,6 +636,19 @@ export function UsersAndBoardModule({
               </span>
             )}
           </button>
+          {isLeadershipBoard && (
+            <button
+              type="button"
+              onClick={() => setSubTab('ciudadanos')}
+              className={`min-h-[38px] inline-flex items-center gap-2 rounded-xl px-4 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
+                subTab === 'ciudadanos'
+                  ? 'bg-emerald-700 text-white'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+            >
+              <span>Cuentas ciudadanas</span>
+            </button>
+          )}
         </div>
 
         {subTab === 'directorio' && unscheduledHandoversCount > 0 && (
@@ -650,7 +665,9 @@ export function UsersAndBoardModule({
         )}
       </div>
 
-      {subTab === 'relevos' ? (
+      {subTab === 'ciudadanos' && isLeadershipBoard ? (
+        <CitizenAdminModule />
+      ) : subTab === 'relevos' ? (
         <RoleTermsPanel
           uid={uid}
           commissions={commissions}

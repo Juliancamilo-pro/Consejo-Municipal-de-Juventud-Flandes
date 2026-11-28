@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   Building2,
   Calendar,
@@ -7,22 +7,33 @@ import {
   Film,
   FolderOpen,
   Image as ImageIcon,
+  Inbox,
+  LogIn,
   Mail,
   MapPin,
   MessageSquare,
   Newspaper,
   Play,
   Printer,
+  Scale,
   Search,
   Send,
   ShieldCheck,
+  User,
+  UserPlus,
   Vote,
   X,
 } from 'lucide-react';
 import { apiRequest } from '../../lib/apiClient';
+import { CitizenApiError, citizenApiRequest } from '../../lib/citizenApiClient';
 import { formatBytes } from '../../lib/mediaProcessor';
 import type {
   CallOrSurvey,
+  CitizenAccount,
+  CitizenCase,
+  CitizenPortalConfig,
+  CitizenRecipientOption,
+  CitizenTargetType,
   Commission,
   GalleryAlbum,
   GalleryItem,
@@ -33,6 +44,7 @@ import type {
   PublicDepartamentalBundle,
 } from '../../types/cmj';
 import { BrandLogo } from '../BrandLogo';
+import { CaptchaWidget, type CaptchaSubmissionState } from '../citizen/CaptchaWidget';
 import { MediaPreviewModal, type PreviewMediaPayload } from '../MediaPreviewModal';
 import { useToast } from '../ToastProvider';
 import { EmptyState, SectionReveal } from '../ui/AnimatedPrimitives';
@@ -49,6 +61,11 @@ export function PublicMediaAndCivic({
   callsSurveys,
   isAuthenticated,
   onEnterPrivatePortal,
+  citizenAccount = null,
+  portalConfig = null,
+  citizenRecipients = [],
+  onOpenCitizenAuth,
+  onOpenCitizenWorkspace,
 }: {
   settings: PortalSettings;
   commissions: Commission[];
@@ -61,6 +78,11 @@ export function PublicMediaAndCivic({
   callsSurveys: CallOrSurvey[];
   isAuthenticated: boolean;
   onEnterPrivatePortal: () => void;
+  citizenAccount?: CitizenAccount | null;
+  portalConfig?: Partial<CitizenPortalConfig> | null;
+  citizenRecipients?: CitizenRecipientOption[];
+  onOpenCitizenAuth?: (mode: 'login' | 'register') => void;
+  onOpenCitizenWorkspace?: (tab: 'mensajes' | 'perfil' | 'nuevo') => void;
 }) {
   const { showToast } = useToast();
   const [previewMedia, setPreviewMedia] = useState<PreviewMediaPayload | null>(null);
@@ -91,10 +113,24 @@ export function PublicMediaAndCivic({
   // Buzón ciudadano
   const [senderName, setSenderName] = useState('');
   const [senderEmail, setSenderEmail] = useState('');
+  const [targetType, setTargetType] = useState<CitizenTargetType>('board');
+  const [targetUid, setTargetUid] = useState('');
   const [subject, setSubject] = useState('');
   const [category, setCategory] = useState('Propuesta juvenil');
   const [messageText, setMessageText] = useState('');
   const [sendingMsg, setSendingMsg] = useState(false);
+  const [showMailboxLegal, setShowMailboxLegal] = useState(false);
+  const [captchaRefresh, setCaptchaRefresh] = useState(0);
+  const [captchaState, setCaptchaState] = useState<CaptchaSubmissionState>({
+    captchaToken: '',
+    captchaAnswer: '',
+    turnstileResponse: '',
+    honeypot: '',
+  });
+
+  const handleCaptchaChange = useCallback((state: CaptchaSubmissionState) => {
+    setCaptchaState(state);
+  }, []);
 
   const publishedNews = useMemo(
     () => newsEvents.filter((n) => n.status === 'publicado'),
@@ -237,29 +273,75 @@ export function PublicMediaAndCivic({
 
   const handleSendContact = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!senderName.trim() || !senderEmail.trim() || !subject.trim() || !messageText.trim()) {
-      showToast('Completa todos los campos requeridos', 'error');
+    if (!subject.trim() || !messageText.trim()) {
+      showToast('Completa el asunto y tu mensaje', 'error');
       return;
     }
+    if (!citizenAccount && (!senderName.trim() || !senderEmail.trim())) {
+      showToast('Ingresa tu nombre y correo electrónico', 'error');
+      return;
+    }
+    if (targetType === 'councilor' && !targetUid) {
+      showToast('Selecciona el consejero destinatario', 'error');
+      return;
+    }
+
     setSendingMsg(true);
     try {
-      await apiRequest('/api/public/contact-message', {
-        method: 'POST',
-        body: {
-          senderName: senderName.trim(),
-          senderEmail: senderEmail.trim(),
-          subject: subject.trim(),
-          category,
-          message: messageText.trim(),
-        },
-      });
-      showToast('Mensaje enviado al CMJ Flandes', 'success', 'La Mesa Directiva lo revisará pronto.');
-      setSenderName('');
-      setSenderEmail('');
-      setSubject('');
-      setMessageText('');
-    } catch {
-      showToast('Error al enviar el mensaje', 'error');
+      if (citizenAccount) {
+        const res = await citizenApiRequest<{ citizenCase?: CitizenCase }>('/api/citizen/cases', {
+          method: 'POST',
+          body: {
+            targetType,
+            targetUid: targetType === 'councilor' ? targetUid : '',
+            category,
+            subject: subject.trim(),
+            message: messageText.trim(),
+            ...captchaState,
+          },
+        });
+        const radicado = res.citizenCase?.radicado || 'CMJ';
+        showToast(
+          `Radicado ${radicado} generado`,
+          'success',
+          'Tu mensaje llegó directo al Chat CMJ del destinatario elegido.'
+        );
+        setSubject('');
+        setMessageText('');
+        setCaptchaRefresh((v) => v + 1);
+        onOpenCitizenWorkspace?.('mensajes');
+      } else {
+        await apiRequest('/api/public/contact-message', {
+          method: 'POST',
+          body: {
+            senderName: senderName.trim(),
+            senderEmail: senderEmail.trim(),
+            subject: subject.trim(),
+            category,
+            message: messageText.trim(),
+            targetType,
+            targetUid: targetType === 'councilor' ? targetUid : '',
+            ...captchaState,
+          },
+        });
+        showToast(
+          'Mensaje enviado al buzón público',
+          'success',
+          'Si deseas seguimiento y respuesta directa, crea tu cuenta de ciudadano.'
+        );
+        setSenderName('');
+        setSenderEmail('');
+        setSubject('');
+        setMessageText('');
+        setCaptchaRefresh((v) => v + 1);
+      }
+    } catch (err) {
+      const msg =
+        err instanceof CitizenApiError || err instanceof Error
+          ? err.message
+          : 'No se pudo enviar el mensaje.';
+      showToast(msg, 'error');
+      setCaptchaRefresh((v) => v + 1);
     } finally {
       setSendingMsg(false);
     }
@@ -927,14 +1009,77 @@ export function PublicMediaAndCivic({
           <div className="lg:col-span-5 space-y-5">
             <div>
               <span className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
-                Canal Ciudadano
+                Canal Ciudadano Directo
               </span>
               <h2 className="mt-1.5 text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white text-balance">
                 Buzón de Propuestas y Contacto
               </h2>
               <p className="mt-2.5 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                ¿Tienes una iniciativa juvenil, solicitud de audiencia o inquietud en tu barrio o colegio? Envía un mensaje directo a la Mesa Directiva del CMJ Flandes.
+                ¿Tienes una iniciativa juvenil, solicitud de audiencia o inquietud en tu barrio o colegio? Dirige tu mensaje a la Mesa Directiva o directamente al consejero de tu elección.
               </p>
+            </div>
+
+            {/* Tarjeta de Acceso / Cuenta Ciudadana */}
+            <div className="rounded-3xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/30 p-5 space-y-3">
+              {citizenAccount ? (
+                <>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                        Cuenta ciudadana verificada
+                      </p>
+                      <p className="text-sm font-extrabold text-slate-900 dark:text-white truncate mt-0.5">
+                        {citizenAccount.fullName}
+                      </p>
+                      <p className="text-xs text-slate-600 dark:text-slate-300 truncate">
+                        {citizenAccount.occupation} · {citizenAccount.neighborhoodOrSchool}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => onOpenCitizenWorkspace?.('mensajes')}
+                      className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800 cursor-pointer"
+                    >
+                      <Inbox className="h-3.5 w-3.5" />
+                      Mis mensajes y radicados
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onOpenCitizenWorkspace?.('perfil')}
+                      className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                    >
+                      <User className="h-3.5 w-3.5" />
+                      Mi perfil privado
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p className="text-xs font-semibold text-slate-800 dark:text-slate-100 leading-relaxed">
+                    Para recibir respuesta directa del consejero que elijas, chatear en seguimiento y obtener tu número de radicado oficial, crea tu cuenta de ciudadano.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onOpenCitizenAuth?.('register')}
+                      className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-800 cursor-pointer shadow-xs"
+                    >
+                      <UserPlus className="h-4 w-4" />
+                      Crear cuenta de ciudadano
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onOpenCitizenAuth?.('login')}
+                      className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-4 py-2 text-xs font-bold text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                    >
+                      <LogIn className="h-4 w-4" />
+                      Iniciar sesión
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
 
             <div className="space-y-3 rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
@@ -955,8 +1100,26 @@ export function PublicMediaAndCivic({
               )}
               <div className="flex items-center gap-3 text-sm text-slate-700 dark:text-slate-200">
                 <MessageSquare className="h-4 w-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
-                <span>Respuesta institucional revisada en Mesa Directiva</span>
+                <span>Tiempos de respuesta según Ley 1755 de 2015</span>
               </div>
+
+              {portalConfig?.legalNoticeMailbox && (
+                <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => setShowMailboxLegal((v) => !v)}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
+                  >
+                    <Scale className="h-3.5 w-3.5" />
+                    {showMailboxLegal ? 'Ocultar aviso legal y plazos' : 'Ver aviso legal, plazos y canales de urgencia'}
+                  </button>
+                  {showMailboxLegal && (
+                    <p className="mt-2 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300 whitespace-pre-wrap rounded-xl bg-slate-50 dark:bg-slate-950 p-3 border border-slate-200 dark:border-slate-800">
+                      {portalConfig.legalNoticeMailbox}
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 
@@ -965,34 +1128,85 @@ export function PublicMediaAndCivic({
               onSubmit={handleSendContact}
               className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8 space-y-4"
             >
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                    Nombre completo
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={senderName}
-                    onChange={(e) => setSenderName(e.target.value)}
-                    placeholder="Tu nombre"
-                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5 text-sm"
-                  />
+              {!citizenAccount && (
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-2xl border border-amber-200 dark:border-amber-900/50 bg-amber-50/70 dark:bg-amber-950/30 px-4 py-3 text-xs text-amber-900 dark:text-amber-200">
+                  <span>
+                    Modo buzón abierto (sin hilo de respuesta). <strong>Crea tu cuenta de ciudadano</strong> para recibir radicado y respuesta directa.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onOpenCitizenAuth?.('register')}
+                    className="shrink-0 font-bold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer text-left"
+                  >
+                    Crear cuenta →
+                  </button>
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                    Correo electrónico
-                  </label>
-                  <input
-                    type="email"
-                    required
-                    value={senderEmail}
-                    onChange={(e) => setSenderEmail(e.target.value)}
-                    placeholder="correo@ejemplo.com"
-                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5 text-sm"
-                  />
-                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Dirigido a
+                </label>
+                <select
+                  value={targetType === 'councilor' && targetUid ? `c:${targetUid}` : targetType}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val === 'board' || val === 'any') {
+                      setTargetType(val);
+                      setTargetUid('');
+                    } else if (val.startsWith('c:')) {
+                      setTargetType('councilor');
+                      setTargetUid(val.slice(2));
+                    }
+                  }}
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5 text-sm"
+                >
+                  <option value="board">
+                    Mesa Directiva (Presidente, Vicepresidente y Secretario)
+                  </option>
+                  <option value="any">Cualquier consejero disponible</option>
+                  {citizenRecipients.length > 0 && (
+                    <optgroup label="Consejeros activos (llega directo a su Chat CMJ)">
+                      {citizenRecipients.map((r) => (
+                        <option key={r.uid} value={`c:${r.uid}`}>
+                          {r.fullName} — {r.roleLabel} ({r.commissionName})
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                </select>
               </div>
+
+              {!citizenAccount && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                      Nombre completo
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={senderName}
+                      onChange={(e) => setSenderName(e.target.value)}
+                      placeholder="Tu nombre"
+                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                      Correo electrónico
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      value={senderEmail}
+                      onChange={(e) => setSenderEmail(e.target.value)}
+                      placeholder="correo@ejemplo.com"
+                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5 text-sm"
+                    />
+                  </div>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
@@ -1006,7 +1220,9 @@ export function PublicMediaAndCivic({
                   >
                     <option>Propuesta juvenil</option>
                     <option>Solicitud de espacio o audiencia</option>
-                    <option>Veeduría o denuncia</option>
+                    <option>Solicitud de documentos o información</option>
+                    <option>Consulta o concepto</option>
+                    <option>Veeduría o alerta comunitaria</option>
                     <option>Consulta general</option>
                   </select>
                 </div>
@@ -1039,13 +1255,19 @@ export function PublicMediaAndCivic({
                 />
               </div>
 
+              <CaptchaWidget refreshSignal={captchaRefresh} onChange={handleCaptchaChange} />
+
               <button
                 type="submit"
                 disabled={sendingMsg}
-                className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-60 cursor-pointer"
+                className="min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-60 cursor-pointer"
               >
                 <Send className="h-4 w-4" />
-                {sendingMsg ? 'Enviando...' : 'Enviar al buzón del CMJ'}
+                {sendingMsg
+                  ? 'Enviando...'
+                  : citizenAccount
+                  ? 'Radicar y abrir seguimiento'
+                  : 'Enviar al buzón abierto'}
               </button>
             </form>
           </div>

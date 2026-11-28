@@ -25,6 +25,7 @@ import { resolveHeartContext } from './councilorPublicProfiles.ts';
 import {
   hashEmail,
   hashPasswordScrypt,
+  isLeadershipTier,
   roleLabelToAccessTier,
   SECRETARY_BOOTSTRAP_EMAIL,
   sha256Hex,
@@ -48,6 +49,11 @@ import {
   roleDefaultDisplayOrder,
   setSessionCookie,
 } from '../helpers.ts';
+import {
+  checkAndIncrementHourlyRateLimit,
+  getClientIpAddress,
+  verifyHumanCaptcha,
+} from '../services/captchaAndRateLimit.ts';
 import { syncElectionsAndTransitionsIfNeeded } from '../services/roleTransitions.ts';
 import { syncUserChatMemberships } from '../services/chatSync.ts';
 import type { RoleLabel } from '../../types/cmj.ts';
@@ -97,7 +103,7 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
   });
 
   app.use('/api', async (req, res, next) => {
-    if (req.path === '/health' || req.path === '/auth/logout') {
+    if (req.path === '/health' || req.path === '/auth/logout' || req.path === '/citizen/logout') {
       next();
       return;
     }
@@ -1071,11 +1077,38 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
 
   app.post('/api/public/contact-message', async (req, res) => {
     try {
-      const { senderName, senderEmail, subject, message, category } = req.body || {};
+      const ip = getClientIpAddress(req);
+      const rate = await checkAndIncrementHourlyRateLimit(`pub_contact:${ip}`, 15);
+      if (!rate.allowed) {
+        res.status(429).json({
+          error: `Has enviado demasiados mensajes en esta hora. Intenta en ${rate.retryAfterMinutes || 15} minutos.`,
+        });
+        return;
+      }
+
+      const body = req.body || {};
+      const captchaCheck = await verifyHumanCaptcha({
+        token: body.captchaToken,
+        answer: body.captchaAnswer,
+        turnstileResponse: body.turnstileResponse,
+        honeypot: body.website || body.honeypot,
+        remoteIp: ip,
+      });
+      if (!captchaCheck.ok) {
+        res.status(400).json({ error: captchaCheck.error });
+        return;
+      }
+
+      const { senderName, senderEmail, subject, message, category, targetType, targetUid } = body;
       if (!senderName || !senderEmail || !subject || !message) {
         res.status(400).json({ error: 'Todos los campos obligatorios deben estar completos.' });
         return;
       }
+
+      const cleanTargetType =
+        targetType === 'councilor' || targetType === 'any' ? targetType : 'board';
+      const cleanTargetUid =
+        cleanTargetType === 'councilor' ? String(targetUid || '').trim().slice(0, 80) : '';
 
       const id = newId('msg');
       await db.insert(contactMessages).values({
@@ -1085,8 +1118,29 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
         subject: String(subject).trim().slice(0, 180),
         message: String(message).trim().slice(0, 2000),
         category: String(category || 'Consulta').trim().slice(0, 64),
+        targetType: cleanTargetType,
+        targetUid: cleanTargetUid,
+        radicado: '',
+        citizenUid: '',
         status: 'nuevo',
       });
+
+      const activeUsers = await db.select().from(users).where(eq(users.active, true));
+      const boardUids = activeUsers.filter((u) => isLeadershipTier(u.accessTier)).map((u) => u.uid);
+      const notifySet = new Set(boardUids);
+      if (cleanTargetUid && activeUsers.some((u) => u.uid === cleanTargetUid)) {
+        notifySet.add(cleanTargetUid);
+      }
+      for (const nUid of notifySet) {
+        await createPortalNotification({
+          userUid: nUid,
+          type: 'general',
+          title: 'Nuevo mensaje en Buzón Público (sin cuenta)',
+          message: `${String(senderName).trim().slice(0, 80)}: ${String(subject).trim().slice(0, 120)}`,
+          linkModule: 'buzon',
+          relatedId: id,
+        });
+      }
 
       res.json({ id, ok: true });
     } catch (error) {

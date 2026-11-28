@@ -1,15 +1,19 @@
 import express from 'express';
-import { and, desc, eq, ilike, inArray, lt, ne, or } from 'drizzle-orm';
+import { and, desc, eq, ilike, inArray, lt, ne, or, sql } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import {
   chatMediaAccess,
   chatMembers,
+  chatMessageReceipts,
   chatMessages,
   chatPins,
   chatPresence,
   chatReactions,
   chatRooms,
+  citizenAccounts,
+  citizenCases,
   commissions,
+  contactMessages,
   mediaFiles,
   publicCouncilors,
   users,
@@ -24,6 +28,9 @@ import {
   sendPermissionDenied,
   userHasPermission,
 } from '../helpers.ts';
+import { isLeadershipTier } from '../security.ts';
+import { ensureCitizenPortalConfig } from '../services/citizenConfig.ts';
+import { sendCitizenReplyNotificationEmail } from '../services/mailer.ts';
 import {
   ALLOWED_CHAT_EMOJI_KEYS,
   buildDirectKey,
@@ -36,13 +43,19 @@ import type {
   ChatCouncilorItem,
   ChatForwardedMeta,
   ChatMessage,
+  ChatMessageDeliveryStatus,
   ChatMessageKind,
+  ChatMessageReceiptDetail,
+  ChatMessageReceiptSummary,
   ChatPinItem,
   ChatReactionSummary,
   ChatReplyPreview,
   ChatRoom,
   ChatRoomMemberSummary,
   ChatRoomType,
+  CitizenCase,
+  CitizenCaseStatus,
+  CitizenTargetType,
   RoleLabel,
 } from '../../types/cmj.ts';
 
@@ -263,20 +276,32 @@ async function getMemberOrNull(roomId: string, uid: string) {
 }
 
 async function loadUsersDirectoryMap() {
-  const [userRows, pubRows, commRows, presRows] = await Promise.all([
+  const [userRows, pubRows, commRows, presRows, citizenRows] = await Promise.all([
     db.select().from(users),
     db.select().from(publicCouncilors),
     db.select().from(commissions),
     db.select().from(chatPresence),
+    db
+      .select({
+        uid: citizenAccounts.uid,
+        fullName: citizenAccounts.fullName,
+        email: citizenAccounts.email,
+        photoUrl: citizenAccounts.photoUrl,
+        occupation: citizenAccounts.occupation,
+        neighborhoodOrSchool: citizenAccounts.neighborhoodOrSchool,
+      })
+      .from(citizenAccounts),
   ]);
   const pubMap = new Map(pubRows.map((p) => [p.uid, p]));
   const commMap = new Map(commRows.map((c) => [c.id, c]));
   const presMap = new Map(presRows.map((pr) => [pr.uid, pr]));
+  const citizenMap = new Map(citizenRows.map((c) => [c.uid, c]));
   const userMap = new Map<
     string,
     {
       uid: string;
       active: boolean;
+      accessTier: string;
       fullName: string;
       roleLabel: RoleLabel;
       commissionId: string;
@@ -298,6 +323,7 @@ async function loadUsersDirectoryMap() {
     userMap.set(u.uid, {
       uid: u.uid,
       active: u.active,
+      accessTier: u.accessTier,
       fullName: p?.fullName || u.email.split('@')[0] || 'Consejero CMJ',
       roleLabel: (u.roleLabel as RoleLabel) || 'Consejero',
       commissionId: u.commissionId || '',
@@ -310,13 +336,103 @@ async function loadUsersDirectoryMap() {
       lastSeenAt,
     });
   }
-  return { userMap, commMap, presMap };
+  return { userMap, commMap, presMap, citizenMap };
+}
+
+async function markMessagesDeliveredForUser(messageIds: string[], recipientUid: string): Promise<void> {
+  if (!recipientUid || messageIds.length === 0) return;
+  const nowIso = new Date().toISOString();
+  await db
+    .update(chatMessageReceipts)
+    .set({ deliveredAt: nowIso })
+    .where(
+      and(
+        inArray(chatMessageReceipts.messageId, messageIds),
+        eq(chatMessageReceipts.recipientUid, recipientUid),
+        eq(chatMessageReceipts.deliveredAt, '')
+      )
+    )
+    .catch(() => undefined);
+}
+
+async function hydrateReceiptsForMessages(
+  rows: Array<typeof chatMessages.$inferSelect>,
+  userMap: Awaited<ReturnType<typeof loadUsersDirectoryMap>>['userMap'],
+  citizenMap: Awaited<ReturnType<typeof loadUsersDirectoryMap>>['citizenMap']
+): Promise<Record<string, ChatMessageReceiptSummary>> {
+  const out: Record<string, ChatMessageReceiptSummary> = {};
+  const activeRows = rows.filter((r) => !r.deletedAt);
+  if (activeRows.length === 0) return out;
+
+  const messageIds = activeRows.map((r) => r.id);
+  const receiptRows = await db
+    .select()
+    .from(chatMessageReceipts)
+    .where(inArray(chatMessageReceipts.messageId, messageIds));
+
+  const byMsg = new Map<string, Array<typeof chatMessageReceipts.$inferSelect>>();
+  for (const r of receiptRows) {
+    const arr = byMsg.get(r.messageId) || [];
+    arr.push(r);
+    byMsg.set(r.messageId, arr);
+  }
+
+  for (const msg of activeRows) {
+    const recs = byMsg.get(msg.id) || [];
+    const details: ChatMessageReceiptDetail[] = recs.map((r) => {
+      const name =
+        r.recipientType === 'citizen'
+          ? citizenMap.get(r.recipientUid)?.fullName || 'Ciudadano'
+          : userMap.get(r.recipientUid)?.fullName || 'Consejero';
+      return {
+        uid: r.recipientUid,
+        fullName: name,
+        recipientType: r.recipientType === 'citizen' ? 'citizen' : 'councilor',
+        sentAt: r.sentAt || new Date(msg.createdAt).toISOString(),
+        deliveredAt: r.deliveredAt || undefined,
+        seenAt: r.seenAt || undefined,
+      };
+    });
+
+    const totalRecipients = details.length;
+    const deliveredList = details.filter((d) => Boolean(d.deliveredAt) || Boolean(d.seenAt));
+    const seenList = details.filter((d) => Boolean(d.seenAt));
+
+    let status: ChatMessageDeliveryStatus = 'sent';
+    if (totalRecipients > 0 && seenList.length >= totalRecipients) {
+      status = 'seen';
+    } else if (deliveredList.length > 0 || seenList.length > 0) {
+      status = 'delivered';
+    }
+
+    const latestDelivered = deliveredList.reduce(
+      (maxIso, d) => ((d.deliveredAt || d.seenAt || '') > maxIso ? (d.deliveredAt || d.seenAt || '') : maxIso),
+      ''
+    );
+    const latestSeen = seenList.reduce(
+      (maxIso, d) => ((d.seenAt || '') > maxIso ? (d.seenAt || '') : maxIso),
+      ''
+    );
+
+    out[msg.id] = {
+      status,
+      sentAt: msg.sentAt || new Date(msg.createdAt).toISOString(),
+      deliveredAt: latestDelivered || undefined,
+      seenAt: latestSeen || undefined,
+      deliveredCount: deliveredList.length,
+      seenCount: seenList.length,
+      totalRecipients,
+      recipients: details,
+    };
+  }
+  return out;
 }
 
 async function hydrateReactionsForMessages(
   messageIds: string[],
   myUid: string,
-  userMap: Awaited<ReturnType<typeof loadUsersDirectoryMap>>['userMap']
+  userMap: Awaited<ReturnType<typeof loadUsersDirectoryMap>>['userMap'],
+  citizenMap?: Awaited<ReturnType<typeof loadUsersDirectoryMap>>['citizenMap']
 ): Promise<Record<string, ChatReactionSummary[]>> {
   const out: Record<string, ChatReactionSummary[]> = {};
   if (messageIds.length === 0) return out;
@@ -336,7 +452,7 @@ async function hydrateReactionsForMessages(
     const list = emojiMap.get(r.emojiKey) || [];
     list.push({
       uid: r.uid,
-      fullName: userMap.get(r.uid)?.fullName || 'Consejero',
+      fullName: userMap.get(r.uid)?.fullName || citizenMap?.get(r.uid)?.fullName || 'Usuario',
     });
     emojiMap.set(r.emojiKey, list);
   }
@@ -365,14 +481,17 @@ async function hydrateMessages(
   rows: Array<typeof chatMessages.$inferSelect>,
   roomId: string,
   myUid: string,
-  userMap: Awaited<ReturnType<typeof loadUsersDirectoryMap>>['userMap']
+  userMap: Awaited<ReturnType<typeof loadUsersDirectoryMap>>['userMap'],
+  citizenMap?: Awaited<ReturnType<typeof loadUsersDirectoryMap>>['citizenMap']
 ): Promise<ChatMessage[]> {
   if (rows.length === 0) return [];
   const messageIds = rows.map((r) => r.id);
   const replyIds = Array.from(new Set(rows.map((r) => r.replyToId).filter(Boolean)));
+  const cMap = citizenMap || new Map();
 
-  const [reactionsMap, pinRows, replyRows] = await Promise.all([
-    hydrateReactionsForMessages(messageIds, myUid, userMap),
+  const [reactionsMap, receiptsMap, pinRows, replyRows] = await Promise.all([
+    hydrateReactionsForMessages(messageIds, myUid, userMap, cMap),
+    hydrateReceiptsForMessages(rows, userMap, cMap),
     db
       .select({ messageId: chatPins.messageId })
       .from(chatPins)
@@ -386,15 +505,18 @@ async function hydrateMessages(
   const replyMap = new Map(replyRows.map((r) => [r.id, r]));
 
   return rows.map((row) => {
-    const sender = userMap.get(row.senderUid);
+    const isCitizen = row.senderType === 'citizen' || cMap.has(row.senderUid);
+    const sender = !isCitizen ? userMap.get(row.senderUid) : undefined;
+    const citizenSender = isCitizen ? cMap.get(row.senderUid) : undefined;
     const replySrc = row.replyToId ? replyMap.get(row.replyToId) : undefined;
     let replyTo: ChatReplyPreview | null = null;
     if (replySrc) {
+      const replyCitizen = cMap.get(replySrc.senderUid);
       const replySender = userMap.get(replySrc.senderUid);
       replyTo = {
         id: replySrc.id,
         senderUid: replySrc.senderUid,
-        senderName: replySender?.fullName || 'Consejero',
+        senderName: replyCitizen?.fullName || replySender?.fullName || 'Consejero',
         kind: (replySrc.kind as ChatMessageKind) || 'text',
         bodyPreview: replySrc.deletedAt
           ? 'Mensaje eliminado'
@@ -411,11 +533,16 @@ async function hydrateMessages(
       id: row.id,
       roomId: row.roomId,
       senderUid: row.senderUid,
-      senderName: sender?.fullName || 'Consejero CMJ',
-      senderRoleLabel: sender?.roleLabel || 'Consejero',
-      senderPhotoUrl: sender?.photoUrl || '',
-      senderThumbUrl: sender?.thumbUrl || '',
-      senderAccentColor: sender?.accentColor || '#059669',
+      senderType: isCitizen ? 'citizen' : 'councilor',
+      senderName: isCitizen
+        ? citizenSender?.fullName || 'Ciudadano'
+        : sender?.fullName || 'Consejero CMJ',
+      senderRoleLabel: isCitizen ? 'Ciudadano' : sender?.roleLabel || 'Consejero',
+      senderCommissionName: isCitizen ? '' : sender?.commissionName || '',
+      senderVerificado: isCitizen ? false : Boolean(sender?.verificado),
+      senderPhotoUrl: isCitizen ? citizenSender?.photoUrl || '' : sender?.photoUrl || '',
+      senderThumbUrl: isCitizen ? citizenSender?.photoUrl || '' : sender?.thumbUrl || '',
+      senderAccentColor: isCitizen ? '#0F766E' : sender?.accentColor || '#059669',
       kind: (row.kind as ChatMessageKind) || 'text',
       body: isDeleted ? '' : row.body,
       replyToId: row.replyToId || undefined,
@@ -424,6 +551,7 @@ async function hydrateMessages(
       attachments: isDeleted ? [] : row.attachments || [],
       mentions: isDeleted ? [] : row.mentions || [],
       reactions: isDeleted ? [] : reactionsMap[row.id] || [],
+      receiptSummary: isDeleted ? undefined : receiptsMap[row.id],
       isPinned: !isDeleted && pinnedSet.has(row.id),
       editedAt: row.editedAt || undefined,
       deletedAt: row.deletedAt || undefined,
@@ -432,7 +560,18 @@ async function hydrateMessages(
   });
 }
 
-async function buildRoomsForUser(myUid: string): Promise<{
+function canUserAccessCitizenCase(
+  myUid: string,
+  myAccessTier: string,
+  cCase: typeof citizenCases.$inferSelect
+): boolean {
+  if (isLeadershipTier(myAccessTier)) return true;
+  if (cCase.targetUid === myUid || cCase.assignedUid === myUid) return true;
+  if (cCase.targetType === 'any' && !cCase.assignedUid) return true;
+  return false;
+}
+
+async function buildRoomsForUser(myUid: string, myAccessTier = ''): Promise<{
   rooms: ChatRoom[];
   unreadTotal: number;
 }> {
@@ -443,12 +582,13 @@ async function buildRoomsForUser(myUid: string): Promise<{
   const roomIds = myMemberships.map((m) => m.roomId);
   const myMemberMap = new Map(myMemberships.map((m) => [m.roomId, m]));
 
-  const [roomRows, allMembersRows, pinRows, msgRows, dir] = await Promise.all([
+  const [roomRows, allMembersRows, pinRows, msgRows, dir, caseRows] = await Promise.all([
     db.select().from(chatRooms).where(inArray(chatRooms.id, roomIds)),
     db.select().from(chatMembers).where(inArray(chatMembers.roomId, roomIds)),
     db.select({ roomId: chatPins.roomId }).from(chatPins).where(inArray(chatPins.roomId, roomIds)),
     db
       .select({
+        id: chatMessages.id,
         roomId: chatMessages.roomId,
         senderUid: chatMessages.senderUid,
         createdAt: chatMessages.createdAt,
@@ -462,7 +602,17 @@ async function buildRoomsForUser(myUid: string): Promise<{
         )
       ),
     loadUsersDirectoryMap(),
+    db.select().from(citizenCases).where(inArray(citizenCases.roomId, roomIds)),
   ]);
+
+  const resolvedAccessTier = myAccessTier || dir.userMap.get(myUid)?.accessTier || '';
+  const caseByRoomId = new Map(caseRows.map((c) => [c.roomId, c]));
+
+  // Marcar mensajes de estas salas como entregados al consejero al consultar la bandeja
+  const incomingMsgIds = msgRows.map((m) => m.id);
+  if (incomingMsgIds.length > 0) {
+    await markMessagesDeliveredForUser(incomingMsgIds, myUid);
+  }
 
   const membersByRoom = new Map<string, Array<typeof chatMembers.$inferSelect>>();
   for (const m of allMembersRows) {
@@ -496,6 +646,42 @@ async function buildRoomsForUser(myUid: string): Promise<{
     const roomMembers = membersByRoom.get(r.id) || [];
     const activeMembers = roomMembers.filter((m) => dir.userMap.get(m.uid)?.active !== false);
 
+    let citizenCaseSummary: CitizenCase | null = null;
+    if (r.type === 'citizen') {
+      const cCase = caseByRoomId.get(r.id);
+      if (!cCase || !canUserAccessCitizenCase(myUid, resolvedAccessTier, cCase)) {
+        continue;
+      }
+      const cInfo = dir.citizenMap.get(cCase.citizenUid);
+      citizenCaseSummary = {
+        id: cCase.id,
+        radicado: cCase.radicado,
+        citizenUid: cCase.citizenUid,
+        citizenName: cCase.citizenName,
+        citizenEmail: isLeadershipTier(resolvedAccessTier) ? cCase.citizenEmail : undefined,
+        citizenOccupation: cInfo?.occupation || '',
+        citizenNeighborhood: cInfo?.neighborhoodOrSchool || '',
+        citizenPhotoUrl: cInfo?.photoUrl || '',
+        targetType: (cCase.targetType as CitizenTargetType) || 'board',
+        targetUid: cCase.targetUid,
+        targetName: cCase.targetUid ? dir.userMap.get(cCase.targetUid)?.fullName : undefined,
+        targetCommissionId: cCase.targetCommissionId || undefined,
+        assignedUid: cCase.assignedUid,
+        assignedName: cCase.assignedName,
+        assignedCommissionId: cCase.assignedCommissionId || undefined,
+        category: cCase.category,
+        subject: cCase.subject,
+        message: cCase.message,
+        status: (cCase.status as CitizenCaseStatus) || 'recibido',
+        roomId: cCase.roomId,
+        dueDate: cCase.dueDate,
+        closedAt: cCase.closedAt || undefined,
+        closedByName: cCase.closedByName || undefined,
+        createdAt: new Date(cCase.createdAt).toISOString(),
+        updatedAt: new Date(cCase.updatedAt).toISOString(),
+      };
+    }
+
     const otherMembers = activeMembers.filter((m) => m.uid !== myUid);
     const otherLastReadAt = otherMembers.reduce((maxIso, m) => {
       if (!m.lastReadAt) return maxIso;
@@ -515,6 +701,9 @@ async function buildRoomsForUser(myUid: string): Promise<{
         iconName = comm.iconName;
         accentColor = comm.accentColor;
       }
+    } else if (r.type === 'citizen' && citizenCaseSummary) {
+      resolvedName = `${citizenCaseSummary.radicado} · ${citizenCaseSummary.citizenName}`;
+      accentColor = '#0F766E';
     } else if (r.type === 'direct') {
       const otherMem = otherMembers[0] || roomMembers.find((m) => m.uid !== myUid);
       if (otherMem) {
@@ -531,6 +720,7 @@ async function buildRoomsForUser(myUid: string): Promise<{
           photoUrl: u.photoUrl,
           thumbUrl: u.thumbUrl,
           accentColor: u.accentColor,
+          verificado: u.verificado,
           roomRole: otherMem.role === 'admin' ? 'admin' : 'member',
           online: u.online,
           lastSeenAt: u.lastSeenAt,
@@ -549,6 +739,8 @@ async function buildRoomsForUser(myUid: string): Promise<{
       type: r.type as ChatRoomType,
       name: resolvedName,
       commissionId: r.commissionId,
+      citizenCaseId: r.citizenCaseId || undefined,
+      citizenCase: citizenCaseSummary,
       iconName,
       accentColor,
       directKey: r.directKey,
@@ -572,6 +764,7 @@ async function buildRoomsForUser(myUid: string): Promise<{
     board: 1,
     commission: 2,
     direct: 3,
+    citizen: 4,
   };
   rooms.sort((a, b) => {
     const tDiff = typeOrder[a.type] - typeOrder[b.type];
@@ -596,7 +789,7 @@ export function registerChatRoutes(app: express.Express) {
     try {
       const me = req.authUser!;
       await touchUserPresence(me.uid);
-      const data = await buildRoomsForUser(me.uid);
+      const data = await buildRoomsForUser(me.uid, me.accessTier);
       res.json(data);
     } catch (error) {
       console.error('GET /api/chat/rooms error:', error);
@@ -698,7 +891,7 @@ export function registerChatRoutes(app: express.Express) {
           .onConflictDoNothing(),
       ]);
 
-      const { rooms } = await buildRoomsForUser(me.uid);
+      const { rooms } = await buildRoomsForUser(me.uid, me.accessTier);
       const hydrated = rooms.find((r) => r.id === room.id);
       res.json({ room: hydrated || null });
     } catch (error) {
@@ -736,6 +929,7 @@ export function registerChatRoutes(app: express.Express) {
           photoUrl: u.photoUrl,
           thumbUrl: u.thumbUrl,
           accentColor: u.accentColor,
+          verificado: u.verificado,
           roomRole: m.role === 'admin' ? 'admin' : 'member',
           online: u.online,
           lastSeenAt: u.lastSeenAt,
@@ -794,7 +988,23 @@ export function registerChatRoutes(app: express.Express) {
 
       const hasMore = rowsDesc.length > limit;
       const sliced = rowsDesc.slice(0, limit).reverse();
-      const messages = await hydrateMessages(sliced, roomId, me.uid, dir.userMap);
+
+      const incomingIds = sliced
+        .filter((r) => r.senderUid !== me.uid && !r.deletedAt)
+        .map((r) => r.id);
+      if (incomingIds.length > 0) {
+        await markMessagesDeliveredForUser(incomingIds, me.uid);
+      }
+
+      const messages = await hydrateMessages(sliced, roomId, me.uid, dir.userMap, dir.citizenMap);
+
+      const lastReadMs = member.lastReadAt ? Date.parse(member.lastReadAt) : 0;
+      const firstUnreadMsg = messages.find(
+        (m) =>
+          m.senderUid !== me.uid &&
+          !m.deletedAt &&
+          (!lastReadMs || Number.isNaN(lastReadMs) || Date.parse(m.createdAt) > lastReadMs)
+      );
 
       const pinnedMsgIds = pinRows.map((p) => p.messageId);
       const pinnedMsgsRaw =
@@ -804,7 +1014,13 @@ export function registerChatRoutes(app: express.Express) {
               .from(chatMessages)
               .where(and(eq(chatMessages.roomId, roomId), inArray(chatMessages.id, pinnedMsgIds)))
           : [];
-      const hydratedPinnedMsgs = await hydrateMessages(pinnedMsgsRaw, roomId, me.uid, dir.userMap);
+      const hydratedPinnedMsgs = await hydrateMessages(
+        pinnedMsgsRaw,
+        roomId,
+        me.uid,
+        dir.userMap,
+        dir.citizenMap
+      );
       const pinnedMsgMap = new Map(hydratedPinnedMsgs.map((m) => [m.id, m]));
 
       const pins: ChatPinItem[] = pinRows
@@ -830,6 +1046,7 @@ export function registerChatRoutes(app: express.Express) {
       res.json({
         messages,
         hasMore,
+        firstUnreadMessageId: firstUnreadMsg?.id || null,
         pins,
         otherLastReadAt,
         serverTime: new Date().toISOString(),
@@ -840,7 +1057,7 @@ export function registerChatRoutes(app: express.Express) {
     }
   });
 
-  // 6. Polling incremental inteligente (?since=ISO)
+  // 6. Polling incremental inteligente (?since=ISO) con estados de entrega/lectura en vivo
   app.get('/api/chat/rooms/:id/poll', requireAuth, requirePermission('chat.usar'), async (req: AuthedRequest, res) => {
     try {
       const me = req.authUser!;
@@ -861,6 +1078,13 @@ export function registerChatRoutes(app: express.Express) {
         .where(eq(chatMessages.roomId, roomId))
         .orderBy(desc(chatMessages.createdAt))
         .limit(70);
+
+      const incomingRecentIds = recentWindowRows
+        .filter((r) => r.senderUid !== me.uid && !r.deletedAt)
+        .map((r) => r.id);
+      if (incomingRecentIds.length > 0) {
+        await markMessagesDeliveredForUser(incomingRecentIds, me.uid);
+      }
 
       const changedRows =
         sinceMs > 0
@@ -883,16 +1107,18 @@ export function registerChatRoutes(app: express.Express) {
           .where(eq(chatPins.roomId, roomId))
           .orderBy(desc(chatPins.createdAt)),
         db.select().from(chatMembers).where(eq(chatMembers.roomId, roomId)),
-        buildRoomsForUser(me.uid),
+        buildRoomsForUser(me.uid, me.accessTier),
       ]);
 
-      const [messages, reactionsByMessage] = await Promise.all([
-        hydrateMessages(changedRows, roomId, me.uid, dir.userMap),
+      const [messages, reactionsByMessage, receiptUpdates] = await Promise.all([
+        hydrateMessages(changedRows, roomId, me.uid, dir.userMap, dir.citizenMap),
         hydrateReactionsForMessages(
           recentWindowRows.map((r) => r.id),
           me.uid,
-          dir.userMap
+          dir.userMap,
+          dir.citizenMap
         ),
+        hydrateReceiptsForMessages(recentWindowRows, dir.userMap, dir.citizenMap),
       ]);
 
       const pinnedMsgIds = pinRows.map((p) => p.messageId);
@@ -903,7 +1129,13 @@ export function registerChatRoutes(app: express.Express) {
               .from(chatMessages)
               .where(and(eq(chatMessages.roomId, roomId), inArray(chatMessages.id, pinnedMsgIds)))
           : [];
-      const hydratedPinnedMsgs = await hydrateMessages(pinnedMsgsRaw, roomId, me.uid, dir.userMap);
+      const hydratedPinnedMsgs = await hydrateMessages(
+        pinnedMsgsRaw,
+        roomId,
+        me.uid,
+        dir.userMap,
+        dir.citizenMap
+      );
       const pinnedMsgMap = new Map(hydratedPinnedMsgs.map((m) => [m.id, m]));
 
       const pins: ChatPinItem[] = pinRows
@@ -950,6 +1182,7 @@ export function registerChatRoutes(app: express.Express) {
         serverTime: new Date().toISOString(),
         messages,
         reactionsByMessage,
+        receiptUpdates,
         pins,
         typingUsers,
         otherLastReadAt,
@@ -969,7 +1202,7 @@ export function registerChatRoutes(app: express.Express) {
     }
   });
 
-  // 7. Enviar mensaje (texto, adjuntos, reply, forward, @menciones)
+  // 7. Enviar mensaje (texto, adjuntos, reply, forward, @menciones, y respuesta a caso ciudadano)
   app.post('/api/chat/rooms/:id/messages', requireAuth, requirePermission('chat.usar'), async (req: AuthedRequest, res) => {
     try {
       const me = req.authUser!;
@@ -994,6 +1227,26 @@ export function registerChatRoutes(app: express.Express) {
       if (!roomRow) {
         res.status(404).json({ error: 'Conversación no encontrada.' });
         return;
+      }
+
+      let linkedCase: typeof citizenCases.$inferSelect | null = null;
+      if (roomRow.type === 'citizen') {
+        const [cRow] = await db
+          .select()
+          .from(citizenCases)
+          .where(eq(citizenCases.roomId, roomId))
+          .limit(1);
+        linkedCase = cRow || null;
+        if (linkedCase && !canUserAccessCitizenCase(me.uid, me.accessTier, linkedCase)) {
+          res.status(403).json({ error: 'No tienes acceso a este caso ciudadano.' });
+          return;
+        }
+        if (linkedCase?.status === 'cerrado') {
+          res.status(400).json({
+            error: 'Este caso ciudadano está cerrado. Reabre su estado si necesitas enviar otra respuesta.',
+          });
+          return;
+        }
       }
 
       const raw = req.body || {};
@@ -1136,14 +1389,54 @@ export function registerChatRoutes(app: express.Express) {
         id,
         roomId,
         senderUid: me.uid,
+        senderType: 'councilor',
         kind,
         body: bodyText,
         replyToId,
         forwardedFrom,
         attachments: sanitizedAttachments,
         mentions,
+        sentAt: nowIso,
         createdAt: now,
       });
+
+      const dir = await loadUsersDirectoryMap();
+
+      // Crear registros de recibo (1 chulo = Enviado) para todos los destinatarios activos
+      const receiptRowsToInsert: Array<{
+        messageId: string;
+        recipientUid: string;
+        recipientType: string;
+        sentAt: string;
+        deliveredAt: string;
+        seenAt: string;
+      }> = [];
+
+      for (const rm of roomMembers) {
+        if (rm.uid === me.uid) continue;
+        if (dir.userMap.get(rm.uid)?.active === false) continue;
+        receiptRowsToInsert.push({
+          messageId: id,
+          recipientUid: rm.uid,
+          recipientType: 'councilor',
+          sentAt: nowIso,
+          deliveredAt: '',
+          seenAt: '',
+        });
+      }
+      if (linkedCase?.citizenUid) {
+        receiptRowsToInsert.push({
+          messageId: id,
+          recipientUid: linkedCase.citizenUid,
+          recipientType: 'citizen',
+          sentAt: nowIso,
+          deliveredAt: '',
+          seenAt: '',
+        });
+      }
+      if (receiptRowsToInsert.length > 0) {
+        await db.insert(chatMessageReceipts).values(receiptRowsToInsert).onConflictDoNothing();
+      }
 
       const preview = buildMessagePreviewText(kind, bodyText, sanitizedAttachments);
       await Promise.all([
@@ -1162,8 +1455,43 @@ export function registerChatRoutes(app: express.Express) {
         touchUserPresence(me.uid, ''),
       ]);
 
+      // Si es caso ciudadano: marcar como "respondido", autoasignar si estaba libre y notificar por correo al ciudadano
+      if (linkedCase) {
+        const nextCaseStatus =
+          linkedCase.status === 'recibido' || linkedCase.status === 'en_tramite'
+            ? 'respondido'
+            : linkedCase.status;
+        await db
+          .update(citizenCases)
+          .set({
+            status: nextCaseStatus,
+            assignedUid: linkedCase.assignedUid || me.uid,
+            assignedName: linkedCase.assignedUid ? linkedCase.assignedName : me.fullName,
+            updatedAt: now,
+          })
+          .where(eq(citizenCases.id, linkedCase.id));
+
+        if (linkedCase.radicado) {
+          await db
+            .update(contactMessages)
+            .set({ status: 'respondido' })
+            .where(eq(contactMessages.radicado, linkedCase.radicado))
+            .catch(() => undefined);
+        }
+
+        if (linkedCase.citizenEmail && !linkedCase.citizenEmail.endsWith('@anonymized.local')) {
+          sendCitizenReplyNotificationEmail({
+            to: linkedCase.citizenEmail,
+            citizenName: linkedCase.citizenName,
+            radicado: linkedCase.radicado,
+            councilorName: `${me.fullName} (${me.roleLabel})`,
+            subjectTitle: linkedCase.subject,
+            replyPreview: preview,
+          }).catch((err) => console.error('Citizen reply email error:', err));
+        }
+      }
+
       // Notificaciones por @mención o chat directo si no está activo en línea justo ahora
-      const dir = await loadUsersDirectoryMap();
       const notifiedSet = new Set<string>();
 
       for (const mentionedUid of mentions) {
@@ -1205,7 +1533,13 @@ export function registerChatRoutes(app: express.Express) {
         .from(chatMessages)
         .where(eq(chatMessages.id, id))
         .limit(1);
-      const [hydrated] = await hydrateMessages(inserted ? [inserted] : [], roomId, me.uid, dir.userMap);
+      const [hydrated] = await hydrateMessages(
+        inserted ? [inserted] : [],
+        roomId,
+        me.uid,
+        dir.userMap,
+        dir.citizenMap
+      );
       res.json({ message: hydrated, ok: true });
     } catch (error) {
       console.error('POST /api/chat/rooms/:id/messages error:', error);
@@ -1273,7 +1607,36 @@ export function registerChatRoutes(app: express.Express) {
     }
   });
 
-  // 9. Eliminar mensaje (autor o moderador/admin de sala)
+  // Limpieza segura de archivos multimedia huérfanos en PostgreSQL cuando no quedan referencias activas
+  async function cleanupUnusedChatMedia(mediaIds: string[]): Promise<void> {
+    const uniqueIds = Array.from(new Set(mediaIds.map((m) => String(m || '').trim()).filter(Boolean)));
+    if (uniqueIds.length === 0) return;
+
+    const activeMsgsWithAtts = await db
+      .select({ attachments: chatMessages.attachments })
+      .from(chatMessages)
+      .where(and(eq(chatMessages.deletedAt, ''), sql`jsonb_array_length(${chatMessages.attachments}) > 0`));
+
+    const stillReferenced = new Set<string>();
+    for (const row of activeMsgsWithAtts) {
+      if (!Array.isArray(row.attachments)) continue;
+      for (const att of row.attachments) {
+        if (att?.mediaId && uniqueIds.includes(att.mediaId)) {
+          stillReferenced.add(att.mediaId);
+        }
+      }
+    }
+
+    const orphanIds = uniqueIds.filter((mId) => !stillReferenced.has(mId));
+    if (orphanIds.length === 0) return;
+
+    await Promise.all([
+      db.delete(chatMediaAccess).where(inArray(chatMediaAccess.mediaId, orphanIds)),
+      db.delete(mediaFiles).where(inArray(mediaFiles.id, orphanIds)),
+    ]);
+  }
+
+  // 9. Eliminar mensaje completo (texto + fotos + videos + audios + documentos)
   app.delete('/api/chat/messages/:id', requireAuth, requirePermission('chat.usar'), async (req: AuthedRequest, res) => {
     try {
       const me = req.authUser!;
@@ -1296,30 +1659,38 @@ export function registerChatRoutes(app: express.Express) {
       }
 
       const nowIso = new Date().toISOString();
-      await db
-        .update(chatMessages)
-        .set({
-          deletedAt: nowIso,
-          body: '',
-          attachments: [],
-          mentions: [],
-        })
-        .where(eq(chatMessages.id, id));
-      await db.delete(chatPins).where(eq(chatPins.messageId, id));
-      await db.delete(chatReactions).where(eq(chatReactions.messageId, id));
+      const removedMediaIds = Array.isArray(msg.attachments)
+        ? msg.attachments.map((a) => a.mediaId).filter(Boolean)
+        : [];
 
-      const [latest] = await db
-        .select({ id: chatMessages.id })
-        .from(chatMessages)
-        .where(eq(chatMessages.roomId, msg.roomId))
-        .orderBy(desc(chatMessages.createdAt))
-        .limit(1);
-      if (latest?.id === id) {
-        await db
-          .update(chatRooms)
-          .set({ lastMessagePreview: 'Mensaje eliminado' })
-          .where(eq(chatRooms.id, msg.roomId));
-      }
+      await db.transaction(async (tx) => {
+        await tx
+          .update(chatMessages)
+          .set({
+            deletedAt: nowIso,
+            body: '',
+            attachments: [],
+            mentions: [],
+          })
+          .where(eq(chatMessages.id, id));
+        await tx.delete(chatPins).where(eq(chatPins.messageId, id));
+        await tx.delete(chatReactions).where(eq(chatReactions.messageId, id));
+
+        const [latest] = await tx
+          .select({ id: chatMessages.id })
+          .from(chatMessages)
+          .where(eq(chatMessages.roomId, msg.roomId))
+          .orderBy(desc(chatMessages.createdAt))
+          .limit(1);
+        if (latest?.id === id) {
+          await tx
+            .update(chatRooms)
+            .set({ lastMessagePreview: 'Mensaje eliminado' })
+            .where(eq(chatRooms.id, msg.roomId));
+        }
+      });
+
+      await cleanupUnusedChatMedia(removedMediaIds);
 
       if (msg.senderUid !== me.uid) {
         await logServerAudit(me, 'Eliminó un mensaje en Chat Interno CMJ', 'Chat Interno', `Sala ${msg.roomId}`);
@@ -1331,6 +1702,133 @@ export function registerChatRoutes(app: express.Express) {
       res.status(500).json({ error: 'No fue posible eliminar el mensaje.' });
     }
   });
+
+  // 9b. Eliminar un archivo adjunto individual (foto, video, audio, nota de voz o documento)
+  app.delete(
+    '/api/chat/messages/:id/attachments/:attachmentId',
+    requireAuth,
+    requirePermission('chat.usar'),
+    async (req: AuthedRequest, res) => {
+      try {
+        const me = req.authUser!;
+        const id = String(req.params.id);
+        const attachmentId = String(req.params.attachmentId);
+
+        const [msg] = await db.select().from(chatMessages).where(eq(chatMessages.id, id)).limit(1);
+        if (!msg || msg.deletedAt) {
+          res.status(404).json({ error: 'Mensaje no encontrado o ya eliminado.' });
+          return;
+        }
+
+        const member = await getMemberOrNull(msg.roomId, me.uid);
+        if (!member) {
+          res.status(403).json({ error: 'No perteneces a esta conversación.' });
+          return;
+        }
+
+        const canModerate = member.role === 'admin' || userHasPermission(me, 'chat.moderar');
+        if (msg.senderUid !== me.uid && !canModerate) {
+          sendPermissionDenied(
+            res,
+            'chat.moderar',
+            undefined,
+            'Solo quien envió el archivo o un moderador puede eliminarlo.'
+          );
+          return;
+        }
+
+        const currentAtts = Array.isArray(msg.attachments) ? msg.attachments : [];
+        const targetAtt = currentAtts.find(
+          (a) => a.id === attachmentId || a.mediaId === attachmentId
+        );
+        if (!targetAtt) {
+          res.status(404).json({ error: 'Archivo adjunto no encontrado en este mensaje.' });
+          return;
+        }
+
+        const remaining = currentAtts.filter(
+          (a) => a.id !== targetAtt.id && a.mediaId !== targetAtt.mediaId
+        );
+        const nowIso = new Date().toISOString();
+        const shouldDeleteWholeMsg = !msg.body.trim() && remaining.length === 0;
+
+        let nextKind: ChatMessageKind = 'text';
+        if (!shouldDeleteWholeMsg && remaining.length > 0) {
+          const fk = remaining[0].kind;
+          if (fk === 'image' || fk === 'video' || fk === 'voice' || fk === 'audio') {
+            nextKind = fk;
+          } else {
+            nextKind = 'file';
+          }
+        }
+
+        await db.transaction(async (tx) => {
+          if (shouldDeleteWholeMsg) {
+            await tx
+              .update(chatMessages)
+              .set({
+                deletedAt: nowIso,
+                body: '',
+                attachments: [],
+                mentions: [],
+              })
+              .where(eq(chatMessages.id, id));
+            await tx.delete(chatPins).where(eq(chatPins.messageId, id));
+            await tx.delete(chatReactions).where(eq(chatReactions.messageId, id));
+          } else {
+            await tx
+              .update(chatMessages)
+              .set({
+                attachments: remaining,
+                kind: nextKind,
+                editedAt: nowIso,
+              })
+              .where(eq(chatMessages.id, id));
+          }
+
+          const [latest] = await tx
+            .select({ id: chatMessages.id })
+            .from(chatMessages)
+            .where(eq(chatMessages.roomId, msg.roomId))
+            .orderBy(desc(chatMessages.createdAt))
+            .limit(1);
+          if (latest?.id === id) {
+            const nextPreview = shouldDeleteWholeMsg
+              ? 'Mensaje eliminado'
+              : buildMessagePreviewText(nextKind, msg.body, remaining);
+            await tx
+              .update(chatRooms)
+              .set({ lastMessagePreview: nextPreview })
+              .where(eq(chatRooms.id, msg.roomId));
+          }
+        });
+
+        await cleanupUnusedChatMedia([targetAtt.mediaId]);
+
+        if (msg.senderUid !== me.uid) {
+          await logServerAudit(
+            me,
+            'Eliminó un archivo multimedia en Chat Interno CMJ',
+            'Chat Interno',
+            `${targetAtt.fileName} (Sala ${msg.roomId})`
+          );
+        }
+
+        const dir = await loadUsersDirectoryMap();
+        const [updated] = await db.select().from(chatMessages).where(eq(chatMessages.id, id)).limit(1);
+        const [hydrated] = await hydrateMessages(updated ? [updated] : [], msg.roomId, me.uid, dir.userMap);
+        res.json({
+          ok: true,
+          deletedWholeMessage: shouldDeleteWholeMsg,
+          deletedAt: shouldDeleteWholeMsg ? nowIso : undefined,
+          message: hydrated || null,
+        });
+      } catch (error) {
+        console.error('DELETE /api/chat/messages/:id/attachments/:attachmentId error:', error);
+        res.status(500).json({ error: 'No fue posible eliminar el archivo del chat.' });
+      }
+    }
+  );
 
   // 10. Reacciones con los 10 emojis CMJ
   app.post('/api/chat/messages/:id/reactions', requireAuth, requirePermission('chat.usar'), async (req: AuthedRequest, res) => {
@@ -1475,7 +1973,7 @@ export function registerChatRoutes(app: express.Express) {
     }
   });
 
-  // 12. Marcar leído
+  // 12. Marcar leído y registrar "visto" en recibos de mensaje (3er chulo)
   app.post('/api/chat/rooms/:id/read', requireAuth, requirePermission('chat.usar'), async (req: AuthedRequest, res) => {
     try {
       const me = req.authUser!;
@@ -1512,6 +2010,86 @@ export function registerChatRoutes(app: express.Express) {
     } catch (error) {
       console.error('POST /api/chat/rooms/:id/read error:', error);
       res.status(500).json({ error: 'No fue posible actualizar lectura.' });
+    }
+  });
+
+  // 12b. Registrar "visto" por lote desde IntersectionObserver (3er chulo real)
+  app.post('/api/chat/rooms/:id/seen', requireAuth, requirePermission('chat.usar'), async (req: AuthedRequest, res) => {
+    try {
+      const me = req.authUser!;
+      const roomId = String(req.params.id);
+      const member = await getMemberOrNull(roomId, me.uid);
+      if (!member) {
+        res.status(403).json({ error: 'No perteneces a esta conversación.' });
+        return;
+      }
+
+      const rawIds = Array.isArray(req.body?.messageIds) ? req.body.messageIds : [];
+      const messageIds: string[] = rawIds
+        .map((id: unknown) => String(id || '').trim())
+        .filter(Boolean)
+        .slice(0, 80);
+
+      if (messageIds.length === 0) {
+        res.json({ ok: true });
+        return;
+      }
+
+      const validMsgs = await db
+        .select({ id: chatMessages.id, createdAt: chatMessages.createdAt })
+        .from(chatMessages)
+        .where(
+          and(
+            eq(chatMessages.roomId, roomId),
+            inArray(chatMessages.id, messageIds),
+            ne(chatMessages.senderUid, me.uid)
+          )
+        );
+
+      const nowIso = new Date().toISOString();
+      let maxSeenIso = member.lastReadAt || '';
+      let maxSeenId = member.lastReadMessageId || '';
+
+      for (const m of validMsgs) {
+        await db
+          .insert(chatMessageReceipts)
+          .values({
+            messageId: m.id,
+            recipientUid: me.uid,
+            recipientType: 'councilor',
+            sentAt: new Date(m.createdAt).toISOString(),
+            deliveredAt: nowIso,
+            seenAt: nowIso,
+          })
+          .onConflictDoUpdate({
+            target: [chatMessageReceipts.messageId, chatMessageReceipts.recipientUid],
+            set: {
+              deliveredAt: nowIso,
+              seenAt: nowIso,
+            },
+          });
+
+        const msgIso = new Date(m.createdAt).toISOString();
+        if (!maxSeenIso || Date.parse(msgIso) >= Date.parse(maxSeenIso)) {
+          maxSeenIso = msgIso;
+          maxSeenId = m.id;
+        }
+      }
+
+      if (maxSeenIso) {
+        const finalReadAt =
+          Date.parse(nowIso) > Date.parse(maxSeenIso) ? nowIso : maxSeenIso;
+        await db
+          .update(chatMembers)
+          .set({ lastReadAt: finalReadAt, lastReadMessageId: maxSeenId })
+          .where(and(eq(chatMembers.roomId, roomId), eq(chatMembers.uid, me.uid)));
+      }
+
+      const unreadTotal = await getUserChatUnreadTotal(me.uid);
+      res.json({ ok: true, unreadTotal });
+    } catch (error) {
+      console.error('POST /api/chat/rooms/:id/seen error:', error);
+      res.status(500).json({ error: 'No fue posible registrar lectura.' });
     }
   });
 
@@ -1619,7 +2197,9 @@ export function registerChatRoutes(app: express.Express) {
       const items: Array<
         ChatAttachment & {
           messageId: string;
+          senderUid: string;
           senderName: string;
+          senderRoleLabel: RoleLabel;
           createdAt: string;
         }
       > = [];
@@ -1627,7 +2207,9 @@ export function registerChatRoutes(app: express.Express) {
       for (const row of rows) {
         const atts = Array.isArray(row.attachments) ? row.attachments : [];
         if (atts.length === 0) continue;
-        const senderName = dir.userMap.get(row.senderUid)?.fullName || 'Consejero CMJ';
+        const sender = dir.userMap.get(row.senderUid);
+        const senderName = sender?.fullName || 'Consejero CMJ';
+        const senderRoleLabel = sender?.roleLabel || 'Consejero';
         for (const att of atts) {
           const matchesCategory =
             category === 'todos' ||
@@ -1640,7 +2222,9 @@ export function registerChatRoutes(app: express.Express) {
             items.push({
               ...att,
               messageId: row.id,
+              senderUid: row.senderUid,
               senderName,
+              senderRoleLabel,
               createdAt: new Date(row.createdAt).toISOString(),
             });
           }
@@ -1872,4 +2456,220 @@ export function registerChatRoutes(app: express.Express) {
       res.status(500).send('Error al leer archivo del chat');
     }
   });
+
+  // 19. Respuestas rápidas y aviso legal del chat para el compositor
+  app.get('/api/chat/quick-replies', requireAuth, requirePermission('chat.usar'), async (_req, res) => {
+    try {
+      const config = await ensureCitizenPortalConfig();
+      res.json({
+        quickReplies: config.quickReplies,
+        legalNoticeChat: config.legalNoticeChat,
+      });
+    } catch (error) {
+      console.error('GET /api/chat/quick-replies error:', error);
+      res.status(500).json({ error: 'No fue posible cargar respuestas rápidas.' });
+    }
+  });
+
+  // 20. Actualizar estado de un caso ciudadano (recibido, en_tramite, respondido, cerrado)
+  app.patch(
+    '/api/chat/citizen-cases/:caseId/status',
+    requireAuth,
+    requirePermission('chat.usar'),
+    async (req: AuthedRequest, res) => {
+      try {
+        const me = req.authUser!;
+        const caseId = String(req.params.caseId || '').trim();
+        const nextStatus = String(req.body?.status || '').trim() as CitizenCaseStatus;
+
+        if (!['recibido', 'en_tramite', 'respondido', 'cerrado'].includes(nextStatus)) {
+          res.status(400).json({ error: 'Estado de caso ciudadano inválido.' });
+          return;
+        }
+
+        const [cCase] = await db
+          .select()
+          .from(citizenCases)
+          .where(eq(citizenCases.id, caseId))
+          .limit(1);
+        if (!cCase) {
+          res.status(404).json({ error: 'Caso ciudadano no encontrado.' });
+          return;
+        }
+        if (!canUserAccessCitizenCase(me.uid, me.accessTier, cCase)) {
+          res.status(403).json({ error: 'No tienes permiso para gestionar este caso ciudadano.' });
+          return;
+        }
+
+        const now = new Date();
+        const nowIso = now.toISOString();
+        const closing = nextStatus === 'cerrado';
+
+        await db
+          .update(citizenCases)
+          .set({
+            status: nextStatus,
+            assignedUid: cCase.assignedUid || me.uid,
+            assignedName: cCase.assignedUid ? cCase.assignedName : me.fullName,
+            closedAt: closing ? nowIso : '',
+            closedByUid: closing ? me.uid : '',
+            closedByName: closing ? `${me.fullName} (${me.roleLabel})` : '',
+            updatedAt: now,
+          })
+          .where(eq(citizenCases.id, caseId));
+
+        if (cCase.radicado) {
+          const legacyStatus =
+            nextStatus === 'cerrado' || nextStatus === 'respondido'
+              ? 'respondido'
+              : nextStatus === 'en_tramite'
+              ? 'en_proceso'
+              : 'nuevo';
+          await db
+            .update(contactMessages)
+            .set({ status: legacyStatus })
+            .where(eq(contactMessages.radicado, cCase.radicado))
+            .catch(() => undefined);
+        }
+
+        await logServerAudit(
+          me,
+          `Cambió estado de caso ciudadano a "${nextStatus}"`,
+          'Chat Ciudadano',
+          `${cCase.radicado} · ${cCase.citizenName}`
+        );
+
+        res.json({ ok: true, status: nextStatus });
+      } catch (error) {
+        console.error('PATCH /api/chat/citizen-cases/:caseId/status error:', error);
+        res.status(500).json({ error: 'No se pudo actualizar el estado del caso.' });
+      }
+    }
+  );
+
+  // 21. Reasignar caso ciudadano a otro consejero o comisión
+  app.patch(
+    '/api/chat/citizen-cases/:caseId/reassign',
+    requireAuth,
+    requirePermission('chat.usar'),
+    async (req: AuthedRequest, res) => {
+      try {
+        const me = req.authUser!;
+        const caseId = String(req.params.caseId || '').trim();
+        const targetUid = String(req.body?.targetUid || '').trim();
+        const targetCommissionId = String(req.body?.targetCommissionId || '').trim();
+
+        const [cCase] = await db
+          .select()
+          .from(citizenCases)
+          .where(eq(citizenCases.id, caseId))
+          .limit(1);
+        if (!cCase) {
+          res.status(404).json({ error: 'Caso ciudadano no encontrado.' });
+          return;
+        }
+        if (!canUserAccessCitizenCase(me.uid, me.accessTier, cCase)) {
+          res.status(403).json({ error: 'No tienes permiso para reasignar este caso.' });
+          return;
+        }
+
+        const [activeUsers, pubRows, commRows] = await Promise.all([
+          db.select().from(users).where(eq(users.active, true)),
+          db.select().from(publicCouncilors).where(eq(publicCouncilors.active, true)),
+          db.select().from(commissions),
+        ]);
+        const pubMap = new Map(pubRows.map((p) => [p.uid, p]));
+        const commMap = new Map(commRows.map((c) => [c.id, c]));
+
+        let assignedUid = '';
+        let assignedName = '';
+        let assignedCommissionId = '';
+        const newMemberUids = new Set<string>(
+          activeUsers.filter((u) => isLeadershipTier(u.accessTier)).map((u) => u.uid)
+        );
+
+        if (targetUid) {
+          const targetUser = activeUsers.find((u) => u.uid === targetUid);
+          if (!targetUser) {
+            res.status(404).json({ error: 'El consejero destinatario no está activo.' });
+            return;
+          }
+          assignedUid = targetUser.uid;
+          assignedName = pubMap.get(targetUser.uid)?.fullName || targetUser.roleLabel;
+          assignedCommissionId = targetUser.commissionId || '';
+          newMemberUids.add(targetUser.uid);
+        } else if (targetCommissionId) {
+          const comm = commMap.get(targetCommissionId);
+          if (!comm) {
+            res.status(404).json({ error: 'Comisión no encontrada.' });
+            return;
+          }
+          assignedCommissionId = comm.id;
+          assignedName = comm.name;
+          if (comm.coordinatorUid) {
+            assignedUid = comm.coordinatorUid;
+            newMemberUids.add(comm.coordinatorUid);
+          }
+          for (const u of activeUsers) {
+            if (u.commissionId === comm.id) {
+              newMemberUids.add(u.uid);
+            }
+          }
+        } else {
+          res.status(400).json({ error: 'Selecciona un consejero o comisión para reasignar el caso.' });
+          return;
+        }
+
+        await db
+          .update(citizenCases)
+          .set({
+            targetType: targetUid ? 'councilor' : 'board',
+            targetUid: targetUid || '',
+            assignedUid,
+            assignedName,
+            assignedCommissionId,
+            status: cCase.status === 'recibido' ? 'en_tramite' : cCase.status,
+            updatedAt: new Date(),
+          })
+          .where(eq(citizenCases.id, caseId));
+
+        for (const mUid of newMemberUids) {
+          const u = activeUsers.find((x) => x.uid === mUid);
+          await db
+            .insert(chatMembers)
+            .values({
+              roomId: cCase.roomId,
+              uid: mUid,
+              role: u && isLeadershipTier(u.accessTier) ? 'admin' : 'member',
+            })
+            .onConflictDoNothing();
+        }
+
+        for (const mUid of newMemberUids) {
+          if (mUid === me.uid) continue;
+          if (assignedUid && mUid !== assignedUid && !targetCommissionId) continue;
+          await createPortalNotification({
+            userUid: mUid,
+            type: 'ciudadano_mensaje',
+            title: `Caso ciudadano ${cCase.radicado} reasignado`,
+            message: `${me.fullName} asignó el caso "${cCase.subject}" a ${assignedName}.`,
+            linkModule: 'chat',
+            relatedId: cCase.roomId,
+          });
+        }
+
+        await logServerAudit(
+          me,
+          `Reasignó caso ciudadano a ${assignedName}`,
+          'Chat Ciudadano',
+          `${cCase.radicado} · ${cCase.citizenName}`
+        );
+
+        res.json({ ok: true, assignedUid, assignedName, assignedCommissionId });
+      } catch (error) {
+        console.error('PATCH /api/chat/citizen-cases/:caseId/reassign error:', error);
+        res.status(500).json({ error: 'No fue posible reasignar el caso ciudadano.' });
+      }
+    }
+  );
 }

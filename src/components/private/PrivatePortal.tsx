@@ -1265,7 +1265,10 @@ export function PrivatePortal({
                   {activeModule === 'chat' && can('chat.usar') && (
                     <ChatModule
                       uid={uid}
+                      roleLabel={roleLabel}
                       canModerate={can('chat.moderar')}
+                      publicCouncilors={publicCouncilors}
+                      commissions={commissions}
                       initialRoomId={chatTargetRoomId}
                       onClearInitialRoom={() => setChatTargetRoomId(null)}
                       onUnreadTotalChange={setLiveChatUnread}

@@ -1,17 +1,23 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   LayoutDashboard,
   Lock,
   MapPin,
   Menu,
+  MessageSquareText,
   Moon,
   Sparkles,
   Sun,
+  UserCheck,
   X,
 } from 'lucide-react';
 import { FESTIVE_THEMES } from '../../lib/seedData';
+import { citizenApiRequest } from '../../lib/citizenApiClient';
 import type {
   CallOrSurvey,
+  CitizenAccount,
+  CitizenPortalConfig,
+  CitizenRecipientOption,
   Commission,
   GalleryAlbum,
   GalleryItem,
@@ -25,6 +31,8 @@ import type {
   PublicSection,
 } from '../../types/cmj';
 import { BrandLogo } from '../BrandLogo';
+import { CitizenAuthModal } from '../citizen/CitizenAuthModal';
+import { CitizenWorkspaceModal } from '../citizen/CitizenWorkspaceModal';
 import { OfflineIndicator, PWAInstallButton } from '../PWAInstallButton';
 import { HeroBannerSection, IdentityAndDirectorySection } from './PublicSections';
 import { PublicMediaAndCivic } from './PublicMediaAndCivic';
@@ -91,6 +99,35 @@ export function PublicPortal({
   onEnterPrivatePortal: () => void;
 }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [citizenAccount, setCitizenAccount] = useState<CitizenAccount | null>(null);
+  const [citizenConfig, setCitizenConfig] = useState<Partial<CitizenPortalConfig> | null>(null);
+  const [citizenRecipients, setCitizenRecipients] = useState<CitizenRecipientOption[]>([]);
+  const [citizenAuthMode, setCitizenAuthMode] = useState<'login' | 'register' | null>(null);
+  const [citizenWorkspaceTab, setCitizenWorkspaceTab] = useState<'mensajes' | 'perfil' | 'nuevo' | null>(null);
+
+  const loadCitizenContext = useCallback(async () => {
+    try {
+      const cfg = await citizenApiRequest<{
+        config?: Partial<CitizenPortalConfig>;
+        recipients?: CitizenRecipientOption[];
+      }>('/api/public/citizen-config');
+      if (cfg.config) setCitizenConfig(cfg.config);
+      if (Array.isArray(cfg.recipients)) setCitizenRecipients(cfg.recipients);
+    } catch {
+      // keep silent if config not ready yet
+    }
+
+    try {
+      const me = await citizenApiRequest<{ citizen?: CitizenAccount | null }>('/api/citizen/me');
+      setCitizenAccount(me.citizen || null);
+    } catch {
+      setCitizenAccount(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadCitizenContext();
+  }, [loadCitizenContext]);
 
   const activeTheme =
     FESTIVE_THEMES.find((t) => t.id === settings.activeTheme) || FESTIVE_THEMES[0];
@@ -169,6 +206,29 @@ export function PublicPortal({
             >
               {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
+
+            {citizenAccount ? (
+              <button
+                type="button"
+                onClick={() => setCitizenWorkspaceTab('mensajes')}
+                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 px-2.5 sm:px-3 py-2 text-xs font-semibold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <MessageSquareText className="h-3.5 w-3.5 shrink-0" />
+                <span className="hidden sm:inline">
+                  Mi Canal ({citizenAccount.fullName.split(' ')[0]})
+                </span>
+                <span className="sm:hidden">Mi Canal</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setCitizenAuthMode('login')}
+                className="hidden md:inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <UserCheck className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" />
+                <span>Ciudadano</span>
+              </button>
+            )}
 
             {isAuthenticated ? (
               <button
@@ -254,9 +314,42 @@ export function PublicPortal({
           callsSurveys={callsSurveys}
           isAuthenticated={isAuthenticated}
           onEnterPrivatePortal={onEnterPrivatePortal}
+          citizenAccount={citizenAccount}
+          portalConfig={citizenConfig}
+          citizenRecipients={citizenRecipients}
+          onOpenCitizenAuth={(mode) => setCitizenAuthMode(mode)}
+          onOpenCitizenWorkspace={(tab) => setCitizenWorkspaceTab(tab)}
         />
       </main>
       <OfflineIndicator />
+
+      <CitizenAuthModal
+        open={citizenAuthMode !== null}
+        initialMode={citizenAuthMode || 'login'}
+        portalConfig={citizenConfig}
+        onClose={() => setCitizenAuthMode(null)}
+        onAuthenticated={(citizen) => {
+          setCitizenAccount(citizen);
+          setCitizenAuthMode(null);
+          setCitizenWorkspaceTab('mensajes');
+        }}
+      />
+
+      {citizenAccount && (
+        <CitizenWorkspaceModal
+          open={citizenWorkspaceTab !== null}
+          citizen={citizenAccount}
+          recipients={citizenRecipients}
+          portalConfig={citizenConfig}
+          initialTab={citizenWorkspaceTab || 'mensajes'}
+          onClose={() => setCitizenWorkspaceTab(null)}
+          onCitizenUpdated={(updated) => setCitizenAccount(updated)}
+          onLogout={() => {
+            setCitizenAccount(null);
+            setCitizenWorkspaceTab(null);
+          }}
+        />
+      )}
 
       <footer className="relative border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 overflow-hidden">
         <div className="h-0.5 w-full cmj-tricolor-hairline opacity-80" aria-hidden="true" />

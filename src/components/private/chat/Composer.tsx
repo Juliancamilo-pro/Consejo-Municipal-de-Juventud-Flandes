@@ -13,6 +13,7 @@ import {
   Send,
   Smile,
   X,
+  Zap,
 } from 'lucide-react';
 import { apiRequest } from '../../../lib/apiClient';
 import {
@@ -24,6 +25,7 @@ import {
 import type {
   ChatAttachment,
   ChatMessage,
+  ChatQuickReply,
   ChatRoomMemberSummary,
 } from '../../../types/cmj';
 import { uploadChatMediaWithProgress } from './chatMediaCache';
@@ -56,6 +58,7 @@ export function Composer({
   onError,
   externalFiles,
   onClearExternalFiles,
+  quickReplies = [],
 }: {
   roomId: string;
   myUid: string;
@@ -74,12 +77,14 @@ export function Composer({
   onError: (msg: string) => void;
   externalFiles?: File[] | null;
   onClearExternalFiles?: () => void;
+  quickReplies?: ChatQuickReply[];
 }) {
   const [text, setText] = useState('');
   const [pendingUploads, setPendingUploads] = useState<PendingUploadItem[]>([]);
   const [selectedMentions, setSelectedMentions] = useState<Record<string, string>>({});
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
+  const [quickRepliesOpen, setQuickRepliesOpen] = useState(false);
   const [recordingVoice, setRecordingVoice] = useState(false);
   const [sending, setSending] = useState(false);
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
@@ -87,6 +92,7 @@ export function Composer({
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const attachMenuRef = useRef<HTMLDivElement | null>(null);
+  const quickRepliesRef = useRef<HTMLDivElement | null>(null);
   const mediaInputRef = useRef<HTMLInputElement | null>(null);
   const docInputRef = useRef<HTMLInputElement | null>(null);
   const audioInputRef = useRef<HTMLInputElement | null>(null);
@@ -104,6 +110,7 @@ export function Composer({
     });
     setEmojiOpen(false);
     setAttachMenuOpen(false);
+    setQuickRepliesOpen(false);
     setRecordingVoice(false);
     setMentionQuery(null);
   }, [roomId]);
@@ -132,17 +139,20 @@ export function Composer({
     el.style.height = `${Math.min(136, Math.max(40, el.scrollHeight))}px`;
   }, [text]);
 
-  // Cerrar menú adjuntar al click afuera
+  // Cerrar menús al click afuera
   useEffect(() => {
-    if (!attachMenuOpen) return;
+    if (!attachMenuOpen && !quickRepliesOpen) return;
     const onDown = (e: MouseEvent) => {
       if (attachMenuRef.current && !attachMenuRef.current.contains(e.target as Node)) {
         setAttachMenuOpen(false);
       }
+      if (quickRepliesRef.current && !quickRepliesRef.current.contains(e.target as Node)) {
+        setQuickRepliesOpen(false);
+      }
     };
     document.addEventListener('mousedown', onDown);
     return () => document.removeEventListener('mousedown', onDown);
-  }, [attachMenuOpen]);
+  }, [attachMenuOpen, quickRepliesOpen]);
 
   const pingTyping = (typing: boolean) => {
     const now = Date.now();
@@ -725,6 +735,7 @@ export function Composer({
               onClick={() => {
                 setEmojiOpen((v) => !v);
                 setAttachMenuOpen(false);
+                setQuickRepliesOpen(false);
               }}
               aria-label="Insertar emoji CMJ"
               title="Stickers y emojis CMJ"
@@ -739,6 +750,54 @@ export function Composer({
               title="Emojis institucionales CMJ"
             />
           </div>
+
+          {/* Botón Respuestas Rápidas */}
+          {!editingMessage && quickReplies.length > 0 && (
+            <div ref={quickRepliesRef} className="relative shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setQuickRepliesOpen((v) => !v);
+                  setEmojiOpen(false);
+                  setAttachMenuOpen(false);
+                }}
+                aria-label="Respuestas rápidas"
+                title="Respuestas rápidas institucionales"
+                className={`min-h-[44px] min-w-[44px] sm:min-h-[40px] sm:min-w-[40px] rounded-xl border border-[var(--cmj-border)] flex items-center justify-center cursor-pointer ${
+                  quickRepliesOpen
+                    ? 'bg-emerald-700 text-white'
+                    : 'bg-[var(--cmj-surface-muted)] hover:bg-slate-200 dark:hover:bg-slate-800 text-[var(--cmj-text)]'
+                }`}
+              >
+                <Zap className="h-4 w-4" />
+              </button>
+
+              {quickRepliesOpen && (
+                <div className="absolute bottom-full left-0 mb-2 z-40 w-72 max-w-[85vw] rounded-2xl border border-[var(--cmj-border)] bg-[var(--cmj-surface)] shadow-xl p-2 space-y-1 max-h-64 overflow-y-auto">
+                  <p className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                    Respuestas rápidas CMJ
+                  </p>
+                  {quickReplies.map((qr) => (
+                    <button
+                      key={qr.id}
+                      type="button"
+                      onClick={() => {
+                        setText((prev) => (prev.trim() ? `${prev.trim()}\n${qr.body}` : qr.body));
+                        setQuickRepliesOpen(false);
+                        window.setTimeout(() => textareaRef.current?.focus(), 0);
+                      }}
+                      className="w-full text-left rounded-xl px-2.5 py-2 hover:bg-[var(--cmj-surface-muted)] cursor-pointer space-y-0.5"
+                    >
+                      <p className="text-xs font-bold text-[var(--cmj-text)]">{qr.label}</p>
+                      <p className="text-[11px] text-[var(--cmj-text-muted)] line-clamp-2">
+                        {qr.body}
+                      </p>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Textarea */}
           <textarea
