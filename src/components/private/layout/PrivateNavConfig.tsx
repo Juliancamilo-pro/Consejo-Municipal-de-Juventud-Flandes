@@ -13,6 +13,7 @@ import {
   History,
   LayoutDashboard,
   Lightbulb,
+  MessageCircle,
   MessageSquare,
   Palette,
   ShieldCheck,
@@ -45,6 +46,12 @@ export const NAV_GROUPS: NavGroupDef[] = [
         label: 'Mi Tablero',
         shortLabel: 'Tablero',
         icon: <LayoutDashboard className="h-4 w-4" />,
+      },
+      {
+        id: 'chat',
+        label: 'Chat CMJ',
+        shortLabel: 'Chat',
+        icon: <MessageCircle className="h-4 w-4" />,
       },
       {
         id: 'agenda',
@@ -180,7 +187,7 @@ export const NAV_GROUPS: NavGroupDef[] = [
 
 export const MOBILE_QUICK_MODULES: PrivateModule[] = [
   'resumen',
+  'chat',
   'sesiones',
   'actas',
-  'votaciones',
 ];

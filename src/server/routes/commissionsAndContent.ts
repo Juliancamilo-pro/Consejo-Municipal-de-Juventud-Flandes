@@ -22,6 +22,10 @@ import {
   sendPermissionDenied,
   userHasPermission,
 } from '../helpers.ts';
+import {
+  syncCommissionChatRoom,
+  syncUserChatMemberships,
+} from '../services/chatSync.ts';
 
 export function registerCommissionsAndContentRoutes(app: express.Express) {
   // Editar comisión: Mesa (comision.editar_todas), Coordinador activo sobre SU comisión (comision.editar_propia) o delegado especial
@@ -177,6 +181,7 @@ export function registerCommissionsAndContentRoutes(app: express.Express) {
       }
 
       await db.update(commissions).set(patch).where(eq(commissions.id, id));
+      await syncCommissionChatRoom(id);
       res.json({ ok: true });
     } catch (error) {
       console.error('Commission update failed:', error);
@@ -276,6 +281,8 @@ export function registerCommissionsAndContentRoutes(app: express.Express) {
         'Comisiones',
         pub?.fullName || targetUser.email
       );
+
+      await syncUserChatMemberships(targetUid);
 
       res.json({ ok: true });
     } catch (error) {

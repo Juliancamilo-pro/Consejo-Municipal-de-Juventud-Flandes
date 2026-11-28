@@ -21,6 +21,26 @@ export interface PermissionCatalogItem {
 }
 
 export const PERMISSIONS_CATALOG: PermissionCatalogItem[] = [
+  // Chat Interno CMJ
+  {
+    key: 'chat.usar',
+    module: 'chat',
+    moduleLabel: 'Chat Interno',
+    label: 'Participar en el Chat Interno CMJ',
+    description: 'Enviar mensajes, notas de voz, archivos, reacciones y chats privados con otros consejeros.',
+    riskLevel: 'bajo',
+    requestable: false,
+  },
+  {
+    key: 'chat.moderar',
+    module: 'chat',
+    moduleLabel: 'Chat Interno',
+    label: 'Moderar mensajes y fijar avisos en el Chat',
+    description: 'Fijar mensajes importantes o eliminar mensajes que incumplan el reglamento interno.',
+    riskLevel: 'medio',
+    requestable: true,
+  },
+
   // Usuarios y Mesa Directiva
   {
     key: 'usuarios.ver',
@@ -861,6 +881,8 @@ export const BASE_ROLE_PERMISSIONS: Record<RoleLabel, PermissionKey[]> = {
   Presidente: [...ALL_PERMISSION_KEYS],
 
   Vicepresidente: [
+    'chat.usar',
+    'chat.moderar',
     'usuarios.ver',
     'comision.ver_todas',
     'comision.coordinador_asignar',
@@ -921,6 +943,8 @@ export const BASE_ROLE_PERMISSIONS: Record<RoleLabel, PermissionKey[]> = {
   ],
 
   Secretario: [
+    'chat.usar',
+    'chat.moderar',
     'usuarios.ver',
     'usuarios.crear',
     'usuarios.editar',
@@ -990,6 +1014,7 @@ export const BASE_ROLE_PERMISSIONS: Record<RoleLabel, PermissionKey[]> = {
   ],
 
   'Consejero Departamental': [
+    'chat.usar',
     'comision.ver_todas',
     'sesiones.ver',
     'sesiones.autoregistro',
@@ -1018,6 +1043,7 @@ export const BASE_ROLE_PERMISSIONS: Record<RoleLabel, PermissionKey[]> = {
   ],
 
   Consejero: [
+    'chat.usar',
     'comision.ver_todas',
     'sesiones.ver',
     'sesiones.autoregistro',

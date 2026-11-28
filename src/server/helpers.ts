@@ -35,6 +35,10 @@ import {
 } from '../db/schema.ts';
 import { syncElectionsAndTransitionsIfNeeded } from './services/roleTransitions.ts';
 import {
+  ensureDefaultChatRoomsAndBackfill,
+  getUserChatUnreadTotal,
+} from './services/chatSync.ts';
+import {
   getInitialSecurityHashesFromEnvOrDefaults,
   hasEnvSessionSecret,
   isLeadershipTier,
@@ -675,6 +679,8 @@ export async function ensureMinimalStructure() {
           }
         }
       }
+
+      await ensureDefaultChatRoomsAndBackfill();
     } catch (error) {
       structureInitPromise = null;
       throw error;
@@ -744,6 +750,7 @@ export async function buildPrivatePayload(user: AuthedUser) {
     deptOversightRows,
     deptReportRows,
     roleTermRows,
+    chatUnreadTotal,
   ] = await Promise.all([
     db.select().from(portalSettings).where(eq(portalSettings.id, 'site_content')).limit(1),
     db.select().from(commissions),
@@ -794,6 +801,7 @@ export async function buildPrivatePayload(user: AuthedUser) {
       ? db.select().from(deptReports).orderBy(desc(deptReports.createdAt))
       : Promise.resolve([]),
     db.select().from(roleTerms).orderBy(desc(roleTerms.createdAt)),
+    getUserChatUnreadTotal(user.uid),
   ]);
 
   const sortedGallery = [...galleryRows].sort((a, b) => {
@@ -859,6 +867,7 @@ export async function buildPrivatePayload(user: AuthedUser) {
     deptOversight: deptOversightRows,
     deptReports: deptReportRows,
     roleTerms: roleTermRows,
+    chatUnreadTotal,
     effectivePermissions: user.effectivePermissions,
     coordinatorCommissionIds: user.coordinatorCommissionIds,
   };

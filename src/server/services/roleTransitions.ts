@@ -26,6 +26,10 @@ import {
   newId,
   roleDefaultDisplayOrder,
 } from '../helpers.ts';
+import {
+  syncCommissionChatRoom,
+  syncUserChatMemberships,
+} from './chatSync.ts';
 import type {
   ElectiveRoleLabel,
   MajorityType,
@@ -888,6 +892,13 @@ export async function processDueRoleTransitions(): Promise<number> {
 
       if (result) {
         activatedCount += 1;
+        await syncUserChatMemberships(result.incomingUid);
+        for (const outUid of result.outgoingUids) {
+          await syncUserChatMemberships(outUid);
+        }
+        if (result.targetCommId) {
+          await syncCommissionChatRoom(result.targetCommId);
+        }
         const notifyUids = new Set<string>([
           result.incomingUid,
           ...result.outgoingUids,

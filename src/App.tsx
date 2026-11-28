@@ -92,6 +92,7 @@ interface PrivateStateResponse extends PublicStateResponse {
   sessionAgendaProposals?: SessionAgendaProposal[];
   effectivePermissions?: PermissionKey[];
   coordinatorCommissionIds?: string[];
+  chatUnreadTotal?: number;
 }
 
 function FullScreenSkeleton() {
@@ -165,6 +166,7 @@ function PortalOrchestrator() {
   const [sessionAgendaProposals, setSessionAgendaProposals] = useState<SessionAgendaProposal[]>([]);
   const [effectivePermissions, setEffectivePermissions] = useState<PermissionKey[]>([]);
   const [coordinatorCommissionIds, setCoordinatorCommissionIds] = useState<string[]>([]);
+  const [chatUnreadTotal, setChatUnreadTotal] = useState<number>(0);
   const [heartCounts, setHeartCounts] = useState<Record<string, number>>({});
   const [myHeartedUids, setMyHeartedUids] = useState<string[]>([]);
 
@@ -313,6 +315,9 @@ function PortalOrchestrator() {
       }
       if (Array.isArray(data.coordinatorCommissionIds)) {
         setCoordinatorCommissionIds(data.coordinatorCommissionIds);
+      }
+      if (typeof data.chatUnreadTotal === 'number') {
+        setChatUnreadTotal(data.chatUnreadTotal);
       }
 
       const currentAuth = authUserRef.current;
@@ -508,6 +513,7 @@ function PortalOrchestrator() {
     setSessionAgendaProposals([]);
     setEffectivePermissions([]);
     setCoordinatorCommissionIds([]);
+    setChatUnreadTotal(0);
     setViewMode('public');
     await loadPublicState();
     showToast('Sesión cerrada', 'info');
@@ -558,6 +564,7 @@ function PortalOrchestrator() {
               ? effectivePermissions
               : authUser.effectivePermissions || []
           }
+          chatUnreadTotal={chatUnreadTotal}
           settings={settings}
           darkMode={darkMode}
           onToggleDarkMode={() => setDarkMode((d) => !d)}

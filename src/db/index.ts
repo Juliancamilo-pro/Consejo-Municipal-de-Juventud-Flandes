@@ -790,6 +790,90 @@ export async function ensureDatabaseTables(): Promise<void> {
           updated_at TIMESTAMP NOT NULL DEFAULT NOW()
         )`,
       ],
+      [
+        'chat_rooms',
+        `CREATE TABLE IF NOT EXISTS chat_rooms (
+          id TEXT PRIMARY KEY,
+          type TEXT NOT NULL,
+          name TEXT NOT NULL,
+          commission_id TEXT NOT NULL DEFAULT '',
+          direct_key TEXT UNIQUE,
+          last_message_at TEXT NOT NULL DEFAULT '',
+          last_message_preview TEXT NOT NULL DEFAULT '',
+          last_message_sender_name TEXT NOT NULL DEFAULT '',
+          created_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )`,
+      ],
+      [
+        'chat_members',
+        `CREATE TABLE IF NOT EXISTS chat_members (
+          room_id TEXT NOT NULL,
+          uid TEXT NOT NULL,
+          role TEXT NOT NULL DEFAULT 'member',
+          joined_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          last_read_at TEXT NOT NULL DEFAULT '',
+          last_read_message_id TEXT NOT NULL DEFAULT '',
+          muted BOOLEAN NOT NULL DEFAULT false,
+          PRIMARY KEY (room_id, uid)
+        )`,
+      ],
+      [
+        'chat_messages',
+        `CREATE TABLE IF NOT EXISTS chat_messages (
+          id TEXT PRIMARY KEY,
+          room_id TEXT NOT NULL,
+          sender_uid TEXT NOT NULL,
+          kind TEXT NOT NULL DEFAULT 'text',
+          body TEXT NOT NULL DEFAULT '',
+          reply_to_id TEXT NOT NULL DEFAULT '',
+          forwarded_from JSONB DEFAULT NULL,
+          attachments JSONB NOT NULL DEFAULT '[]'::jsonb,
+          mentions JSONB NOT NULL DEFAULT '[]'::jsonb,
+          edited_at TEXT NOT NULL DEFAULT '',
+          deleted_at TEXT NOT NULL DEFAULT '',
+          created_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )`,
+      ],
+      [
+        'chat_reactions',
+        `CREATE TABLE IF NOT EXISTS chat_reactions (
+          message_id TEXT NOT NULL,
+          uid TEXT NOT NULL,
+          emoji_key TEXT NOT NULL,
+          created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          PRIMARY KEY (message_id, uid, emoji_key)
+        )`,
+      ],
+      [
+        'chat_pins',
+        `CREATE TABLE IF NOT EXISTS chat_pins (
+          id TEXT PRIMARY KEY,
+          room_id TEXT NOT NULL,
+          message_id TEXT NOT NULL,
+          pinned_by_uid TEXT NOT NULL,
+          created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          CONSTRAINT chat_pins_room_msg_idx UNIQUE (room_id, message_id)
+        )`,
+      ],
+      [
+        'chat_presence',
+        `CREATE TABLE IF NOT EXISTS chat_presence (
+          uid TEXT PRIMARY KEY,
+          typing_room_id TEXT NOT NULL DEFAULT '',
+          typing_updated_at TEXT NOT NULL DEFAULT '',
+          last_seen_at TEXT NOT NULL DEFAULT '',
+          updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )`,
+      ],
+      [
+        'chat_media_access',
+        `CREATE TABLE IF NOT EXISTS chat_media_access (
+          media_id TEXT PRIMARY KEY,
+          room_id TEXT NOT NULL,
+          uploaded_by_uid TEXT NOT NULL,
+          created_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )`,
+      ],
     ];
 
     try {
@@ -801,6 +885,33 @@ export async function ensureDatabaseTables(): Promise<void> {
       for (const [tableName, createSql] of tableDefinitions) {
         if (!existingTables.has(tableName)) {
           await pool.query(createSql);
+        }
+      }
+
+      // Índices críticos de chat (solo si no existen aún en pg_indexes)
+      const idxRes = await pool
+        .query<{ indexname: string }>(
+          `SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()`
+        )
+        .catch(() => ({ rows: [] as Array<{ indexname: string }> }));
+      const existingIndexes = new Set(idxRes.rows.map((r) => r.indexname));
+      const chatIndexes: Array<[string, string]> = [
+        [
+          'chat_messages_room_created_idx',
+          `CREATE INDEX IF NOT EXISTS chat_messages_room_created_idx ON chat_messages (room_id, created_at)`,
+        ],
+        [
+          'chat_members_uid_idx',
+          `CREATE INDEX IF NOT EXISTS chat_members_uid_idx ON chat_members (uid)`,
+        ],
+        [
+          'chat_media_access_room_idx',
+          `CREATE INDEX IF NOT EXISTS chat_media_access_room_idx ON chat_media_access (room_id)`,
+        ],
+      ];
+      for (const [idxName, idxSql] of chatIndexes) {
+        if (!existingIndexes.has(idxName)) {
+          await pool.query(idxSql).catch(() => undefined);
         }
       }
 

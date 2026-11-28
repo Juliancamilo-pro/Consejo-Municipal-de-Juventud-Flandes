@@ -16,6 +16,7 @@ import { registerDocumentsAndPortalRoutes } from './routes/documentsAndPortal.ts
 import { registerDepartamentalRoutes } from './routes/departamental.ts';
 import { registerCouncilorPublicProfileRoutes } from './routes/councilorPublicProfiles.ts';
 import { registerRoleTermRoutes } from './routes/roleTerms.ts';
+import { registerChatRoutes } from './routes/chat.ts';
 
 export { ensureMinimalStructure, ensureServerlessPath, STRUCTURAL_COMMISSIONS_BASE };
 
@@ -35,7 +36,7 @@ export function getApiApp(): express.Express {
       res.setHeader('Access-Control-Allow-Credentials', 'true');
       res.setHeader(
         'Access-Control-Allow-Headers',
-        'Content-Type, Authorization, X-Requested-With, X-CMJ-Context'
+        'Content-Type, Authorization, X-Requested-With, X-CMJ-Context, X-Chat-Room-Id, X-File-Name, X-Mime-Type, X-Attachment-Kind, X-Duration-Sec, X-Width, X-Height'
       );
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
     }
@@ -97,6 +98,7 @@ export function getApiApp(): express.Express {
   registerDepartamentalRoutes(app);
   registerCouncilorPublicProfileRoutes(app);
   registerRoleTermRoutes(app);
+  registerChatRoutes(app);
 
   cachedApp = app;
   return app;

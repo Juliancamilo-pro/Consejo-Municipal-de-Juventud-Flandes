@@ -496,6 +496,7 @@ export type PublicSection =
 
 export type PrivateModule =
   | 'resumen'
+  | 'chat'
   | 'usuarios'
   | 'comisiones'
   | 'documentos'
@@ -515,6 +516,9 @@ export type PrivateModule =
   | 'departamental';
 
 export type PermissionKey =
+  // Chat interno CMJ
+  | 'chat.usar'
+  | 'chat.moderar'
   // Usuarios y Mesa
   | 'usuarios.ver'
   | 'usuarios.crear'
@@ -714,6 +718,8 @@ export interface PortalNotification {
     | 'relevo_activado'
     | 'relevo_vencido'
     | 'relevo_cancelado'
+    | 'chat_mencion'
+    | 'chat_privado'
     | 'general';
   title: string;
   message: string;
@@ -926,5 +932,166 @@ export interface HeartToggleResponse {
   hearted: boolean;
   count: number;
 }
+
+// Chat Interno CMJ
+export type ChatRoomType = 'general' | 'commission' | 'board' | 'direct';
+
+export type ChatAttachmentKind =
+  | 'image'
+  | 'video'
+  | 'audio'
+  | 'voice'
+  | 'pdf'
+  | 'word'
+  | 'excel'
+  | 'powerpoint'
+  | 'zip'
+  | 'text'
+  | 'file';
+
+export interface ChatAttachment {
+  id: string;
+  mediaId: string;
+  url: string;
+  thumbUrl?: string;
+  fileName: string;
+  mimeType: string;
+  fileSize: number;
+  kind: ChatAttachmentKind;
+  durationSec?: number;
+  width?: number;
+  height?: number;
+}
+
+export type ChatMessageKind = 'text' | 'image' | 'video' | 'audio' | 'voice' | 'file';
+
+export interface ChatReplyPreview {
+  id: string;
+  senderUid: string;
+  senderName: string;
+  kind: ChatMessageKind;
+  bodyPreview: string;
+}
+
+export interface ChatForwardedMeta {
+  fromRoomName: string;
+  fromSenderName: string;
+  originalMessageId?: string;
+}
+
+export interface ChatReactionReactor {
+  uid: string;
+  fullName: string;
+}
+
+export interface ChatReactionSummary {
+  emojiKey: string;
+  count: number;
+  reactedByMe: boolean;
+  users: ChatReactionReactor[];
+}
+
+export interface ChatMessage {
+  id: string;
+  roomId: string;
+  senderUid: string;
+  senderName: string;
+  senderRoleLabel: RoleLabel;
+  senderPhotoUrl?: string;
+  senderThumbUrl?: string;
+  senderAccentColor?: string;
+  kind: ChatMessageKind;
+  body: string;
+  replyToId?: string;
+  replyTo?: ChatReplyPreview | null;
+  forwardedFrom?: ChatForwardedMeta | null;
+  attachments: ChatAttachment[];
+  mentions: string[];
+  reactions: ChatReactionSummary[];
+  isPinned?: boolean;
+  editedAt?: string;
+  deletedAt?: string;
+  createdAt: string;
+}
+
+export interface ChatRoomMemberSummary {
+  uid: string;
+  fullName: string;
+  roleLabel: RoleLabel;
+  commissionId: string;
+  commissionName: string;
+  photoUrl?: string;
+  thumbUrl?: string;
+  accentColor?: string;
+  roomRole: 'admin' | 'member';
+  online: boolean;
+  lastSeenAt?: string;
+  lastReadAt?: string;
+}
+
+export interface ChatRoom {
+  id: string;
+  type: ChatRoomType;
+  name: string;
+  commissionId: string;
+  iconName?: string;
+  accentColor?: string;
+  directKey?: string | null;
+  otherMember?: ChatRoomMemberSummary | null;
+  myRole: 'admin' | 'member';
+  muted: boolean;
+  lastReadAt: string;
+  otherLastReadAt: string;
+  unreadCount: number;
+  pinnedCount: number;
+  memberCount: number;
+  lastMessageAt: string;
+  lastMessagePreview: string;
+  lastMessageSenderName?: string;
+  createdAt: string;
+}
+
+export interface ChatPinItem {
+  id: string;
+  roomId: string;
+  messageId: string;
+  pinnedByUid: string;
+  pinnedByName: string;
+  createdAt: string;
+  message?: ChatMessage | null;
+}
+
+export interface ChatCouncilorItem {
+  uid: string;
+  fullName: string;
+  roleLabel: RoleLabel;
+  commissionId: string;
+  commissionName: string;
+  photoUrl?: string;
+  thumbUrl?: string;
+  accentColor?: string;
+  verificado?: boolean;
+  online: boolean;
+  lastSeenAt?: string;
+}
+
+export interface ChatPollResponse {
+  serverTime: string;
+  messages: ChatMessage[];
+  reactionsByMessage: Record<string, ChatReactionSummary[]>;
+  pins: ChatPinItem[];
+  typingUsers: Array<{ uid: string; fullName: string }>;
+  otherLastReadAt: string;
+  membersPresence: Record<string, { online: boolean; lastSeenAt: string }>;
+  unreadTotal: number;
+  roomsSummary: Array<{
+    id: string;
+    unreadCount: number;
+    lastMessageAt: string;
+    lastMessagePreview: string;
+    lastMessageSenderName: string;
+  }>;
+}
+
 
 

@@ -8,6 +8,8 @@ import { db } from '../../db/index.ts';
 import {
   allowedAccounts,
   callsSurveys,
+  chatMediaAccess,
+  chatMembers,
   commissions,
   commissionTasks,
   commitments,
@@ -42,11 +44,16 @@ import {
   normalizeAffiliationType,
   requireAuth,
   requirePermission,
+  resolveAuthUser,
   roleDefaultDisplayOrder,
   sendPermissionDenied,
   STRUCTURAL_COMMISSIONS_BASE,
   userHasPermission,
 } from '../helpers.ts';
+import {
+  ensureDefaultChatRoomsAndBackfill,
+  syncUserChatMemberships,
+} from '../services/chatSync.ts';
 import type { RoleLabel } from '../../types/cmj.ts';
 
 const DANGEROUS_EXTENSIONS = new Set([
@@ -205,6 +212,27 @@ export function registerMediaAndUsersRoutes(app: express.Express) {
   app.get('/api/media/:id', async (req, res) => {
     try {
       const id = String(req.params.id || '').replace(/^db-media\//, '');
+      const [chatAccess] = await db
+        .select()
+        .from(chatMediaAccess)
+        .where(eq(chatMediaAccess.mediaId, id))
+        .limit(1);
+      if (chatAccess) {
+        const authUser = await resolveAuthUser(req);
+        if (!authUser) {
+          res.status(401).send('Acceso restringido al chat interno');
+          return;
+        }
+        const [member] = await db
+          .select({ uid: chatMembers.uid })
+          .from(chatMembers)
+          .where(and(eq(chatMembers.roomId, chatAccess.roomId), eq(chatMembers.uid, authUser.uid)))
+          .limit(1);
+        if (!member) {
+          res.status(403).send('No perteneces a la sala de este archivo');
+          return;
+        }
+      }
       const [file] = await db.select().from(mediaFiles).where(eq(mediaFiles.id, id)).limit(1);
       if (!file) {
         res.status(404).send('Archivo no encontrado');
@@ -415,6 +443,8 @@ export function registerMediaAndUsersRoutes(app: express.Express) {
           },
         });
 
+      await syncUserChatMemberships(uid);
+
       await logServerAudit(
         req.authUser!,
         `Autorizó usuario (${validRole})`,
@@ -576,6 +606,10 @@ export function registerMediaAndUsersRoutes(app: express.Express) {
           });
 
         imported++;
+      }
+
+      if (imported > 0) {
+        await ensureDefaultChatRoomsAndBackfill(true);
       }
 
       res.json({ imported, ok: true });
@@ -899,6 +933,8 @@ export function registerMediaAndUsersRoutes(app: express.Express) {
         }
       }
 
+      await syncUserChatMemberships(targetUid);
+
       res.json({ ok: true });
     } catch (error) {
       console.error('Update councilor failed:', error);
@@ -942,6 +978,7 @@ export function registerMediaAndUsersRoutes(app: express.Express) {
         await db.delete(users).where(eq(users.uid, targetUid));
       }
       await db.delete(publicCouncilors).where(eq(publicCouncilors.uid, targetUid));
+      await db.delete(chatMembers).where(eq(chatMembers.uid, targetUid));
 
       await logServerAudit(
         req.authUser!,

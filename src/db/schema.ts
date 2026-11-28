@@ -1,13 +1,16 @@
 import {
   boolean,
+  index,
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   serial,
   text,
   timestamp,
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
+import type { ChatAttachment, ChatForwardedMeta } from '../types/cmj.ts';
 
 // Cuentas de acceso interno (contraseña hasheada con scrypt en servidor, cero MFA/2FA)
 export const users = pgTable('users', {
@@ -694,3 +697,105 @@ export const roleTerms = pgTable('role_terms', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
+
+// Salas del Chat Interno CMJ (General, Comisiones 1-5, Mesa Directiva, Directos 1 a 1)
+export const chatRooms = pgTable(
+  'chat_rooms',
+  {
+    id: text('id').primaryKey(),
+    type: text('type').notNull(), // 'general' | 'commission' | 'board' | 'direct'
+    name: text('name').notNull(),
+    commissionId: text('commission_id').notNull().default(''),
+    directKey: text('direct_key'),
+    lastMessageAt: text('last_message_at').notNull().default(''),
+    lastMessagePreview: text('last_message_preview').notNull().default(''),
+    lastMessageSenderName: text('last_message_sender_name').notNull().default(''),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [uniqueIndex('chat_rooms_direct_key_idx').on(table.directKey)]
+);
+
+// Membresías de salas de chat (con rol admin/member, lectura y silencio)
+export const chatMembers = pgTable(
+  'chat_members',
+  {
+    roomId: text('room_id').notNull(),
+    uid: text('uid').notNull(),
+    role: text('role').notNull().default('member'), // 'admin' | 'member'
+    joinedAt: timestamp('joined_at').defaultNow().notNull(),
+    lastReadAt: text('last_read_at').notNull().default(''),
+    lastReadMessageId: text('last_read_message_id').notNull().default(''),
+    muted: boolean('muted').notNull().default(false),
+  },
+  (table) => [
+    primaryKey({ columns: [table.roomId, table.uid] }),
+    index('chat_members_uid_idx').on(table.uid),
+  ]
+);
+
+// Mensajes del Chat Interno CMJ
+export const chatMessages = pgTable(
+  'chat_messages',
+  {
+    id: text('id').primaryKey(),
+    roomId: text('room_id').notNull(),
+    senderUid: text('sender_uid').notNull(),
+    kind: text('kind').notNull().default('text'),
+    body: text('body').notNull().default(''),
+    replyToId: text('reply_to_id').notNull().default(''),
+    forwardedFrom: jsonb('forwarded_from').$type<ChatForwardedMeta | null>().default(null),
+    attachments: jsonb('attachments').$type<ChatAttachment[]>().notNull().default([]),
+    mentions: jsonb('mentions').$type<string[]>().notNull().default([]),
+    editedAt: text('edited_at').notNull().default(''),
+    deletedAt: text('deleted_at').notNull().default(''),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [index('chat_messages_room_created_idx').on(table.roomId, table.createdAt)]
+);
+
+// Reacciones con emojis institucionales CMJ
+export const chatReactions = pgTable(
+  'chat_reactions',
+  {
+    messageId: text('message_id').notNull(),
+    uid: text('uid').notNull(),
+    emojiKey: text('emoji_key').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.messageId, table.uid, table.emojiKey] })]
+);
+
+// Mensajes fijados por sala
+export const chatPins = pgTable(
+  'chat_pins',
+  {
+    id: text('id').primaryKey(),
+    roomId: text('room_id').notNull(),
+    messageId: text('message_id').notNull(),
+    pinnedByUid: text('pinned_by_uid').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [uniqueIndex('chat_pins_room_msg_idx').on(table.roomId, table.messageId)]
+);
+
+// Estado efímero de presencia y "escribiendo..." para polling HTTP ligero
+export const chatPresence = pgTable('chat_presence', {
+  uid: text('uid').primaryKey(),
+  typingRoomId: text('typing_room_id').notNull().default(''),
+  typingUpdatedAt: text('typing_updated_at').notNull().default(''),
+  lastSeenAt: text('last_seen_at').notNull().default(''),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// Control de acceso por sala para adjuntos multimedia del chat (anti-IDOR)
+export const chatMediaAccess = pgTable(
+  'chat_media_access',
+  {
+    mediaId: text('media_id').primaryKey(),
+    roomId: text('room_id').notNull(),
+    uploadedByUid: text('uploaded_by_uid').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [index('chat_media_access_room_idx').on(table.roomId)]
+);
+

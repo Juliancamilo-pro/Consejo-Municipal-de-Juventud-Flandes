@@ -12,6 +12,10 @@ export function clearAuthTokenInMemory() {
   inMemoryBearerToken = null;
 }
 
+export function getAuthTokenInMemory(): string | null {
+  return inMemoryBearerToken;
+}
+
 export function subscribePortalRefresh(listener: () => void): () => void {
   stateRefreshListeners.add(listener);
   return () => {
@@ -147,7 +151,7 @@ export function subscribeAuthSync(handler: (event: 'login' | 'logout') => void):
   };
 }
 
-function getWindowContextHeader(): 'iframe' | 'top' {
+export function getWindowContextHeader(): 'iframe' | 'top' {
   try {
     return window.self !== window.top ? 'iframe' : 'top';
   } catch {

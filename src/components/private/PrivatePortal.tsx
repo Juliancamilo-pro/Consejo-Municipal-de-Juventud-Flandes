@@ -110,6 +110,9 @@ const PermissionsModule = lazy(() =>
 const DepartamentalModule = lazy(() =>
   import('./DepartamentalModule').then((m) => ({ default: m.DepartamentalModule }))
 );
+const ChatModule = lazy(() =>
+  import('./ChatModule').then((m) => ({ default: m.ChatModule }))
+);
 
 function ModuleLoadingFallback() {
   return (
@@ -130,6 +133,7 @@ interface HeaderNotification {
   title: string;
   detail: string;
   module?: PrivateModule;
+  relatedId?: string;
   action?: () => void;
 }
 
@@ -167,6 +171,7 @@ export function PrivatePortal({
   sessionAgendaProposals = [],
   coordinatorCommissionIds = [],
   effectivePermissions = [],
+  chatUnreadTotal = 0,
   settings,
   darkMode,
   onToggleDarkMode,
@@ -207,6 +212,7 @@ export function PrivatePortal({
   sessionAgendaProposals?: SessionAgendaProposal[];
   coordinatorCommissionIds?: string[];
   effectivePermissions?: PermissionKey[];
+  chatUnreadTotal?: number;
   settings: PortalSettings;
   darkMode: boolean;
   onToggleDarkMode: () => void;
@@ -216,6 +222,8 @@ export function PrivatePortal({
 }) {
   const [activeModule, setActiveModule] = useState<PrivateModule>('resumen');
   const [preselectedSessionForActa, setPreselectedSessionForActa] = useState<string | null>(null);
+  const [chatTargetRoomId, setChatTargetRoomId] = useState<string | null>(null);
+  const [liveChatUnread, setLiveChatUnread] = useState<number>(chatUnreadTotal);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -223,6 +231,10 @@ export function PrivatePortal({
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [permissionPrefill, setPermissionPrefill] = useState<PermissionRequestPrefill | null>(null);
+
+  useEffect(() => {
+    setLiveChatUnread(chatUnreadTotal);
+  }, [chatUnreadTotal]);
 
   const roleLabel = privateRecord?.roleLabel || profile?.roleLabel || 'Consejero';
   const accessTier = privateRecord?.accessTier || 'tier_4_member';
@@ -299,6 +311,7 @@ export function PrivatePortal({
       NAV_GROUPS.map((group) => ({
         ...group,
         items: group.items.filter((item) => {
+          if (item.id === 'chat') return can('chat.usar');
           if (item.id === 'usuarios') return can('usuarios.ver');
           if (item.id === 'auditoria') return can('auditoria.ver');
           if (item.id === 'departamental') {
@@ -335,6 +348,7 @@ export function PrivatePortal({
           title: n.title,
           detail: n.message,
           module: (n.linkModule as PrivateModule) || 'permisos',
+          relatedId: n.relatedId,
         });
       });
 
@@ -700,6 +714,17 @@ export function PrivatePortal({
                             {pendingApprovalsForMe}
                           </span>
                         )}
+                        {item.id === 'chat' && liveChatUnread > 0 && (
+                          <span
+                            className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold font-mono-num ${
+                              active
+                                ? 'bg-white text-emerald-800'
+                                : 'bg-emerald-700 text-white'
+                            }`}
+                          >
+                            {liveChatUnread > 99 ? '99+' : liveChatUnread}
+                          </span>
+                        )}
                       </span>
                     </button>
                   );
@@ -873,7 +898,12 @@ export function PrivatePortal({
                                 .catch(() => undefined);
                             }
                             if (n.action) n.action();
-                            else if (n.module) setActiveModule(n.module);
+                            else if (n.module) {
+                              if (n.module === 'chat' && n.relatedId) {
+                                setChatTargetRoomId(n.relatedId);
+                              }
+                              setActiveModule(n.module);
+                            }
                           }}
                           className="w-full text-left rounded-xl border border-slate-100 dark:border-slate-800 p-2.5 hover:bg-slate-50 dark:hover:bg-slate-800/70 cursor-pointer space-y-0.5"
                         >
@@ -996,7 +1026,13 @@ export function PrivatePortal({
           </div>
         )}
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 pb-24 lg:pb-8 max-w-7xl w-full mx-auto">
+        <main
+          className={`flex-1 max-w-7xl w-full mx-auto ${
+            activeModule === 'chat'
+              ? 'p-2 sm:p-4 lg:p-5 pb-20 lg:pb-5'
+              : 'p-4 sm:p-6 lg:p-8 pb-24 lg:pb-8'
+          }`}
+        >
           <ModuleErrorBoundary key={activeModule} moduleName={activeModule}>
             <AnimatePresence mode="wait">
               <motion.div
@@ -1226,6 +1262,16 @@ export function PrivatePortal({
                       />
                     )}
 
+                  {activeModule === 'chat' && can('chat.usar') && (
+                    <ChatModule
+                      uid={uid}
+                      canModerate={can('chat.moderar')}
+                      initialRoomId={chatTargetRoomId}
+                      onClearInitialRoom={() => setChatTargetRoomId(null)}
+                      onUnreadTotalChange={setLiveChatUnread}
+                    />
+                  )}
+
                   {activeModule === 'guia' && <RoleGuideModule roleLabel={roleLabel} />}
                 </Suspense>
               </motion.div>
@@ -1246,13 +1292,20 @@ export function PrivatePortal({
               key={item.id}
               type="button"
               onClick={() => setActiveModule(item.id)}
-              className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 transition-colors cursor-pointer ${
+              className={`relative min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 transition-colors cursor-pointer ${
                 active
                   ? 'text-emerald-700 dark:text-emerald-400 font-bold'
                   : 'text-slate-500 dark:text-slate-400 font-medium'
               }`}
             >
-              {item.icon}
+              <span className="relative">
+                {item.icon}
+                {item.id === 'chat' && liveChatUnread > 0 && (
+                  <span className="absolute -top-1.5 -right-2.5 h-4 min-w-[16px] rounded-full bg-emerald-700 px-1 text-[9px] font-bold text-white flex items-center justify-center font-mono-num">
+                    {liveChatUnread > 99 ? '99+' : liveChatUnread}
+                  </span>
+                )}
+              </span>
               <span className="text-[10px] leading-tight truncate max-w-full">
                 {item.shortLabel}
               </span>

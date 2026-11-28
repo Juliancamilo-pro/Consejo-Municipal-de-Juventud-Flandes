@@ -49,6 +49,7 @@ import {
   setSessionCookie,
 } from '../helpers.ts';
 import { syncElectionsAndTransitionsIfNeeded } from '../services/roleTransitions.ts';
+import { syncUserChatMemberships } from '../services/chatSync.ts';
 import type { RoleLabel } from '../../types/cmj.ts';
 
 function sanitizePlainText(input: unknown, maxLen: number): string {
@@ -340,6 +341,8 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
           .onConflictDoNothing();
       }
 
+      await syncUserChatMemberships(targetUser.uid);
+
       const [pub] = await db
         .select()
         .from(publicCouncilors)
@@ -537,6 +540,8 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
           target: allowedAccounts.emailHash,
           set: { accountProvisioned: true, mustChangePassword: false, updatedAt: new Date() },
         });
+
+      await syncUserChatMemberships(finalUser.uid);
 
       const token = signSessionToken(finalUser.uid, finalUser.email);
       setSessionCookie(req, res, token);
@@ -750,6 +755,8 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
         coordDeclaradaComisionId,
         displayOrder: roleDefaultDisplayOrder(forcedRole),
       });
+
+      await syncUserChatMemberships(uid);
 
       await db.delete(authRateLimits).where(eq(authRateLimits.id, rateKey)).catch(() => undefined);
 
