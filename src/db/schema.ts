@@ -10,7 +10,16 @@ import {
   timestamp,
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
-import type { ChatAttachment, ChatForwardedMeta, ChatQuickReply } from '../types/cmj.ts';
+import type {
+  ChatAttachment,
+  ChatContactData,
+  ChatForwardedMeta,
+  ChatLinkPreview,
+  ChatLocationData,
+  ChatPollData,
+  ChatQuickReply,
+  ChatSystemMeta,
+} from '../types/cmj.ts';
 
 // Cuentas de acceso interno (contraseña hasheada con scrypt en servidor, cero MFA/2FA)
 export const users = pgTable('users', {
@@ -702,13 +711,18 @@ export const roleTerms = pgTable('role_terms', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
-// Salas del Chat Interno CMJ (General, Comisiones 1-5, Mesa Directiva, Directos 1 a 1, Casos Ciudadanos)
+// Salas del Chat Interno CMJ (General, Comisiones 1-5, Mesa Directiva, Grupos, Directos 1 a 1, Casos Ciudadanos)
 export const chatRooms = pgTable(
   'chat_rooms',
   {
     id: text('id').primaryKey(),
-    type: text('type').notNull(), // 'general' | 'commission' | 'board' | 'direct' | 'citizen'
+    type: text('type').notNull(), // 'general' | 'commission' | 'board' | 'direct' | 'citizen' | 'group'
     name: text('name').notNull(),
+    description: text('description').notNull().default(''),
+    photoUrl: text('photo_url').notNull().default(''),
+    inviteCode: text('invite_code').notNull().default(''),
+    createdByUid: text('created_by_uid').notNull().default(''),
+    disappearingSec: integer('disappearing_sec').notNull().default(0),
     commissionId: text('commission_id').notNull().default(''),
     citizenCaseId: text('citizen_case_id').notNull().default(''),
     directKey: text('direct_key'),
@@ -720,7 +734,7 @@ export const chatRooms = pgTable(
   (table) => [uniqueIndex('chat_rooms_direct_key_idx').on(table.directKey)]
 );
 
-// Membresías de salas de chat (con rol admin/member, lectura y silencio)
+// Membresías de salas de chat (con rol admin/member, lectura, silencio y organización)
 export const chatMembers = pgTable(
   'chat_members',
   {
@@ -731,6 +745,12 @@ export const chatMembers = pgTable(
     lastReadAt: text('last_read_at').notNull().default(''),
     lastReadMessageId: text('last_read_message_id').notNull().default(''),
     muted: boolean('muted').notNull().default(false),
+    mutedUntil: text('muted_until').notNull().default(''),
+    archivedAt: text('archived_at').notNull().default(''),
+    pinnedAt: text('pinned_at').notNull().default(''),
+    markedUnread: boolean('marked_unread').notNull().default(false),
+    clearedAt: text('cleared_at').notNull().default(''),
+    leftAt: text('left_at').notNull().default(''),
   },
   (table) => [
     primaryKey({ columns: [table.roomId, table.uid] }),
@@ -752,6 +772,15 @@ export const chatMessages = pgTable(
     forwardedFrom: jsonb('forwarded_from').$type<ChatForwardedMeta | null>().default(null),
     attachments: jsonb('attachments').$type<ChatAttachment[]>().notNull().default([]),
     mentions: jsonb('mentions').$type<string[]>().notNull().default([]),
+    viewOnce: boolean('view_once').notNull().default(false),
+    isSystem: boolean('is_system').notNull().default(false),
+    systemMeta: jsonb('system_meta').$type<ChatSystemMeta | null>().default(null),
+    expiresAt: text('expires_at').notNull().default(''),
+    pollData: jsonb('poll_data').$type<ChatPollData | null>().default(null),
+    locationData: jsonb('location_data').$type<ChatLocationData | null>().default(null),
+    contactData: jsonb('contact_data').$type<ChatContactData | null>().default(null),
+    linkPreview: jsonb('link_preview').$type<ChatLinkPreview | null>().default(null),
+    hiddenForUids: jsonb('hidden_for_uids').$type<string[]>().notNull().default([]),
     sentAt: text('sent_at').notNull().default(''),
     editedAt: text('edited_at').notNull().default(''),
     deletedAt: text('deleted_at').notNull().default(''),
@@ -783,6 +812,48 @@ export const chatPins = pgTable(
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (table) => [uniqueIndex('chat_pins_room_msg_idx').on(table.roomId, table.messageId)]
+);
+
+// Mensajes destacados (favoritos personales por usuario)
+export const chatStarredMessages = pgTable(
+  'chat_starred_messages',
+  {
+    messageId: text('message_id').notNull(),
+    uid: text('uid').notNull(),
+    roomId: text('room_id').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.messageId, table.uid] }),
+    index('chat_starred_uid_room_idx').on(table.uid, table.roomId),
+  ]
+);
+
+// Bloqueos personales entre consejeros en chats directos
+export const chatUserBlocks = pgTable(
+  'chat_user_blocks',
+  {
+    blockerUid: text('blocker_uid').notNull(),
+    blockedUid: text('blocked_uid').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.blockerUid, table.blockedUid] })]
+);
+
+// Reportes de moderación de mensajes o salas
+export const chatReports = pgTable(
+  'chat_reports',
+  {
+    id: text('id').primaryKey(),
+    reporterUid: text('reporter_uid').notNull(),
+    roomId: text('room_id').notNull(),
+    messageId: text('message_id').notNull().default(''),
+    reason: text('reason').notNull(),
+    details: text('details').notNull().default(''),
+    status: text('status').notNull().default('pendiente'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [index('chat_reports_status_idx').on(table.status)]
 );
 
 // Estado efímero de presencia y "escribiendo..." para polling HTTP ligero
@@ -824,6 +895,20 @@ export const chatMessageReceipts = pgTable(
   ]
 );
 
+// Registro inmutable de apertura por usuario para mensajes "Ver una vez"
+export const chatViewOnceOpens = pgTable(
+  'chat_view_once_opens',
+  {
+    messageId: text('message_id').notNull(),
+    uid: text('uid').notNull(),
+    openedAt: text('opened_at').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.messageId, table.uid] }),
+    index('chat_vo_opens_msg_idx').on(table.messageId),
+  ]
+);
+
 // Cuentas de ciudadanos aisladas del directorio de consejeros (Fase 1)
 export const citizenAccounts = pgTable(
   'citizen_accounts',
@@ -843,8 +928,8 @@ export const citizenAccounts = pgTable(
     guardianAuthorized: boolean('guardian_authorized').notNull().default(false),
     acceptedTermsAt: text('accepted_terms_at').notNull().default(''),
     acceptedDataPolicyAt: text('accepted_data_policy_at').notNull().default(''),
-    emailVerified: boolean('email_verified').notNull().default(false),
-    status: text('status').notNull().default('verificando_correo'),
+    emailVerified: boolean('email_verified').notNull().default(true),
+    status: text('status').notNull().default('aprobada'),
     rejectionReason: text('rejection_reason').notNull().default(''),
     suspensionReason: text('suspension_reason').notNull().default(''),
     reviewedByUid: text('reviewed_by_uid').notNull().default(''),
@@ -880,6 +965,7 @@ export const citizenPortalConfig = pgTable('citizen_portal_config', {
   daysDocuments: integer('days_documents').notNull().default(10),
   daysConsultations: integer('days_consultations').notNull().default(30),
   showSeenToCitizen: boolean('show_seen_to_citizen').notNull().default(true),
+  requireEmailVerification: boolean('require_email_verification').notNull().default(false),
   legalNoticeRegister: text('legal_notice_register').notNull(),
   legalNoticeMailbox: text('legal_notice_mailbox').notNull(),
   legalNoticeChat: text('legal_notice_chat').notNull(),

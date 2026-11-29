@@ -1,18 +1,28 @@
 import React, { useState } from 'react';
 import {
+  AlertCircle,
+  BarChart3,
   Check,
-  CheckCheck,
+  Clock,
   Copy,
+  ExternalLink,
+  EyeOff,
+  Flag,
   Forward,
   Loader2,
+  MapPin,
+  MessageSquare,
   MoreHorizontal,
   Pencil,
   Pin,
   PinOff,
   Reply,
+  RotateCcw,
   SmilePlus,
+  Star,
   Trash2,
 } from 'lucide-react';
+import { formatMessageTime } from '../../../lib/formatters';
 import type { ChatAttachment, ChatMessage } from '../../../types/cmj';
 import { VerifiedBadge } from '../../VerifiedBadge';
 import { AvatarBadge } from '../../public/AvatarBadge';
@@ -24,6 +34,7 @@ import {
   renderMessageBodyWithEmojis,
 } from './cmjEmojis';
 import { EmojiPicker } from './EmojiPicker';
+import { MessageReceiptsPopover } from './MessageReceiptsPopover';
 
 const SENDER_NAME_COLORS = [
   'text-emerald-700 dark:text-emerald-400',
@@ -42,16 +53,42 @@ function senderColorClass(uid: string): string {
   return SENDER_NAME_COLORS[hash];
 }
 
-function formatMessageTime(iso: string): string {
+function safeExternalHref(raw?: string): string | null {
+  if (!raw) return null;
   try {
-    return new Intl.DateTimeFormat('es-CO', {
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: true,
-    }).format(new Date(iso));
+    const u = new URL(raw);
+    if (u.protocol === 'https:' || u.protocol === 'http:') return u.toString();
+    return null;
   } catch {
-    return '';
+    return null;
   }
+}
+
+function describeViewOnceContent(message: ChatMessage): string {
+  if (!message.attachments || message.attachments.length === 0) {
+    return 'Mensaje de texto';
+  }
+  const labels = Array.from(
+    new Set(
+      message.attachments.map((att) => {
+        if (att.kind === 'image') return 'Foto';
+        if (att.kind === 'video') return 'Video';
+        if (att.kind === 'voice') return 'Nota de voz';
+        if (att.kind === 'audio') return 'Audio';
+        if (att.kind === 'pdf') return 'PDF';
+        if (att.kind === 'word') return 'Documento Word';
+        if (att.kind === 'excel') return 'Hoja Excel';
+        if (att.kind === 'powerpoint') return 'Presentación';
+        if (att.kind === 'zip') return 'Archivo comprimido';
+        if (att.kind === 'text') return 'Archivo de texto';
+        return 'Archivo';
+      })
+    )
+  );
+  if (message.attachments.length > 1 && labels.length === 1) {
+    return `${message.attachments.length} ${labels[0].toLowerCase()}s`;
+  }
+  return labels.join(' · ');
 }
 
 function AuthorizedImageTile({
@@ -144,8 +181,10 @@ function AuthorizedImageTile({
 
 export function MessageBubble({
   message,
+  myUid,
   isOwn,
   showSenderHeader,
+  isLastInGroup = true,
   canModerate,
   otherLastReadAt,
   highlighted,
@@ -156,14 +195,23 @@ export function MessageBubble({
   onForward,
   onToggleReaction,
   onTogglePin,
+  onToggleStar,
+  onVotePoll,
+  onOpenDirectChat,
+  onReportMessage,
+  onRetryOffline,
   onViewProfile,
   onJumpToMessage,
   onPreviewMedia,
+  onOpenViewOnce,
+  openingViewOnce = false,
   onCopySuccess,
 }: {
   message: ChatMessage;
+  myUid?: string;
   isOwn: boolean;
   showSenderHeader: boolean;
+  isLastInGroup?: boolean;
   canModerate: boolean;
   otherLastReadAt: string;
   highlighted?: boolean;
@@ -174,51 +222,62 @@ export function MessageBubble({
   onForward: (msg: ChatMessage) => void;
   onToggleReaction: (msgId: string, emojiKey: string, currentlyReacted: boolean) => void;
   onTogglePin: (msg: ChatMessage) => void;
+  onToggleStar?: (msg: ChatMessage) => void;
+  onVotePoll?: (messageId: string, optionId: string) => void;
+  onOpenDirectChat?: (targetUid: string) => void;
+  onReportMessage?: (msg: ChatMessage) => void;
+  onRetryOffline?: (msg: ChatMessage) => void;
   onViewProfile: (uid: string) => void;
   onJumpToMessage: (msgId: string) => void;
   onPreviewMedia: (att: ChatAttachment, msg: ChatMessage) => void;
+  onOpenViewOnce?: (msg: ChatMessage) => void;
+  openingViewOnce?: boolean;
   onCopySuccess: () => void;
 }) {
   const [reactPickerOpen, setReactPickerOpen] = useState(false);
   const [actionsPinnedOpen, setActionsPinnedOpen] = useState(false);
-  const [receiptDetailsOpen, setReceiptDetailsOpen] = useState(false);
+
+  if (message.isSystem || message.kind === 'system') {
+    return (
+      <div id={`chat-msg-${message.id}`} className="flex justify-center my-2.5 px-3">
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--cmj-border)] bg-[var(--cmj-surface)] px-3 py-1 text-[11px] font-medium text-[var(--cmj-text-muted)] text-center shadow-xs">
+          {message.body}
+        </span>
+      </div>
+    );
+  }
 
   const isDeleted = Boolean(message.deletedAt);
+  const isViewOnce = Boolean(message.viewOnce) && !isDeleted;
+  const isOfflinePending =
+    message.clientStatus === 'sending' || message.clientStatus === 'failed';
   const isCitizenSender =
     message.senderType === 'citizen' || message.senderRoleLabel === 'Ciudadano';
-  const emojiOnly = !isDeleted && message.attachments.length === 0 && isOnlyCmjEmojis(message.body);
+  const emojiOnly =
+    !isDeleted &&
+    !isViewOnce &&
+    message.attachments.length === 0 &&
+    !message.pollData &&
+    !message.locationData &&
+    !message.contactData &&
+    !message.linkPreview &&
+    isOnlyCmjEmojis(message.body);
   const imageAtts = message.attachments.filter((a) => a.kind === 'image');
   const nonImageAtts = message.attachments.filter((a) => a.kind !== 'image');
   const canDeleteAny = isOwn || canModerate;
 
-  const isReadByOtherFallback =
-    isOwn &&
-    Boolean(otherLastReadAt) &&
-    !Number.isNaN(Date.parse(otherLastReadAt)) &&
-    Date.parse(otherLastReadAt) >= Date.parse(message.createdAt);
+  const bubbleCornerCls = isOwn
+    ? `${showSenderHeader ? '' : 'rounded-tr-sm'} ${isLastInGroup ? 'rounded-br-sm' : 'rounded-br-md'}`
+    : `${showSenderHeader ? '' : 'rounded-tl-sm'} ${isLastInGroup ? 'rounded-bl-sm' : 'rounded-bl-md'}`;
 
-  const receiptSummary = message.receiptSummary;
-  const deliveryStatus =
-    receiptSummary?.status || (isReadByOtherFallback ? 'seen' : 'sent');
+  const previewHref = safeExternalHref(message.linkPreview?.url);
 
-  const receiptTooltip = (() => {
-    const sentStr = formatMessageTime(receiptSummary?.sentAt || message.createdAt);
-    if (deliveryStatus === 'seen') {
-      const seenStr = receiptSummary?.seenAt ? formatMessageTime(receiptSummary.seenAt) : sentStr;
-      return receiptSummary && receiptSummary.totalRecipients > 1
-        ? `Visto por ${receiptSummary.seenCount} de ${receiptSummary.totalRecipients} · ${seenStr}`
-        : `Visto · ${seenStr}`;
-    }
-    if (deliveryStatus === 'delivered') {
-      const delStr = receiptSummary?.deliveredAt
-        ? formatMessageTime(receiptSummary.deliveredAt)
-        : sentStr;
-      return receiptSummary && receiptSummary.totalRecipients > 1
-        ? `Entregado a ${receiptSummary.deliveredCount} de ${receiptSummary.totalRecipients} · ${delStr}`
-        : `Entregado · ${delStr}`;
-    }
-    return `Enviado · ${sentStr}`;
-  })();
+  const pollTotalVotes = message.pollData
+    ? message.pollData.options.reduce(
+        (acc, opt) => acc + (Array.isArray(opt.voterUids) ? opt.voterUids.length : 0),
+        0
+      )
+    : 0;
 
   return (
     <div
@@ -227,7 +286,7 @@ export function MessageBubble({
       data-incoming={!isOwn && !isDeleted ? '1' : '0'}
       className={`group flex gap-2 px-2 sm:px-3 transition-colors rounded-xl ${
         isOwn ? 'justify-end' : 'justify-start'
-      } ${showSenderHeader ? 'mt-3' : 'mt-1'} ${
+      } ${showSenderHeader ? 'mt-3' : 'mt-0.5'} ${
         highlighted ? 'bg-amber-100/70 dark:bg-amber-900/25 py-1' : ''
       }`}
     >
@@ -267,10 +326,10 @@ export function MessageBubble({
       )}
 
       <div className={`relative max-w-[85%] sm:max-w-[72%] flex flex-col ${isOwn ? 'items-end' : 'items-start'}`}>
-        {/* Toolbar de acciones (siempre accesible con el botón ⋮ en móvil/táctil y visible en hover en escritorio) */}
-        {!isDeleted && (
+        {/* Toolbar de acciones */}
+        {!isDeleted && !isOfflinePending && (
           <div
-            className={`flex items-center gap-1 mb-1 ${
+            className={`flex items-center gap-1 mb-0.5 ${
               isOwn ? 'self-end flex-row-reverse' : 'self-start'
             }`}
           >
@@ -317,7 +376,26 @@ export function MessageBubble({
                 <Reply className="h-3.5 w-3.5" />
               </button>
 
-              {message.body && (
+              {!isViewOnce && onToggleStar && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onToggleStar(message);
+                    setActionsPinnedOpen(false);
+                  }}
+                  title={message.isStarred ? 'Quitar destacado' : 'Destacar mensaje'}
+                  aria-label={message.isStarred ? 'Quitar destacado' : 'Destacar mensaje'}
+                  className={`h-8 w-8 rounded-lg flex items-center justify-center cursor-pointer ${
+                    message.isStarred
+                      ? 'text-amber-500 bg-amber-50 dark:bg-amber-950/40'
+                      : 'text-[var(--cmj-text-muted)] hover:bg-[var(--cmj-surface-muted)] hover:text-[var(--cmj-text)]'
+                  }`}
+                >
+                  <Star className={`h-3.5 w-3.5 ${message.isStarred ? 'fill-amber-400' : ''}`} />
+                </button>
+              )}
+
+              {!isViewOnce && message.body && (
                 <button
                   type="button"
                   onClick={() => {
@@ -332,20 +410,22 @@ export function MessageBubble({
                 </button>
               )}
 
-              <button
-                type="button"
-                onClick={() => {
-                  onForward(message);
-                  setActionsPinnedOpen(false);
-                }}
-                title="Reenviar a otro chat"
-                aria-label="Reenviar mensaje"
-                className="h-8 w-8 rounded-lg flex items-center justify-center text-[var(--cmj-text-muted)] hover:bg-[var(--cmj-surface-muted)] hover:text-[var(--cmj-text)] cursor-pointer"
-              >
-                <Forward className="h-3.5 w-3.5" />
-              </button>
+              {!isViewOnce && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onForward(message);
+                    setActionsPinnedOpen(false);
+                  }}
+                  title="Reenviar a otro chat"
+                  aria-label="Reenviar mensaje"
+                  className="h-8 w-8 rounded-lg flex items-center justify-center text-[var(--cmj-text-muted)] hover:bg-[var(--cmj-surface-muted)] hover:text-[var(--cmj-text)] cursor-pointer"
+                >
+                  <Forward className="h-3.5 w-3.5" />
+                </button>
+              )}
 
-              {canModerate && (
+              {!isViewOnce && canModerate && (
                 <button
                   type="button"
                   onClick={() => {
@@ -364,7 +444,7 @@ export function MessageBubble({
                 </button>
               )}
 
-              {isOwn && (
+              {!isViewOnce && isOwn && message.kind === 'text' && (
                 <button
                   type="button"
                   onClick={() => {
@@ -379,28 +459,40 @@ export function MessageBubble({
                 </button>
               )}
 
-              {canDeleteAny && (
+              {!isOwn && onReportMessage && (
                 <button
                   type="button"
                   onClick={() => {
-                    onDelete(message);
+                    onReportMessage(message);
                     setActionsPinnedOpen(false);
                   }}
-                  title="Eliminar mensaje"
-                  aria-label="Eliminar mensaje"
-                  className="h-8 w-8 rounded-lg flex items-center justify-center text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                  title="Reportar mensaje"
+                  aria-label="Reportar mensaje"
+                  className="h-8 w-8 rounded-lg flex items-center justify-center text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/40 cursor-pointer"
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
+                  <Flag className="h-3.5 w-3.5" />
                 </button>
               )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  onDelete(message);
+                  setActionsPinnedOpen(false);
+                }}
+                title="Eliminar mensaje"
+                aria-label="Eliminar mensaje"
+                className="h-8 w-8 rounded-lg flex items-center justify-center text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
             </div>
 
-            {/* Disparador táctil siempre accesible para abrir/cerrar acciones y botón rápido de eliminar */}
             <button
               type="button"
               onClick={() => setActionsPinnedOpen((v) => !v)}
               aria-label="Opciones del mensaje"
-              title="Más opciones (responder, reaccionar, eliminar)"
+              title="Más opciones (responder, reaccionar, destacar, eliminar)"
               className={`min-h-[32px] min-w-[32px] rounded-lg flex items-center justify-center transition-colors cursor-pointer sm:opacity-60 sm:group-hover:opacity-100 ${
                 actionsPinnedOpen
                   ? 'bg-emerald-700 text-white opacity-100'
@@ -414,14 +506,16 @@ export function MessageBubble({
 
         {/* Burbuja principal */}
         <div
-          className={`rounded-2xl px-3.5 py-2.5 shadow-sm transition-colors ${
+          className={`rounded-2xl px-3.5 py-2.5 shadow-sm transition-colors ${bubbleCornerCls} ${
             isDeleted
               ? 'border border-dashed border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] text-[var(--cmj-text-muted)] italic'
               : emojiOnly
               ? 'bg-transparent shadow-none px-1 py-0.5'
               : isOwn
-              ? 'bg-emerald-700 text-white rounded-br-sm'
-              : 'bg-[var(--cmj-surface)] border border-[var(--cmj-border)] text-[var(--cmj-text)] rounded-bl-sm'
+              ? message.clientStatus === 'failed'
+                ? 'bg-emerald-800/85 border border-rose-400 text-white'
+                : 'bg-emerald-700 text-white'
+              : 'bg-[var(--cmj-surface)] border border-[var(--cmj-border)] text-[var(--cmj-text)]'
           }`}
         >
           {/* Identidad completa */}
@@ -503,9 +597,256 @@ export function MessageBubble({
 
           {isDeleted ? (
             <p className="text-xs">Mensaje eliminado</p>
+          ) : isViewOnce ? (
+            isOwn ? (
+              <div className="flex items-center gap-2.5 rounded-xl bg-black/15 px-3 py-2 text-xs">
+                <span className="h-7 w-7 rounded-full border-2 border-dashed border-amber-300 text-amber-200 flex items-center justify-center font-extrabold text-xs shrink-0">
+                  1
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="font-bold text-white leading-tight">
+                    {describeViewOnceContent(message)} · Ver una vez
+                  </p>
+                  <p className="text-[11px] text-emerald-100/90">
+                    {message.viewOnceOpenedCount && message.viewOnceOpenedCount > 0
+                      ? `Abierto (${message.viewOnceOpenedCount})`
+                      : 'Pendiente de abrir'}
+                  </p>
+                </div>
+              </div>
+            ) : message.viewOnceOpenedByMe ? (
+              <div className="flex items-center gap-2.5 rounded-xl border border-dashed border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] px-3 py-2 text-xs text-[var(--cmj-text-muted)]">
+                <span className="h-7 w-7 rounded-full border border-dashed border-slate-400 flex items-center justify-center shrink-0">
+                  <EyeOff className="h-3.5 w-3.5" />
+                </span>
+                <div className="min-w-0">
+                  <p className="font-bold leading-tight">Contenido visto · Expirado</p>
+                  <p className="text-[11px] opacity-80">
+                    {describeViewOnceContent(message)} de una sola vista
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={openingViewOnce}
+                onClick={() => onOpenViewOnce?.(message)}
+                className="flex items-center gap-2.5 rounded-xl border border-amber-500/40 bg-amber-50 dark:bg-amber-950/35 hover:bg-amber-100 dark:hover:bg-amber-950/60 px-3 py-2 text-left text-xs transition-colors cursor-pointer disabled:opacity-60"
+              >
+                <span className="h-8 w-8 rounded-full border-2 border-dashed border-amber-600 dark:border-amber-400 text-amber-700 dark:text-amber-300 flex items-center justify-center font-extrabold text-xs shrink-0">
+                  {openingViewOnce ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : '1'}
+                </span>
+                <div className="min-w-0">
+                  <p className="font-extrabold text-amber-900 dark:text-amber-200 leading-tight">
+                    {describeViewOnceContent(message)} · Ver una vez
+                  </p>
+                  <p className="text-[11px] text-amber-700 dark:text-amber-300/90">
+                    Toca para abrir (desaparecerá al cerrar)
+                  </p>
+                </div>
+              </button>
+            )
           ) : (
             <div className="space-y-2">
-              {/* Galería de imágenes adjuntas con opción de eliminar individualmente */}
+              {/* Encuesta interactiva */}
+              {message.kind === 'poll' && message.pollData && (
+                <div className="space-y-2 min-w-[230px] sm:min-w-[260px]">
+                  <div className="flex items-start gap-2">
+                    <BarChart3
+                      className={`h-4 w-4 shrink-0 mt-0.5 ${
+                        isOwn ? 'text-emerald-200' : 'text-emerald-700 dark:text-emerald-400'
+                      }`}
+                    />
+                    <div>
+                      <p className="text-sm font-extrabold leading-snug">
+                        {message.pollData.question}
+                      </p>
+                      <p
+                        className={`text-[10px] ${
+                          isOwn ? 'text-emerald-100' : 'text-[var(--cmj-text-muted)]'
+                        }`}
+                      >
+                        {message.pollData.allowMultiple
+                          ? 'Múltiples opciones permitidas'
+                          : 'Selecciona una opción'}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    {message.pollData.options.map((opt) => {
+                      const voters = Array.isArray(opt.voterUids) ? opt.voterUids : [];
+                      const voted = Boolean(myUid && voters.includes(myUid));
+                      const pct =
+                        pollTotalVotes > 0 ? Math.round((voters.length / pollTotalVotes) * 100) : 0;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => onVotePoll?.(message.id, opt.id)}
+                          className={`relative w-full overflow-hidden rounded-xl border px-3 py-2 text-left text-xs transition-colors cursor-pointer ${
+                            isOwn
+                              ? voted
+                                ? 'border-white bg-white/25 text-white'
+                                : 'border-white/25 bg-black/15 hover:bg-black/25 text-white'
+                              : voted
+                              ? 'border-emerald-600 bg-emerald-50/70 dark:bg-emerald-950/35 text-[var(--cmj-text)]'
+                              : 'border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] hover:bg-slate-200/70 dark:hover:bg-slate-800 text-[var(--cmj-text)]'
+                          }`}
+                        >
+                          <div
+                            className={`absolute inset-y-0 left-0 transition-all duration-300 ${
+                              isOwn
+                                ? 'bg-white/20'
+                                : 'bg-emerald-500/15 dark:bg-emerald-500/20'
+                            }`}
+                            style={{ width: `${pct}%` }}
+                          />
+                          <div className="relative flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1.5 font-semibold min-w-0">
+                              <span
+                                className={`h-4 w-4 rounded-full border flex items-center justify-center shrink-0 ${
+                                  voted
+                                    ? isOwn
+                                      ? 'border-white bg-white text-emerald-800'
+                                      : 'border-emerald-700 bg-emerald-700 text-white'
+                                    : isOwn
+                                    ? 'border-white/60'
+                                    : 'border-slate-400'
+                                }`}
+                              >
+                                {voted && <Check className="h-2.5 w-2.5" />}
+                              </span>
+                              <span className="truncate">{opt.text}</span>
+                            </span>
+                            <span className="font-mono-num text-[11px] font-bold shrink-0">
+                              {voters.length} ({pct}%)
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p
+                    className={`text-[10px] font-mono-num ${
+                      isOwn ? 'text-emerald-100' : 'text-[var(--cmj-text-muted)]'
+                    }`}
+                  >
+                    {pollTotalVotes} {pollTotalVotes === 1 ? 'voto registrado' : 'votos registrados'}
+                  </p>
+                </div>
+              )}
+
+              {/* Tarjeta de Ubicación */}
+              {message.kind === 'location' && message.locationData && (
+                <div
+                  className={`rounded-xl border p-3 space-y-2 min-w-[220px] ${
+                    isOwn
+                      ? 'border-white/25 bg-black/15 text-white'
+                      : 'border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] text-[var(--cmj-text)]'
+                  }`}
+                >
+                  <div className="flex items-start gap-2.5">
+                    <div
+                      className={`h-9 w-9 rounded-xl flex items-center justify-center shrink-0 ${
+                        isOwn
+                          ? 'bg-white text-emerald-800'
+                          : 'bg-emerald-700 text-white'
+                      }`}
+                    >
+                      <MapPin className="h-4 w-4" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-bold leading-snug">{message.locationData.label}</p>
+                      {message.locationData.address && (
+                        <p className="text-[11px] opacity-85 leading-snug mt-0.5">
+                          {message.locationData.address}
+                        </p>
+                      )}
+                      <p className="text-[10px] font-mono-num opacity-75 mt-1">
+                        {message.locationData.lat.toFixed(5)}, {message.locationData.lng.toFixed(5)}
+                      </p>
+                    </div>
+                  </div>
+                  <a
+                    href={`https://www.openstreetmap.org/?mlat=${encodeURIComponent(
+                      String(message.locationData.lat)
+                    )}&mlon=${encodeURIComponent(
+                      String(message.locationData.lng)
+                    )}#map=16/${encodeURIComponent(String(message.locationData.lat))}/${encodeURIComponent(
+                      String(message.locationData.lng)
+                    )}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={`w-full min-h-[34px] rounded-lg px-3 py-1.5 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                      isOwn
+                        ? 'bg-white/20 hover:bg-white/30 text-white'
+                        : 'bg-[var(--cmj-surface)] hover:bg-slate-200 dark:hover:bg-slate-700 border border-[var(--cmj-border)] text-emerald-700 dark:text-emerald-400'
+                    }`}
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    Abrir en mapa
+                  </a>
+                </div>
+              )}
+
+              {/* Tarjeta de Contacto */}
+              {message.kind === 'contact' && message.contactData && (
+                <div
+                  className={`rounded-xl border p-3 space-y-2.5 min-w-[230px] ${
+                    isOwn
+                      ? 'border-white/25 bg-black/15 text-white'
+                      : 'border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] text-[var(--cmj-text)]'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <AvatarBadge
+                      name={message.contactData.fullName}
+                      photoUrl={message.contactData.photoUrl}
+                      size="sm"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-extrabold truncate">{message.contactData.fullName}</p>
+                      <p className="text-[11px] opacity-85 truncate">
+                        {message.contactData.roleLabel} · {message.contactData.commissionName}
+                      </p>
+                      {message.contactData.phone && (
+                        <p className="text-[10px] font-mono-num opacity-80 mt-0.5">
+                          Tel: {message.contactData.phone}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => onViewProfile(message.contactData!.councilorUid)}
+                      className={`flex-1 min-h-[32px] rounded-lg px-2.5 text-[11px] font-bold cursor-pointer ${
+                        isOwn
+                          ? 'bg-white/20 hover:bg-white/30 text-white'
+                          : 'bg-[var(--cmj-surface)] border border-[var(--cmj-border)] hover:bg-slate-200 dark:hover:bg-slate-700'
+                      }`}
+                    >
+                      Ver perfil
+                    </button>
+                    {onOpenDirectChat && message.contactData.councilorUid !== myUid && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenDirectChat(message.contactData!.councilorUid)}
+                        className={`flex-1 min-h-[32px] rounded-lg px-2.5 text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer ${
+                          isOwn
+                            ? 'bg-white text-emerald-800 hover:bg-emerald-50'
+                            : 'bg-emerald-700 text-white hover:bg-emerald-800'
+                        }`}
+                      >
+                        <MessageSquare className="h-3 w-3" />
+                        Enviar mensaje
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Galería de imágenes */}
               {imageAtts.length > 0 && (
                 <div
                   className={`grid gap-1.5 ${
@@ -529,7 +870,7 @@ export function MessageBubble({
                 </div>
               )}
 
-              {/* Otros adjuntos (voz, audio, video, docs) con opción de eliminar */}
+              {/* Otros adjuntos */}
               {nonImageAtts.map((att) => (
                 <AttachmentCard
                   key={att.id}
@@ -542,18 +883,59 @@ export function MessageBubble({
               ))}
 
               {/* Cuerpo de texto + CMJ SVG Emojis */}
-              {message.body && (
-                <p className="text-sm leading-relaxed whitespace-pre-wrap break-words">
-                  {renderMessageBodyWithEmojis(message.body, {
-                    largeEmojiMode: emojiOnly,
-                    isOwn: isOwn && !emojiOnly,
-                  })}
-                </p>
+              {message.body &&
+                message.kind !== 'poll' &&
+                !(message.kind === 'location' && message.locationData?.label === message.body) &&
+                !(message.kind === 'contact' && message.contactData?.fullName === message.body) && (
+                  <p className="text-sm leading-relaxed whitespace-pre-wrap break-words">
+                    {renderMessageBodyWithEmojis(message.body, {
+                      largeEmojiMode: emojiOnly,
+                      isOwn: isOwn && !emojiOnly,
+                    })}
+                  </p>
+                )}
+
+              {/* Vista previa de enlace */}
+              {message.linkPreview && previewHref && (
+                <a
+                  href={previewHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={`block rounded-xl border overflow-hidden transition-colors ${
+                    isOwn
+                      ? 'border-white/25 bg-black/15 hover:bg-black/25 text-white'
+                      : 'border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] hover:bg-slate-200/70 dark:hover:bg-slate-800 text-[var(--cmj-text)]'
+                  }`}
+                >
+                  {safeExternalHref(message.linkPreview.imageUrl) && (
+                    <img
+                      src={safeExternalHref(message.linkPreview.imageUrl)!}
+                      alt={message.linkPreview.title}
+                      loading="lazy"
+                      className="w-full max-h-36 object-cover"
+                    />
+                  )}
+                  <div className="p-2.5 space-y-0.5">
+                    {message.linkPreview.siteName && (
+                      <p className="text-[10px] font-bold uppercase tracking-wide opacity-75 truncate">
+                        {message.linkPreview.siteName}
+                      </p>
+                    )}
+                    <p className="text-xs font-bold leading-snug line-clamp-2">
+                      {message.linkPreview.title}
+                    </p>
+                    {message.linkPreview.description && (
+                      <p className="text-[11px] opacity-80 line-clamp-2">
+                        {message.linkPreview.description}
+                      </p>
+                    )}
+                  </div>
+                </a>
               )}
             </div>
           )}
 
-          {/* Footer: fijado, editado, hora, 3 estados de ticks */}
+          {/* Footer: temporal, destacado, fijado, editado, hora, ticks o reintento offline */}
           <div
             className={`relative flex items-center justify-end gap-1.5 mt-1 text-[10px] font-mono-num ${
               emojiOnly
@@ -563,6 +945,16 @@ export function MessageBubble({
                 : 'text-[var(--cmj-text-muted)]'
             }`}
           >
+            {message.expiresAt && !isDeleted && (
+              <span title="Mensaje temporal" className="inline-flex items-center gap-0.5 opacity-90">
+                <Clock className="h-2.5 w-2.5" />
+              </span>
+            )}
+            {message.isStarred && !isDeleted && (
+              <span title="Mensaje destacado" className="inline-flex items-center text-amber-400">
+                <Star className="h-2.5 w-2.5 fill-amber-400" />
+              </span>
+            )}
             {message.isPinned && !isDeleted && (
               <span title="Mensaje fijado" className="inline-flex items-center gap-0.5 text-amber-500">
                 <Pin className="h-2.5 w-2.5" />
@@ -570,93 +962,29 @@ export function MessageBubble({
             )}
             {message.editedAt && !isDeleted && <span className="font-sans">editado</span>}
             <span>{formatMessageTime(message.createdAt)}</span>
-            {isOwn && !isDeleted && (
-              <div className="relative inline-flex items-center">
-                <button
-                  type="button"
-                  onClick={() => setReceiptDetailsOpen((v) => !v)}
-                  title={receiptTooltip}
-                  aria-label={receiptTooltip}
-                  className={`inline-flex items-center cursor-pointer rounded px-0.5 hover:bg-black/10 ${
-                    deliveryStatus === 'seen'
-                      ? emojiOnly
-                        ? 'text-sky-600 dark:text-sky-400'
-                        : 'text-sky-200'
-                      : deliveryStatus === 'delivered'
-                      ? 'opacity-95'
-                      : 'opacity-75'
-                  }`}
-                >
-                  {deliveryStatus === 'seen' ? (
-                    <span className="inline-flex items-center" aria-hidden="true">
-                      <CheckCheck className="h-3.5 w-3.5" />
-                      <Check className="-ml-1.5 h-3 w-3" />
-                    </span>
-                  ) : deliveryStatus === 'delivered' ? (
-                    <CheckCheck className="h-3.5 w-3.5" />
-                  ) : (
-                    <Check className="h-3.5 w-3.5" />
-                  )}
-                </button>
 
-                {receiptDetailsOpen && (
-                  <div
-                    onClick={(e) => e.stopPropagation()}
-                    className="absolute bottom-full right-0 mb-1.5 z-40 w-64 rounded-2xl border border-[var(--cmj-border)] bg-[var(--cmj-surface)] text-[var(--cmj-text)] shadow-xl p-3 space-y-2 text-left font-sans"
-                  >
-                    <div className="flex items-center justify-between border-b border-[var(--cmj-border)] pb-1.5">
-                      <span className="text-[11px] font-bold">Estado de entrega</span>
-                      <button
-                        type="button"
-                        onClick={() => setReceiptDetailsOpen(false)}
-                        className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
-                      >
-                        Cerrar
-                      </button>
-                    </div>
-                    <div className="space-y-1 text-[11px]">
-                      <p className="flex justify-between">
-                        <span className="text-[var(--cmj-text-muted)]">Enviado:</span>
-                        <span className="font-mono-num font-semibold">
-                          {formatMessageTime(receiptSummary?.sentAt || message.createdAt)}
-                        </span>
-                      </p>
-                      {receiptSummary?.deliveredAt && (
-                        <p className="flex justify-between">
-                          <span className="text-[var(--cmj-text-muted)]">Entregado:</span>
-                          <span className="font-mono-num font-semibold">
-                            {formatMessageTime(receiptSummary.deliveredAt)}
-                          </span>
-                        </p>
-                      )}
-                      {receiptSummary?.seenAt && (
-                        <p className="flex justify-between text-sky-600 dark:text-sky-400">
-                          <span>Visto:</span>
-                          <span className="font-mono-num font-semibold">
-                            {formatMessageTime(receiptSummary.seenAt)}
-                          </span>
-                        </p>
-                      )}
-                    </div>
-                    {receiptSummary && receiptSummary.recipients.length > 0 && (
-                      <div className="max-h-32 overflow-y-auto pt-1 border-t border-[var(--cmj-border)] space-y-1">
-                        {receiptSummary.recipients.map((r) => (
-                          <div key={r.uid} className="flex items-center justify-between gap-2 text-[10px]">
-                            <span className="truncate font-semibold">{r.fullName}</span>
-                            <span className="shrink-0 font-mono-num text-[var(--cmj-text-muted)]">
-                              {r.seenAt
-                                ? `Visto ${formatMessageTime(r.seenAt)}`
-                                : r.deliveredAt
-                                ? `Entr. ${formatMessageTime(r.deliveredAt)}`
-                                : 'Pend.'}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
+            {message.clientStatus === 'sending' ? (
+              <Loader2 className="h-3 w-3 animate-spin" />
+            ) : message.clientStatus === 'failed' ? (
+              <button
+                type="button"
+                onClick={() => onRetryOffline?.(message)}
+                className="inline-flex items-center gap-1 rounded bg-rose-600 hover:bg-rose-500 text-white px-1.5 py-0.5 text-[10px] font-sans font-bold cursor-pointer"
+                title="Error al enviar. Toca para reintentar."
+              >
+                <AlertCircle className="h-2.5 w-2.5" />
+                <span>Reintentar</span>
+                <RotateCcw className="h-2.5 w-2.5" />
+              </button>
+            ) : (
+              isOwn &&
+              !isDeleted && (
+                <MessageReceiptsPopover
+                  message={message}
+                  otherLastReadAt={otherLastReadAt}
+                  emojiOnly={emojiOnly}
+                />
+              )
             )}
           </div>
         </div>
@@ -689,7 +1017,7 @@ export function MessageBubble({
         )}
       </div>
 
-      {/* Avatar propio a la derecha al inicio de cada bloque */}
+      {/* Avatar propio */}
       {isOwn && (
         <div className="w-8 shrink-0 flex items-start pt-0.5">
           {showSenderHeader ? (

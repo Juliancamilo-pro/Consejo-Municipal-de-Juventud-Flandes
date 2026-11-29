@@ -376,7 +376,8 @@ export async function exportStyledWorkbook({
 }
 
 function escapeCsvCell(value: unknown): string {
-  const str = value === undefined || value === null ? '' : String(value);
+  const raw = value === undefined || value === null ? '' : String(value);
+  const str = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
   if (/[",\r\n]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`;
   }

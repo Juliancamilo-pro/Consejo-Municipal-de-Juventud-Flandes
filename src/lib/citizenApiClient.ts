@@ -1,4 +1,4 @@
-import { resolveApiUrl } from './apiClient';
+import { executeJsonHttpRequest } from './httpCore';
 
 let inMemoryCitizenToken: string | null = null;
 
@@ -36,39 +36,30 @@ export async function citizenApiRequest<T = unknown>(
   } = {}
 ): Promise<T> {
   const { method = 'GET', body, headers = {} } = options;
-  const finalHeaders: Record<string, string> = {
-    'X-Requested-With': 'CMJ-Flandes',
-    ...headers,
-  };
 
-  if (typeof window !== 'undefined' && window.self !== window.top) {
-    finalHeaders['X-CMJ-Context'] = 'iframe';
+  let res: Response;
+  let rawText = '';
+  try {
+    ({ res, rawText } = await executeJsonHttpRequest(path, {
+      method,
+      body,
+      bearerToken: inMemoryCitizenToken,
+      extraHeaders: headers,
+    }));
+  } catch {
+    throw new CitizenApiError(
+      0,
+      'No se pudo conectar con el servidor. Verifica tu conexión a internet.',
+      'NETWORK_ERROR'
+    );
   }
 
-  if (inMemoryCitizenToken) {
-    finalHeaders.Authorization = `Bearer ${inMemoryCitizenToken}`;
-  }
-
-  let fetchBody: BodyInit | undefined;
-  if (body !== undefined) {
-    finalHeaders['Content-Type'] = 'application/json';
-    fetchBody = JSON.stringify(body);
-  }
-
-  const res = await fetch(resolveApiUrl(path), {
-    method,
-    headers: finalHeaders,
-    body: fetchBody,
-    credentials: 'include',
-  });
-
-  const text = await res.text();
   let parsed: Record<string, unknown> = {};
-  if (text) {
+  if (rawText) {
     try {
-      parsed = JSON.parse(text) as Record<string, unknown>;
+      parsed = JSON.parse(rawText) as Record<string, unknown>;
     } catch {
-      parsed = { error: text };
+      parsed = { error: rawText };
     }
   }
 

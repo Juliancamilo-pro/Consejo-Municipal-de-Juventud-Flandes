@@ -1,12 +1,10 @@
-import React, { useCallback, useState } from 'react';
+import React, { useState } from 'react';
 import {
   AlertTriangle,
   Camera,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
-  Eye,
-  EyeOff,
   KeyRound,
   Lock,
   MailCheck,
@@ -22,23 +20,9 @@ import {
 import type { CitizenAccount, CitizenPortalConfig } from '../../types/cmj';
 import { BrandLogo } from '../BrandLogo';
 import { useToast } from '../ToastProvider';
-import { CaptchaWidget, type CaptchaSubmissionState } from './CaptchaWidget';
+import { PasswordInput } from '../ui/PasswordInput';
 
 type AuthMode = 'login' | 'register' | 'verify' | 'forgot';
-
-function passwordStrengthScore(pwd: string): { label: string; color: string; pct: number } {
-  if (!pwd) return { label: 'Sin clave', color: 'bg-slate-200', pct: 0 };
-  let score = 0;
-  if (pwd.length >= 8) score += 1;
-  if (/[a-z]/.test(pwd)) score += 1;
-  if (/[A-Z]/.test(pwd)) score += 1;
-  if (/\d/.test(pwd)) score += 1;
-  if (/[^A-Za-z0-9]/.test(pwd)) score += 1;
-
-  if (score <= 2) return { label: 'Débil', color: 'bg-rose-500', pct: 33 };
-  if (score <= 3) return { label: 'Media', color: 'bg-amber-500', pct: 66 };
-  return { label: 'Segura', color: 'bg-emerald-600', pct: 100 };
-}
 
 export function CitizenAuthModal({
   open,
@@ -56,15 +40,7 @@ export function CitizenAuthModal({
   const { showToast } = useToast();
   const [mode, setMode] = useState<AuthMode>(initialMode);
   const [submitting, setSubmitting] = useState(false);
-  const [showPwd, setShowPwd] = useState(false);
   const [showLegalDetails, setShowLegalDetails] = useState(false);
-  const [captchaSignal, setCaptchaSignal] = useState(0);
-  const [captchaState, setCaptchaState] = useState<CaptchaSubmissionState>({
-    captchaToken: '',
-    captchaAnswer: '',
-    turnstileResponse: '',
-    honeypot: '',
-  });
 
   // Login
   const [loginEmail, setLoginEmail] = useState('');
@@ -111,13 +87,7 @@ export function CitizenAuthModal({
     }
   }, [open, initialMode]);
 
-  const handleCaptchaChange = useCallback((state: CaptchaSubmissionState) => {
-    setCaptchaState(state);
-  }, []);
-
   if (!open) return null;
-
-  const strength = passwordStrengthScore(regPassword);
 
   const handlePhotoSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -199,7 +169,11 @@ export function CitizenAuthModal({
     try {
       const res = await citizenApiRequest<{
         ok: boolean;
-        email: string;
+        requiresVerification?: boolean;
+        email?: string;
+        token?: string;
+        citizen?: CitizenAccount;
+        message?: string;
         previewCode?: string;
         previewNote?: string;
       }>('/api/citizen/register', {
@@ -220,16 +194,23 @@ export function CitizenAuthModal({
           guardianAuthorized,
           acceptedTerms,
           acceptedDataPolicy,
-          ...captchaState,
         },
       });
+
+      if (!res.requiresVerification && res.citizen) {
+        if (res.token) setCitizenAuthTokenInMemory(res.token);
+        showToast(res.message || '¡Bienvenido! Tu cuenta ya está activa.', 'success');
+        onAuthenticated(res.citizen);
+        onClose();
+        return;
+      }
+
       setVerifyEmail(res.email || regEmail.trim());
       setPreviewVerifyCode(res.previewCode || '');
       setVerifyDoneMsg('');
       setMode('verify');
       showToast('Revisa tu correo para verificar el código de 6 dígitos.', 'success');
     } catch (err) {
-      setCaptchaSignal((n) => n + 1);
       showToast(
         err instanceof Error ? err.message : 'No fue posible completar tu registro.',
         'error'
@@ -243,13 +224,22 @@ export function CitizenAuthModal({
     e.preventDefault();
     setSubmitting(true);
     try {
-      const res = await citizenApiRequest<{ ok: boolean; message: string }>(
-        '/api/citizen/verify-email',
-        {
-          method: 'POST',
-          body: { email: verifyEmail.trim(), code: verifyCode.trim() },
-        }
-      );
+      const res = await citizenApiRequest<{
+        ok: boolean;
+        message: string;
+        token?: string;
+        citizen?: CitizenAccount;
+      }>('/api/citizen/verify-email', {
+        method: 'POST',
+        body: { email: verifyEmail.trim(), code: verifyCode.trim() },
+      });
+      if (res.citizen) {
+        if (res.token) setCitizenAuthTokenInMemory(res.token);
+        showToast(res.message || '¡Bienvenido! Tu cuenta ya está activa.', 'success');
+        onAuthenticated(res.citizen);
+        onClose();
+        return;
+      }
       setVerifyDoneMsg(res.message);
       showToast('Correo verificado correctamente', 'success');
     } catch (err) {
@@ -419,23 +409,14 @@ export function CitizenAuthModal({
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                   Contraseña
                 </label>
-                <div className="relative">
-                  <input
-                    type={showPwd ? 'text' : 'password'}
-                    required
-                    value={loginPassword}
-                    onChange={(e) => setLoginPassword(e.target.value)}
-                    placeholder="Tu contraseña"
-                    className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 pr-11 py-2 text-sm"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPwd((v) => !v)}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 p-2 text-slate-400 hover:text-slate-700 cursor-pointer"
-                  >
-                    {showPwd ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
-                </div>
+                <PasswordInput
+                  required
+                  value={loginPassword}
+                  onChange={setLoginPassword}
+                  placeholder="Tu contraseña"
+                  ariaLabel="Contraseña"
+                  autoComplete="current-password"
+                />
               </div>
 
               <div className="flex items-center justify-between text-xs">
@@ -450,16 +431,18 @@ export function CitizenAuthModal({
                 >
                   ¿Olvidaste tu contraseña?
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setVerifyEmail(loginEmail);
-                    setMode('verify');
-                  }}
-                  className="text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 cursor-pointer"
-                >
-                  Tengo un código de verificación
-                </button>
+                {portalConfig?.requireEmailVerification && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setVerifyEmail(loginEmail);
+                      setMode('verify');
+                    }}
+                    className="text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 cursor-pointer"
+                  >
+                    Tengo un código de verificación
+                  </button>
+                )}
               </div>
 
               <button
@@ -627,40 +610,28 @@ export function CitizenAuthModal({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
                   <label className="block text-xs font-semibold mb-1">Contraseña *</label>
-                  <input
-                    type={showPwd ? 'text' : 'password'}
+                  <PasswordInput
                     required
+                    showStrength
                     value={regPassword}
-                    onChange={(e) => setRegPassword(e.target.value)}
+                    onChange={setRegPassword}
                     placeholder="Mín. 8 chars, Mayús, minús y número"
-                    className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm"
+                    ariaLabel="Contraseña"
+                    autoComplete="new-password"
                   />
-                  {regPassword && (
-                    <div className="mt-1.5 flex items-center gap-2">
-                      <div className="h-1.5 flex-1 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                        <div
-                          className={`h-full transition-all ${strength.color}`}
-                          style={{ width: `${strength.pct}%` }}
-                        />
-                      </div>
-                      <span className="text-[10px] font-bold text-slate-500">{strength.label}</span>
-                    </div>
-                  )}
                 </div>
                 <div>
                   <label className="block text-xs font-semibold mb-1">Confirmar contraseña *</label>
-                  <input
-                    type={showPwd ? 'text' : 'password'}
+                  <PasswordInput
                     required
                     value={regConfirmPassword}
-                    onChange={(e) => setRegConfirmPassword(e.target.value)}
+                    onChange={setRegConfirmPassword}
                     placeholder="Repite tu contraseña"
-                    className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm"
+                    ariaLabel="Confirmar contraseña"
+                    autoComplete="new-password"
                   />
                 </div>
               </div>
-
-              <CaptchaWidget refreshSignal={captchaSignal} onChange={handleCaptchaChange} />
 
               {/* Avisos legales obligatorios */}
               <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 p-3.5 space-y-2.5">
@@ -753,7 +724,7 @@ export function CitizenAuthModal({
               ) : (
                 <form onSubmit={handleVerifyCode} className="space-y-4">
                   <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                    Enviamos un código de 6 dígitos a <strong>{verifyEmail || 'tu correo'}</strong>. Confírmalo para pasar tu solicitud a aprobación de la Mesa Directiva.
+                    Enviamos un código de 6 dígitos a <strong>{verifyEmail || 'tu correo'}</strong>. Confírmalo para activar tu cuenta ciudadana de inmediato.
                   </p>
                   {previewVerifyCode && (
                     <div className="rounded-2xl border border-teal-300 dark:border-teal-800 bg-teal-50 dark:bg-teal-950/40 p-3 text-xs text-teal-900 dark:text-teal-200">
@@ -851,21 +822,22 @@ export function CitizenAuthModal({
                     placeholder="Código de 6 dígitos"
                     className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-center font-mono text-base font-bold"
                   />
-                  <input
-                    type="password"
+                  <PasswordInput
                     required
+                    showStrength
                     value={resetNewPwd}
-                    onChange={(e) => setResetNewPwd(e.target.value)}
+                    onChange={setResetNewPwd}
                     placeholder="Nueva contraseña (mín. 8 chars, Mayús, minús, número)"
-                    className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm"
+                    ariaLabel="Nueva contraseña"
+                    autoComplete="new-password"
                   />
-                  <input
-                    type="password"
+                  <PasswordInput
                     required
                     value={resetConfirmPwd}
-                    onChange={(e) => setResetConfirmPwd(e.target.value)}
+                    onChange={setResetConfirmPwd}
                     placeholder="Confirmar nueva contraseña"
-                    className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm"
+                    ariaLabel="Confirmar nueva contraseña"
+                    autoComplete="new-password"
                   />
                   <button
                     type="submit"

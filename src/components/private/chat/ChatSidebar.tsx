@@ -1,18 +1,31 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Archive,
+  ArchiveRestore,
+  Bell,
   BellOff,
+  Clock,
+  Eraser,
   FolderKanban,
   Globe2,
   Inbox,
+  Loader2,
+  Mail,
   MessageSquarePlus,
+  MoreVertical,
+  Pin,
+  PinOff,
   Search,
   Shield,
   Users,
+  UsersRound,
 } from 'lucide-react';
-import type { ChatRoom, CitizenCaseStatus } from '../../../types/cmj';
+import { apiRequest } from '../../../lib/apiClient';
+import { formatRelativeTime } from '../../../lib/formatters';
+import type { ChatRoom, ChatSearchHit, CitizenCaseStatus } from '../../../types/cmj';
 import { AvatarBadge } from '../../public/AvatarBadge';
 
-type RoomFilterTab = 'todos' | 'grupos' | 'privados' | 'ciudadanos';
+type RoomFilterTab = 'todos' | 'no_leidos' | 'grupos' | 'privados' | 'ciudadanos' | 'archivados';
 
 const CASE_STATUS_LABEL: Record<CitizenCaseStatus, { label: string; cls: string }> = {
   recibido: {
@@ -33,37 +46,34 @@ const CASE_STATUS_LABEL: Record<CitizenCaseStatus, { label: string; cls: string 
   },
 };
 
-function formatRelativeTime(iso: string): string {
-  if (!iso) return '';
-  const ms = Date.parse(iso);
-  if (Number.isNaN(ms)) return '';
-  const date = new Date(ms);
-  const now = new Date();
-  if (date.toDateString() === now.toDateString()) {
-    return new Intl.DateTimeFormat('es-CO', {
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: true,
-    }).format(date);
-  }
-  const yesterday = new Date(now);
-  yesterday.setDate(now.getDate() - 1);
-  if (date.toDateString() === yesterday.toDateString()) return 'Ayer';
-  return new Intl.DateTimeFormat('es-CO', { day: '2-digit', month: 'short' }).format(date);
-}
-
 export function ChatSidebar({
   rooms,
   selectedRoomId,
+  draftsByRoom = {},
   onSelectRoom,
+  onJumpToRoomMessage,
   onOpenNewChat,
+  onOpenNewGroup,
+  onTogglePinRoom,
+  onToggleArchiveRoom,
+  onToggleMuteRoom,
+  onMarkRoomUnread,
+  onClearRoomChat,
   isLeadership = false,
   onOpenCitizenAdmin,
 }: {
   rooms: ChatRoom[];
   selectedRoomId: string | null;
+  draftsByRoom?: Record<string, string>;
   onSelectRoom: (roomId: string) => void;
+  onJumpToRoomMessage?: (roomId: string, messageId: string) => void;
   onOpenNewChat: () => void;
+  onOpenNewGroup?: () => void;
+  onTogglePinRoom?: (room: ChatRoom) => void;
+  onToggleArchiveRoom?: (room: ChatRoom) => void;
+  onToggleMuteRoom?: (room: ChatRoom) => void;
+  onMarkRoomUnread?: (room: ChatRoom) => void;
+  onClearRoomChat?: (room: ChatRoom) => void;
   isLeadership?: boolean;
   onOpenCitizenAdmin?: () => void;
 }) {
@@ -71,11 +81,62 @@ export function ChatSidebar({
   const [tab, setTab] = useState<RoomFilterTab>('todos');
   const [citizenStatusFilter, setCitizenStatusFilter] = useState<'todos' | CitizenCaseStatus>('todos');
   const [citizenCategoryFilter, setCitizenCategoryFilter] = useState<string>('todas');
+  const [menuRoomId, setMenuRoomId] = useState<string | null>(null);
+
+  // Búsqueda global entre mensajes de todas las salas
+  const [globalHits, setGlobalHits] = useState<ChatSearchHit[]>([]);
+  const [searchingGlobal, setSearchingGlobal] = useState(false);
+
+  const menuContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!menuRoomId) return;
+    const onDown = (e: MouseEvent) => {
+      if (menuContainerRef.current && !menuContainerRef.current.contains(e.target as Node)) {
+        setMenuRoomId(null);
+      }
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [menuRoomId]);
+
+  useEffect(() => {
+    const q = query.trim();
+    if (q.length < 2) {
+      setGlobalHits([]);
+      setSearchingGlobal(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setSearchingGlobal(true);
+      apiRequest<{ hits: ChatSearchHit[] }>(
+        `/api/chat/search?q=${encodeURIComponent(q)}`,
+        { skipRefresh: true }
+      )
+        .then((res) => setGlobalHits(res.hits || []))
+        .catch(() => setGlobalHits([]))
+        .finally(() => setSearchingGlobal(false));
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+
+  const unreadRoomsCount = useMemo(
+    () =>
+      rooms.filter(
+        (r) => !r.archivedAt && ((r.unreadCount || 0) > 0 || Boolean(r.markedUnread))
+      ).length,
+    [rooms]
+  );
+
+  const archivedCount = useMemo(
+    () => rooms.filter((r) => Boolean(r.archivedAt)).length,
+    [rooms]
+  );
 
   const citizenUnread = useMemo(
     () =>
       rooms
-        .filter((r) => r.type === 'citizen' && !r.muted)
+        .filter((r) => r.type === 'citizen' && !r.muted && !r.archivedAt)
         .reduce((sum, r) => sum + (r.unreadCount || 0), 0),
     [rooms]
   );
@@ -93,6 +154,16 @@ export function ChatSidebar({
   const filteredRooms = useMemo(() => {
     const q = query.trim().toLowerCase();
     return rooms.filter((r) => {
+      const isArchived = Boolean(r.archivedAt);
+      if (tab === 'archivados') {
+        if (!isArchived) return false;
+      } else {
+        if (isArchived && !q) return false;
+      }
+
+      if (tab === 'no_leidos') {
+        if (!((r.unreadCount || 0) > 0 || Boolean(r.markedUnread))) return false;
+      }
       if (tab === 'grupos' && (r.type === 'direct' || r.type === 'citizen')) return false;
       if (tab === 'privados' && r.type !== 'direct') return false;
       if (tab === 'ciudadanos') {
@@ -124,32 +195,44 @@ export function ChatSidebar({
       <div className="p-3.5 border-b border-[var(--cmj-border)] space-y-2.5 shrink-0">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-sm font-extrabold text-[var(--cmj-text)] truncate">
-            Conversaciones CMJ
+            Chat CMJ
           </h2>
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 shrink-0">
             {isLeadership && onOpenCitizenAdmin && (
               <button
                 type="button"
                 onClick={onOpenCitizenAdmin}
-                title="Aprobar y moderar cuentas ciudadanas"
-                className="min-h-[36px] px-2.5 rounded-xl border border-teal-300 dark:border-teal-800 bg-teal-50 dark:bg-teal-950/40 text-teal-800 dark:text-teal-300 hover:bg-teal-100 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                title="Cuentas ciudadanas y avisos legales"
+                className="min-h-[34px] px-2 rounded-xl border border-teal-300 dark:border-teal-800 bg-teal-50 dark:bg-teal-950/40 text-teal-800 dark:text-teal-300 hover:bg-teal-100 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
               >
                 <Users className="h-3.5 w-3.5" />
                 <span className="hidden xl:inline">Ciudadanía</span>
               </button>
             )}
+            {onOpenNewGroup && (
+              <button
+                type="button"
+                onClick={onOpenNewGroup}
+                title="Crear grupo o unirse con código"
+                aria-label="Crear grupo o unirse con código"
+                className="min-h-[34px] px-2.5 rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] hover:bg-slate-200 dark:hover:bg-slate-800 text-[var(--cmj-text)] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0"
+              >
+                <UsersRound className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />
+                <span className="hidden sm:inline">Grupo</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={onOpenNewChat}
-              className="min-h-[36px] px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap"
+              className="min-h-[34px] px-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
             >
               <MessageSquarePlus className="h-3.5 w-3.5" />
-              Nuevo chat
+              Chat
             </button>
           </div>
         </div>
 
-        {/* Buscador */}
+        {/* Buscador global */}
         <div className="relative">
           <Search className="h-3.5 w-3.5 text-[var(--cmj-text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
@@ -158,37 +241,47 @@ export function ChatSidebar({
             onChange={(e) => setQuery(e.target.value)}
             placeholder={
               tab === 'ciudadanos'
-                ? 'Buscar radicado, ciudadano o asunto...'
-                : 'Buscar sala, radicado o consejero...'
+                ? 'Buscar radicado, ciudadano o mensaje...'
+                : 'Buscar salas, consejeros o mensajes...'
             }
-            aria-label="Buscar conversación"
+            aria-label="Buscar conversación o mensajes"
             className="w-full rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] pl-8 pr-3 py-2 text-xs text-[var(--cmj-text)] placeholder:text-[var(--cmj-text-muted)] focus:outline-none focus:ring-2 focus:ring-emerald-600"
           />
         </div>
 
-        {/* Segmented Control (4 pestañas) */}
-        <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[var(--cmj-surface-muted)]">
+        {/* Filtros por pestaña con scroll horizontal suave */}
+        <div className="flex items-center gap-1 overflow-x-auto pb-0.5 no-scrollbar">
           {(
             [
-              { id: 'todos', label: 'Todos' },
-              { id: 'grupos', label: 'Grupos' },
-              { id: 'privados', label: 'Privados' },
+              { id: 'todos', label: 'Todos', badge: 0 },
+              { id: 'no_leidos', label: 'No leídos', badge: unreadRoomsCount },
+              { id: 'grupos', label: 'Grupos', badge: 0 },
+              { id: 'privados', label: 'Privados', badge: 0 },
               { id: 'ciudadanos', label: 'Ciudadanos', badge: citizenUnread },
+              { id: 'archivados', label: 'Archivados', badge: archivedCount },
             ] as const
           ).map((t) => (
             <button
               key={t.id}
               type="button"
               onClick={() => setTab(t.id)}
-              className={`py-1.5 px-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap inline-flex items-center justify-center gap-1 ${
+              className={`shrink-0 py-1.5 px-2.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap inline-flex items-center gap-1 ${
                 tab === t.id
-                  ? 'bg-[var(--cmj-surface)] text-[var(--cmj-text)] shadow-sm'
-                  : 'text-[var(--cmj-text-muted)] hover:text-[var(--cmj-text)]'
+                  ? 'bg-emerald-700 text-white shadow-xs'
+                  : 'bg-[var(--cmj-surface-muted)] text-[var(--cmj-text-muted)] hover:text-[var(--cmj-text)]'
               }`}
             >
-              <span className="truncate">{t.label}</span>
-              {'badge' in t && t.badge > 0 && (
-                <span className="min-w-[16px] h-[16px] rounded-full bg-teal-600 text-white px-1 text-[9px] font-bold font-mono-num flex items-center justify-center">
+              <span>{t.label}</span>
+              {t.badge > 0 && (
+                <span
+                  className={`min-w-[16px] h-[16px] rounded-full px-1 text-[9px] font-bold font-mono-num flex items-center justify-center ${
+                    tab === t.id
+                      ? 'bg-white text-emerald-800'
+                      : t.id === 'ciudadanos'
+                      ? 'bg-teal-600 text-white'
+                      : 'bg-emerald-700 text-white'
+                  }`}
+                >
                   {t.badge > 99 ? '99+' : t.badge}
                 </span>
               )}
@@ -230,12 +323,16 @@ export function ChatSidebar({
         )}
       </div>
 
-      {/* Lista de salas */}
+      {/* Lista de salas + resultados globales */}
       <div className="flex-1 overflow-y-auto p-2 space-y-1">
-        {filteredRooms.length === 0 ? (
+        {filteredRooms.length === 0 && globalHits.length === 0 && !searchingGlobal ? (
           <div className="px-4 py-8 text-center space-y-2">
             <p className="text-xs font-semibold text-[var(--cmj-text-muted)]">
-              {tab === 'ciudadanos'
+              {tab === 'archivados'
+                ? 'No tienes conversaciones archivadas.'
+                : tab === 'no_leidos'
+                ? 'No tienes conversaciones pendientes por leer.'
+                : tab === 'ciudadanos'
                 ? 'No hay mensajes ciudadanos con ese filtro.'
                 : 'No hay conversaciones en esta vista.'}
             </p>
@@ -254,119 +351,299 @@ export function ChatSidebar({
             const active = room.id === selectedRoomId;
             const cCase = room.citizenCase;
             const statusMeta = cCase ? CASE_STATUS_LABEL[cCase.status] : null;
+            const draftText = (draftsByRoom[room.id] || '').trim();
+            const isMenuOpen = menuRoomId === room.id;
+
             return (
-              <button
-                key={room.id}
-                type="button"
-                onClick={() => onSelectRoom(room.id)}
-                className={`w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors cursor-pointer min-h-[58px] ${
-                  active
-                    ? 'bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70'
-                    : 'hover:bg-[var(--cmj-surface-muted)] border border-transparent'
-                }`}
-              >
-                {/* Avatar o Ícono de Sala */}
-                {room.type === 'direct' && room.otherMember ? (
-                  <AvatarBadge
-                    name={room.otherMember.fullName}
-                    photoUrl={room.otherMember.photoUrl}
-                    thumbUrl={room.otherMember.thumbUrl}
-                    accentColor={room.otherMember.accentColor}
-                    statusIndicator={room.otherMember.online ? 'active' : 'inactive'}
-                    size="sm"
-                  />
-                ) : (
-                  <div
-                    className="h-9 w-9 rounded-2xl flex items-center justify-center shrink-0 text-white shadow-sm"
-                    style={{
-                      backgroundColor:
-                        room.type === 'general'
-                          ? '#047857'
-                          : room.type === 'board'
-                          ? '#003893'
-                          : room.type === 'citizen'
-                          ? '#0f766e'
-                          : room.accentColor || '#059669',
-                    }}
-                  >
-                    {room.type === 'general' ? (
-                      <Globe2 className="h-4 w-4" />
-                    ) : room.type === 'board' ? (
-                      <Shield className="h-4 w-4" />
-                    ) : room.type === 'citizen' ? (
-                      <Inbox className="h-4 w-4" />
-                    ) : (
-                      <FolderKanban className="h-4 w-4" />
-                    )}
-                  </div>
-                )}
-
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between gap-1.5">
-                    <span className="text-xs font-bold text-[var(--cmj-text)] truncate">
-                      {room.type === 'citizen' && cCase
-                        ? cCase.citizenName
-                        : room.name}
-                    </span>
-                    <span className="text-[10px] text-[var(--cmj-text-muted)] font-mono-num shrink-0">
-                      {formatRelativeTime(room.lastMessageAt)}
-                    </span>
-                  </div>
-
-                  {room.type === 'citizen' && cCase && (
-                    <div className="flex flex-wrap items-center gap-1 mt-0.5">
-                      <span className="rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide bg-teal-100 text-teal-800 dark:bg-teal-950/70 dark:text-teal-300">
-                        Ciudadano
-                      </span>
-                      <span className="font-mono-num text-[10px] font-semibold text-[var(--cmj-text-muted)]">
-                        {cCase.radicado}
-                      </span>
-                      {statusMeta && (
-                        <span className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${statusMeta.cls}`}>
-                          {statusMeta.label}
-                        </span>
+              <div key={room.id} className="relative group/row">
+                <button
+                  type="button"
+                  onClick={() => onSelectRoom(room.id)}
+                  className={`w-full flex items-center gap-3 rounded-xl px-3 py-2.5 pr-8 text-left transition-colors cursor-pointer min-h-[58px] ${
+                    active
+                      ? 'bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70'
+                      : 'hover:bg-[var(--cmj-surface-muted)] border border-transparent'
+                  }`}
+                >
+                  {/* Avatar o Ícono de Sala */}
+                  {room.type === 'direct' && room.otherMember ? (
+                    <AvatarBadge
+                      name={room.otherMember.fullName}
+                      photoUrl={room.otherMember.photoUrl}
+                      thumbUrl={room.otherMember.thumbUrl}
+                      accentColor={room.otherMember.accentColor}
+                      statusIndicator={room.otherMember.online ? 'active' : 'inactive'}
+                      size="sm"
+                    />
+                  ) : (
+                    <div
+                      className="h-9 w-9 rounded-2xl flex items-center justify-center shrink-0 text-white shadow-sm"
+                      style={{
+                        backgroundColor:
+                          room.type === 'general'
+                            ? '#047857'
+                            : room.type === 'board'
+                            ? '#003893'
+                            : room.type === 'citizen'
+                            ? '#0f766e'
+                            : room.type === 'group'
+                            ? '#0d9488'
+                            : room.accentColor || '#059669',
+                      }}
+                    >
+                      {room.type === 'general' ? (
+                        <Globe2 className="h-4 w-4" />
+                      ) : room.type === 'board' ? (
+                        <Shield className="h-4 w-4" />
+                      ) : room.type === 'citizen' ? (
+                        <Inbox className="h-4 w-4" />
+                      ) : room.type === 'group' ? (
+                        <UsersRound className="h-4 w-4" />
+                      ) : (
+                        <FolderKanban className="h-4 w-4" />
                       )}
                     </div>
                   )}
 
-                  <div className="flex items-center justify-between gap-1.5 mt-0.5">
-                    <p className="text-[11px] text-[var(--cmj-text-muted)] truncate">
-                      {room.type === 'citizen' && cCase && !room.lastMessagePreview
-                        ? cCase.subject
-                        : room.lastMessagePreview
-                        ? room.type !== 'direct' && room.lastMessageSenderName
-                          ? `${room.lastMessageSenderName.split(' ')[0]}: ${room.lastMessagePreview}`
-                          : room.lastMessagePreview
-                        : room.type === 'direct'
-                        ? room.otherMember?.roleLabel || 'Mensaje directo'
-                        : `${room.memberCount} integrantes`}
-                    </p>
-                    <div className="flex items-center gap-1 shrink-0">
-                      {room.muted && (
-                        <BellOff
-                          className="h-3 w-3 text-[var(--cmj-text-muted)]"
-                          aria-label="Silenciada"
-                        />
-                      )}
-                      {room.unreadCount > 0 && (
-                        <span
-                          className={`min-w-[18px] h-[18px] rounded-full px-1 text-[10px] font-bold font-mono-num flex items-center justify-center ${
-                            room.muted
-                              ? 'bg-slate-400 text-white'
-                              : room.type === 'citizen'
-                              ? 'bg-teal-700 text-white'
-                              : 'bg-emerald-700 text-white'
-                          }`}
-                        >
-                          {room.unreadCount > 99 ? '99+' : room.unreadCount}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="text-xs font-bold text-[var(--cmj-text)] truncate inline-flex items-center gap-1">
+                        {room.pinnedAt && (
+                          <Pin className="h-3 w-3 text-amber-500 shrink-0" aria-label="Fijado" />
+                        )}
+                        <span className="truncate">
+                          {room.type === 'citizen' && cCase ? cCase.citizenName : room.name}
                         </span>
-                      )}
+                      </span>
+                      <span className="text-[10px] text-[var(--cmj-text-muted)] font-mono-num shrink-0">
+                        {formatRelativeTime(room.lastMessageAt)}
+                      </span>
+                    </div>
+
+                    {room.type === 'citizen' && cCase && (
+                      <div className="flex flex-wrap items-center gap-1 mt-0.5">
+                        <span className="rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide bg-teal-100 text-teal-800 dark:bg-teal-950/70 dark:text-teal-300">
+                          Ciudadano
+                        </span>
+                        <span className="font-mono-num text-[10px] font-semibold text-[var(--cmj-text-muted)]">
+                          {cCase.radicado}
+                        </span>
+                        {statusMeta && (
+                          <span className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${statusMeta.cls}`}>
+                            {statusMeta.label}
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between gap-1.5 mt-0.5">
+                      <p className="text-[11px] text-[var(--cmj-text-muted)] truncate">
+                        {draftText ? (
+                          <span>
+                            <span className="font-bold text-rose-600 dark:text-rose-400">
+                              Borrador:{' '}
+                            </span>
+                            {draftText}
+                          </span>
+                        ) : room.type === 'citizen' && cCase && !room.lastMessagePreview ? (
+                          cCase.subject
+                        ) : room.lastMessagePreview ? (
+                          room.type !== 'direct' && room.lastMessageSenderName ? (
+                            `${room.lastMessageSenderName.split(' ')[0]}: ${room.lastMessagePreview}`
+                          ) : (
+                            room.lastMessagePreview
+                          )
+                        ) : room.type === 'direct' ? (
+                          room.otherMember?.roleLabel || 'Mensaje directo'
+                        ) : (
+                          `${room.memberCount} integrantes`
+                        )}
+                      </p>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {Boolean(room.disappearingSec && room.disappearingSec > 0) && (
+                          <Clock
+                            className="h-3 w-3 text-emerald-600 dark:text-emerald-400"
+                            aria-label="Mensajes temporales"
+                          />
+                        )}
+                        {room.muted && (
+                          <BellOff
+                            className="h-3 w-3 text-[var(--cmj-text-muted)]"
+                            aria-label="Silenciada"
+                          />
+                        )}
+                        {room.unreadCount > 0 ? (
+                          <span
+                            className={`min-w-[18px] h-[18px] rounded-full px-1 text-[10px] font-bold font-mono-num flex items-center justify-center ${
+                              room.muted
+                                ? 'bg-slate-400 text-white'
+                                : room.type === 'citizen'
+                                ? 'bg-teal-700 text-white'
+                                : 'bg-emerald-700 text-white'
+                            }`}
+                          >
+                            {room.unreadCount > 99 ? '99+' : room.unreadCount}
+                          </span>
+                        ) : room.markedUnread ? (
+                          <span
+                            className="h-2.5 w-2.5 rounded-full bg-emerald-600"
+                            aria-label="Marcado como no leído"
+                          />
+                        ) : null}
+                      </div>
                     </div>
                   </div>
-                </div>
-              </button>
+                </button>
+
+                {/* Botón de acciones rápidas por sala */}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setMenuRoomId((prev) => (prev === room.id ? null : room.id));
+                  }}
+                  aria-label={`Opciones de ${room.name}`}
+                  className={`absolute right-1.5 top-1/2 -translate-y-1/2 h-7 w-7 rounded-lg flex items-center justify-center cursor-pointer transition-opacity ${
+                    isMenuOpen
+                      ? 'opacity-100 bg-emerald-700 text-white'
+                      : 'opacity-80 sm:opacity-0 sm:group-hover/row:opacity-100 hover:bg-slate-200 dark:hover:bg-slate-700 text-[var(--cmj-text-muted)]'
+                  }`}
+                >
+                  <MoreVertical className="h-3.5 w-3.5" />
+                </button>
+
+                {isMenuOpen && (
+                  <div
+                    ref={menuContainerRef}
+                    className="absolute right-2 top-full mt-0.5 z-40 w-48 rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface)] shadow-xl p-1 space-y-0.5 text-xs"
+                  >
+                    {onTogglePinRoom && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuRoomId(null);
+                          onTogglePinRoom(room);
+                        }}
+                        className="w-full flex items-center gap-2 rounded-lg px-2.5 py-2 hover:bg-[var(--cmj-surface-muted)] cursor-pointer text-left font-medium"
+                      >
+                        {room.pinnedAt ? (
+                          <PinOff className="h-3.5 w-3.5 text-amber-600" />
+                        ) : (
+                          <Pin className="h-3.5 w-3.5 text-amber-600" />
+                        )}
+                        {room.pinnedAt ? 'Desfijar chat' : 'Fijar arriba'}
+                      </button>
+                    )}
+                    {onToggleArchiveRoom && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuRoomId(null);
+                          onToggleArchiveRoom(room);
+                        }}
+                        className="w-full flex items-center gap-2 rounded-lg px-2.5 py-2 hover:bg-[var(--cmj-surface-muted)] cursor-pointer text-left font-medium"
+                      >
+                        {room.archivedAt ? (
+                          <ArchiveRestore className="h-3.5 w-3.5 text-emerald-600" />
+                        ) : (
+                          <Archive className="h-3.5 w-3.5 text-[var(--cmj-text-muted)]" />
+                        )}
+                        {room.archivedAt ? 'Desarchivar' : 'Archivar chat'}
+                      </button>
+                    )}
+                    {onMarkRoomUnread && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuRoomId(null);
+                          onMarkRoomUnread(room);
+                        }}
+                        className="w-full flex items-center gap-2 rounded-lg px-2.5 py-2 hover:bg-[var(--cmj-surface-muted)] cursor-pointer text-left font-medium"
+                      >
+                        <Mail className="h-3.5 w-3.5 text-sky-600" />
+                        {room.markedUnread ? 'Quitar no leído' : 'Marcar no leído'}
+                      </button>
+                    )}
+                    {onToggleMuteRoom && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuRoomId(null);
+                          onToggleMuteRoom(room);
+                        }}
+                        className="w-full flex items-center gap-2 rounded-lg px-2.5 py-2 hover:bg-[var(--cmj-surface-muted)] cursor-pointer text-left font-medium"
+                      >
+                        {room.muted ? (
+                          <Bell className="h-3.5 w-3.5 text-emerald-600" />
+                        ) : (
+                          <BellOff className="h-3.5 w-3.5 text-amber-600" />
+                        )}
+                        {room.muted ? 'Activar notificaciones' : 'Silenciar sala'}
+                      </button>
+                    )}
+                    {onClearRoomChat && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuRoomId(null);
+                          onClearRoomChat(room);
+                        }}
+                        className="w-full flex items-center gap-2 rounded-lg px-2.5 py-2 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-600 cursor-pointer text-left font-medium"
+                      >
+                        <Eraser className="h-3.5 w-3.5" />
+                        Vaciar mensajes
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
             );
           })
+        )}
+
+        {/* Resultados de búsqueda global entre mensajes */}
+        {query.trim().length >= 2 && (
+          <div className="pt-2 mt-2 border-t border-[var(--cmj-border)] space-y-1">
+            <p className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-[var(--cmj-text-muted)] flex items-center justify-between">
+              <span>Mensajes encontrados</span>
+              {searchingGlobal && <Loader2 className="h-3 w-3 animate-spin text-emerald-600" />}
+            </p>
+            {!searchingGlobal && globalHits.length === 0 ? (
+              <p className="px-2 py-2 text-[11px] text-[var(--cmj-text-muted)]">
+                Sin coincidencias en mensajes de tus salas.
+              </p>
+            ) : (
+              globalHits.map((hit) => (
+                <button
+                  key={hit.message.id}
+                  type="button"
+                  onClick={() => {
+                    if (onJumpToRoomMessage) {
+                      onJumpToRoomMessage(hit.roomId, hit.message.id);
+                    } else {
+                      onSelectRoom(hit.roomId);
+                    }
+                  }}
+                  className="w-full rounded-xl px-2.5 py-2 text-left hover:bg-[var(--cmj-surface-muted)] cursor-pointer space-y-0.5 border border-transparent hover:border-[var(--cmj-border)]"
+                >
+                  <div className="flex items-center justify-between gap-2 text-[10px]">
+                    <span className="font-bold text-emerald-700 dark:text-emerald-400 truncate">
+                      {hit.roomName}
+                    </span>
+                    <span className="font-mono-num text-[var(--cmj-text-muted)] shrink-0">
+                      {formatRelativeTime(hit.message.createdAt)}
+                    </span>
+                  </div>
+                  <p className="text-[11px] font-semibold text-[var(--cmj-text)] truncate">
+                    {hit.message.senderName}
+                  </p>
+                  <p className="text-[11px] text-[var(--cmj-text-muted)] line-clamp-2">
+                    {hit.message.body}
+                  </p>
+                </button>
+              ))
+            )}
+          </div>
         )}
       </div>
     </aside>

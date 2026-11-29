@@ -183,6 +183,66 @@ export function verifyCitizenSessionToken(token: string): SessionTokenPayload | 
   }
 }
 
+export interface ViewOnceTokenPayload {
+  uid: string;
+  messageId: string;
+  mediaIds: string[];
+  exp: number;
+  typ: 'view_once';
+}
+
+export function signViewOnceToken(uid: string, messageId: string, mediaIds: string[]): string {
+  const payload: ViewOnceTokenPayload = {
+    uid,
+    messageId,
+    mediaIds,
+    exp: Date.now() + 180 * 1000,
+    typ: 'view_once',
+  };
+  const payloadB64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getRuntimeSessionSecret())
+    .update(`vo:${payloadB64}`)
+    .digest('base64url');
+  return `${payloadB64}.${sig}`;
+}
+
+export function verifyViewOnceToken(token: string): ViewOnceTokenPayload | null {
+  if (!token || !token.includes('.')) return null;
+  const [payloadB64, sig] = token.split('.');
+  if (!payloadB64 || !sig) return null;
+
+  const expectedSig = crypto
+    .createHmac('sha256', getRuntimeSessionSecret())
+    .update(`vo:${payloadB64}`)
+    .digest('base64url');
+
+  const sigBuf = Buffer.from(sig);
+  const expectedBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+    return null;
+  }
+
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(payloadB64, 'base64url').toString('utf8')
+    ) as ViewOnceTokenPayload;
+    if (
+      !parsed.uid ||
+      !parsed.messageId ||
+      !Array.isArray(parsed.mediaIds) ||
+      parsed.typ !== 'view_once' ||
+      typeof parsed.exp !== 'number'
+    ) {
+      return null;
+    }
+    if (Date.now() > parsed.exp) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
 export function roleLabelToAccessTier(roleLabel: RoleLabel): AccessTier {
   switch (roleLabel) {
     case 'Presidente':

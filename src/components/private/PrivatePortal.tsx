@@ -637,7 +637,55 @@ export function PrivatePortal({
       });
     }
 
-    return hits.slice(0, 16);
+    commitments.forEach((c) => {
+      if (!q || c.title.toLowerCase().includes(q) || (c.responsibleName || '').toLowerCase().includes(q)) {
+        hits.push({
+          id: `cm-${c.id}`,
+          title: c.title,
+          subtitle: `${c.status} · ${c.responsibleName || 'Sin responsable'}`,
+          module: 'votaciones',
+          badge: 'Compromiso',
+        });
+      }
+    });
+
+    ideas.forEach((i) => {
+      if (!q || i.title.toLowerCase().includes(q) || (i.description || '').toLowerCase().includes(q)) {
+        hits.push({
+          id: `id-${i.id}`,
+          title: i.title,
+          subtitle: `${i.category} · ${i.status}`,
+          module: 'buzon',
+          badge: 'Iniciativa',
+        });
+      }
+    });
+
+    callsSurveys.forEach((cs) => {
+      if (!q || cs.title.toLowerCase().includes(q) || cs.description.toLowerCase().includes(q)) {
+        hits.push({
+          id: `cs-${cs.id}`,
+          title: cs.title,
+          subtitle: `${cs.kind} · ${cs.status}`,
+          module: 'encuestas',
+          badge: 'Consulta',
+        });
+      }
+    });
+
+    templates.forEach((t) => {
+      if (!q || t.title.toLowerCase().includes(q) || t.category.toLowerCase().includes(q)) {
+        hits.push({
+          id: `tpl-${t.id}`,
+          title: t.title,
+          subtitle: t.category,
+          module: 'plantillas',
+          badge: 'Plantilla',
+        });
+      }
+    });
+
+    return hits.slice(0, 18);
   }, [
     searchQuery,
     visibleNav,
@@ -647,6 +695,10 @@ export function PrivatePortal({
     votes,
     documents,
     newsEvents,
+    commitments,
+    ideas,
+    callsSurveys,
+    templates,
     deptProposals,
     deptOversight,
     deptReports,
@@ -746,7 +798,7 @@ export function PrivatePortal({
       effectivePermissions={effectivePermissions}
       onRequestPermission={handleOpenRequestPermission}
     >
-      <div className="min-h-screen bg-slate-50 dark:bg-[#070B14] text-slate-900 dark:text-slate-100 flex">
+      <div className="min-h-screen overflow-x-clip bg-slate-50 dark:bg-[#070B14] text-slate-900 dark:text-slate-100 flex">
         {/* Sidebar Desktop */}
         <aside className="hidden lg:flex w-64 shrink-0 flex-col border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-4 no-print sticky top-0 h-screen">
           <div className="flex items-center gap-3 px-2 pb-4 border-b border-slate-100 dark:border-slate-800">
@@ -756,7 +808,7 @@ export function PrivatePortal({
               <p
                 className={`text-[11px] font-semibold truncate ${
                   roleLabel === 'Consejero Departamental'
-                    ? 'text-purple-700 dark:text-purple-400'
+                    ? 'text-amber-700 dark:text-amber-400'
                     : 'text-emerald-700 dark:text-emerald-400'
                 }`}
               >
@@ -959,7 +1011,7 @@ export function PrivatePortal({
                 <p
                   className={`text-[10px] font-semibold mt-0.5 ${
                     roleLabel === 'Consejero Departamental'
-                      ? 'text-purple-700 dark:text-purple-400'
+                      ? 'text-amber-700 dark:text-amber-400'
                       : 'text-emerald-700 dark:text-emerald-400'
                   }`}
                 >
@@ -1027,7 +1079,7 @@ export function PrivatePortal({
         )}
 
         <main
-          className={`flex-1 max-w-7xl w-full mx-auto ${
+          className={`flex-1 min-w-0 overflow-x-clip max-w-7xl w-full mx-auto ${
             activeModule === 'chat'
               ? 'p-2 sm:p-4 lg:p-5 pb-20 lg:pb-5'
               : 'p-4 sm:p-6 lg:p-8 pb-24 lg:pb-8'

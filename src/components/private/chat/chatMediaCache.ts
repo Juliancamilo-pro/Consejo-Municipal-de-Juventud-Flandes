@@ -50,6 +50,32 @@ export async function fetchAuthorizedMediaBlobUrl(url: string): Promise<string> 
   }
 }
 
+export async function fetchEphemeralMediaBlobUrl(
+  url: string
+): Promise<{ objectUrl: string; blob: Blob }> {
+  if (!url) throw new Error('URL multimedia inválida.');
+  const token = getAuthTokenInMemory();
+  const headers: Record<string, string> = {
+    'X-Requested-With': 'CMJ-Flandes',
+    'X-CMJ-Context': getWindowContextHeader(),
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  const res = await fetch(resolveApiUrl(url), {
+    method: 'GET',
+    headers,
+    credentials: 'include',
+    cache: 'no-store',
+  });
+  if (!res.ok) {
+    throw new Error(`No se pudo cargar el contenido protegido (${res.status}).`);
+  }
+  const blob = await res.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  return { objectUrl, blob };
+}
+
 export function useAuthorizedMediaUrl(url: string | undefined): {
   src: string;
   loading: boolean;

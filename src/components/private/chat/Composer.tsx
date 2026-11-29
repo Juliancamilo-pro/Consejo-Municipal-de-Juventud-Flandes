@@ -1,12 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Ban,
+  BarChart3,
   Camera,
+  Clock,
+  Contact,
   FileText,
   Image as ImageIcon,
+  Link2,
   Loader2,
+  MapPin,
   Mic,
   Music2,
-  Paperclip,
   Pencil,
   Plus,
   Reply,
@@ -18,35 +23,68 @@ import {
 import { apiRequest } from '../../../lib/apiClient';
 import {
   classifyFile,
-  formatBytes,
   processImageWithPreset,
   validateFileMagicBytes,
 } from '../../../lib/mediaProcessor';
 import type {
   ChatAttachment,
+  ChatContactData,
+  ChatLinkPreview,
+  ChatLocationData,
   ChatMessage,
+  ChatMessageKind,
+  ChatPollData,
   ChatQuickReply,
   ChatRoomMemberSummary,
+  ChatRoomType,
 } from '../../../types/cmj';
 import { uploadChatMediaWithProgress } from './chatMediaCache';
+import { ComposerAttachmentQueue, type PendingUploadItem } from './ComposerAttachmentQueue';
 import { EmojiPicker } from './EmojiPicker';
+import {
+  ComposerMediaPreviewModal,
+  ContactComposerModal,
+  LocationComposerModal,
+  PollComposerModal,
+} from './RichComposerModals';
 import { VoiceRecorder } from './VoiceRecorder';
 
-interface PendingUploadItem {
-  localId: string;
-  fileName: string;
-  fileSize: number;
-  kind: ChatAttachment['kind'];
-  previewUrl?: string;
-  progress: number;
-  status: 'processing' | 'uploading' | 'ready' | 'error';
-  errorMsg?: string;
-  attachment?: ChatAttachment;
-  abortFn?: () => void;
+function getDraftStorageKey(myUid: string, roomId: string): string {
+  return `cmj_chat_draft_${myUid}_${roomId}`;
+}
+
+export function readChatDraft(myUid: string, roomId: string): string {
+  try {
+    return localStorage.getItem(getDraftStorageKey(myUid, roomId)) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function writeChatDraft(myUid: string, roomId: string, text: string): void {
+  try {
+    const key = getDraftStorageKey(myUid, roomId);
+    if (text.trim()) {
+      localStorage.setItem(key, text);
+    } else {
+      localStorage.removeItem(key);
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function formatDisappearingLabel(sec?: number): string {
+  if (!sec || sec <= 0) return '';
+  if (sec === 86400) return 'Temporales · 24h';
+  if (sec === 604800) return 'Temporales · 7d';
+  if (sec === 2592000) return 'Temporales · 30d';
+  return 'Temporales activos';
 }
 
 export function Composer({
   roomId,
+  roomType = 'general',
   myUid,
   members,
   replyingTo,
@@ -59,8 +97,16 @@ export function Composer({
   externalFiles,
   onClearExternalFiles,
   quickReplies = [],
+  allowViewOnce = true,
+  roomLeft = false,
+  blockedByMe = false,
+  blockedMe = false,
+  onUnblock,
+  disappearingSec = 0,
+  onDraftChange,
 }: {
   roomId: string;
+  roomType?: ChatRoomType;
   myUid: string;
   members: ChatRoomMemberSummary[];
   replyingTo: ChatMessage | null;
@@ -69,17 +115,30 @@ export function Composer({
   onCancelEdit: () => void;
   onSendMessage: (payload: {
     body: string;
+    kind?: ChatMessageKind;
     attachments: ChatAttachment[];
     replyToId?: string;
     mentions: string[];
+    viewOnce?: boolean;
+    pollData?: { question: string; options: string[]; allowMultiple: boolean };
+    locationData?: ChatLocationData;
+    contactData?: Partial<ChatContactData> & { councilorUid: string };
+    linkPreview?: ChatLinkPreview | null;
   }) => Promise<void>;
   onSaveEdit: (messageId: string, nextBody: string) => Promise<void>;
   onError: (msg: string) => void;
   externalFiles?: File[] | null;
   onClearExternalFiles?: () => void;
   quickReplies?: ChatQuickReply[];
+  allowViewOnce?: boolean;
+  roomLeft?: boolean;
+  blockedByMe?: boolean;
+  blockedMe?: boolean;
+  onUnblock?: () => Promise<void>;
+  disappearingSec?: number;
+  onDraftChange?: (roomId: string, text: string) => void;
 }) {
-  const [text, setText] = useState('');
+  const [text, setText] = useState(() => readChatDraft(myUid, roomId));
   const [pendingUploads, setPendingUploads] = useState<PendingUploadItem[]>([]);
   const [selectedMentions, setSelectedMentions] = useState<Record<string, string>>({});
   const [emojiOpen, setEmojiOpen] = useState(false);
@@ -87,8 +146,21 @@ export function Composer({
   const [quickRepliesOpen, setQuickRepliesOpen] = useState(false);
   const [recordingVoice, setRecordingVoice] = useState(false);
   const [sending, setSending] = useState(false);
+  const [viewOnce, setViewOnce] = useState(false);
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const [draggingOver, setDraggingOver] = useState(false);
+
+  // Modales enriquecidos + vista previa pre-envío
+  const [stagedFiles, setStagedFiles] = useState<File[] | null>(null);
+  const [pollOpen, setPollOpen] = useState(false);
+  const [locationOpen, setLocationOpen] = useState(false);
+  const [contactOpen, setContactOpen] = useState(false);
+
+  // Vista previa automática de enlace
+  const [linkPreview, setLinkPreview] = useState<ChatLinkPreview | null>(null);
+  const [loadingLinkPreview, setLoadingLinkPreview] = useState(false);
+  const dismissedUrlsRef = useRef<Set<string>>(new Set());
+  const lastFetchedUrlRef = useRef<string>('');
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const attachMenuRef = useRef<HTMLDivElement | null>(null);
@@ -99,7 +171,7 @@ export function Composer({
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const lastTypingPingRef = useRef<number>(0);
 
-  // Al cambiar de sala, limpiar borradores temporales de adjuntos/grabación
+  // Al cambiar de sala: restaurar borrador local y limpiar colas temporales
   useEffect(() => {
     setPendingUploads((prev) => {
       prev.forEach((p) => {
@@ -108,22 +180,36 @@ export function Composer({
       });
       return [];
     });
+    const saved = readChatDraft(myUid, roomId);
+    setText(saved);
     setEmojiOpen(false);
     setAttachMenuOpen(false);
     setQuickRepliesOpen(false);
     setRecordingVoice(false);
+    setViewOnce(false);
     setMentionQuery(null);
-  }, [roomId]);
+    setStagedFiles(null);
+    setLinkPreview(null);
+    lastFetchedUrlRef.current = '';
+    dismissedUrlsRef.current.clear();
+  }, [roomId, myUid]);
+
+  // Persistir borrador cuando no estamos editando
+  useEffect(() => {
+    if (editingMessage) return;
+    writeChatDraft(myUid, roomId, text);
+    onDraftChange?.(roomId, text);
+  }, [text, editingMessage, myUid, roomId, onDraftChange]);
 
   // Cargar texto al editar
   useEffect(() => {
     if (editingMessage) {
       setText(editingMessage.body);
+      setViewOnce(false);
+      setLinkPreview(null);
       textareaRef.current?.focus();
-    } else if (!replyingTo) {
-      // keep user text
     }
-  }, [editingMessage, replyingTo]);
+  }, [editingMessage]);
 
   useEffect(() => {
     if (replyingTo) {
@@ -154,6 +240,41 @@ export function Composer({
     return () => document.removeEventListener('mousedown', onDown);
   }, [attachMenuOpen, quickRepliesOpen]);
 
+  // Detección automática de enlace con debounce para vista previa SSRF-hardened
+  useEffect(() => {
+    if (editingMessage || roomLeft || blockedByMe || blockedMe) return;
+    const match = text.match(/https?:\/\/[^\s<>"{}|\\^`[\]]{4,}/i);
+    const detectedUrl = match?.[0] || '';
+    if (!detectedUrl) {
+      setLinkPreview(null);
+      lastFetchedUrlRef.current = '';
+      return;
+    }
+    if (dismissedUrlsRef.current.has(detectedUrl)) return;
+    if (lastFetchedUrlRef.current === detectedUrl) return;
+
+    const timer = window.setTimeout(() => {
+      lastFetchedUrlRef.current = detectedUrl;
+      setLoadingLinkPreview(true);
+      apiRequest<{ preview: ChatLinkPreview | null }>('/api/chat/link-preview', {
+        method: 'POST',
+        body: { url: detectedUrl },
+        skipRefresh: true,
+      })
+        .then((res) => {
+          if (res.preview && !dismissedUrlsRef.current.has(detectedUrl)) {
+            setLinkPreview(res.preview);
+          } else {
+            setLinkPreview(null);
+          }
+        })
+        .catch(() => setLinkPreview(null))
+        .finally(() => setLoadingLinkPreview(false));
+    }, 550);
+
+    return () => window.clearTimeout(timer);
+  }, [text, editingMessage, roomLeft, blockedByMe, blockedMe]);
+
   const pingTyping = (typing: boolean) => {
     const now = Date.now();
     if (typing && now - lastTypingPingRef.current < 2600) return;
@@ -163,6 +284,116 @@ export function Composer({
       body: { typing },
       skipRefresh: true,
     }).catch(() => undefined);
+  };
+
+  const uploadSingleFile = async (localId: string, file: File) => {
+    const cat = classifyFile(file);
+    const initialKind: ChatAttachment['kind'] =
+      cat === 'image'
+        ? 'image'
+        : cat === 'video'
+        ? 'video'
+        : cat === 'audio'
+        ? 'audio'
+        : cat === 'pdf'
+        ? 'pdf'
+        : cat === 'word'
+        ? 'word'
+        : cat === 'excel'
+        ? 'excel'
+        : cat === 'powerpoint'
+        ? 'powerpoint'
+        : cat === 'zip'
+        ? 'zip'
+        : cat === 'text'
+        ? 'text'
+        : 'file';
+
+    try {
+      let blobToUpload: Blob = file;
+      let finalName = file.name;
+      let finalMime = file.type || 'application/octet-stream';
+      let previewUrl: string | undefined;
+      let width: number | undefined;
+      let height: number | undefined;
+
+      if (cat === 'image') {
+        const processed = await processImageWithPreset(file, 'gallery');
+        blobToUpload = processed.blob;
+        finalName = processed.fileName;
+        finalMime = processed.mimeType;
+        previewUrl = processed.previewUrl;
+        width = processed.width;
+        height = processed.height;
+
+        setPendingUploads((prev) =>
+          prev.map((p) =>
+            p.localId === localId
+              ? {
+                  ...p,
+                  fileName: finalName,
+                  fileSize: blobToUpload.size,
+                  previewUrl,
+                  status: 'uploading',
+                  progress: 15,
+                  errorMsg: undefined,
+                }
+              : p
+          )
+        );
+      }
+
+      const maxBytes =
+        cat === 'image'
+          ? 10 * 1024 * 1024
+          : cat === 'audio'
+          ? 15 * 1024 * 1024
+          : cat === 'video'
+          ? 50 * 1024 * 1024
+          : 20 * 1024 * 1024;
+
+      if (blobToUpload.size > maxBytes) {
+        throw new Error(
+          `El archivo supera el límite permitido (${Math.round(maxBytes / (1024 * 1024))} MB).`
+        );
+      }
+
+      const uploaded = await uploadChatMediaWithProgress({
+        roomId,
+        blob: blobToUpload,
+        fileName: finalName,
+        mimeType: finalMime,
+        kind: initialKind,
+        width,
+        height,
+        onProgress: (pct) => {
+          setPendingUploads((prev) =>
+            prev.map((p) => (p.localId === localId ? { ...p, progress: pct } : p))
+          );
+        },
+        registerAbort: (abortFn) => {
+          setPendingUploads((prev) =>
+            prev.map((p) => (p.localId === localId ? { ...p, abortFn } : p))
+          );
+        },
+      });
+
+      setPendingUploads((prev) =>
+        prev.map((p) =>
+          p.localId === localId
+            ? { ...p, status: 'ready', progress: 100, attachment: uploaded, errorMsg: undefined }
+            : p
+        )
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Error al subir archivo.';
+      setPendingUploads((prev) =>
+        prev.map((p) =>
+          p.localId === localId ? { ...p, status: 'error', errorMsg: msg } : p
+        )
+      );
+      onError(msg);
+    }
   };
 
   const enqueueFiles = async (files: File[]) => {
@@ -208,6 +439,7 @@ export function Composer({
         ...prev,
         {
           localId,
+          file,
           fileName: file.name,
           fileSize: file.size,
           kind: initialKind,
@@ -216,96 +448,26 @@ export function Composer({
         },
       ]);
 
-      try {
-        let blobToUpload: Blob = file;
-        let finalName = file.name;
-        let finalMime = file.type || 'application/octet-stream';
-        let previewUrl: string | undefined;
-        let width: number | undefined;
-        let height: number | undefined;
-
-        if (cat === 'image') {
-          const processed = await processImageWithPreset(file, 'gallery');
-          blobToUpload = processed.blob;
-          finalName = processed.fileName;
-          finalMime = processed.mimeType;
-          previewUrl = processed.previewUrl;
-          width = processed.width;
-          height = processed.height;
-
-          setPendingUploads((prev) =>
-            prev.map((p) =>
-              p.localId === localId
-                ? {
-                    ...p,
-                    fileName: finalName,
-                    fileSize: blobToUpload.size,
-                    previewUrl,
-                    status: 'uploading',
-                    progress: 15,
-                  }
-                : p
-            )
-          );
-        }
-
-        const maxBytes =
-          cat === 'image'
-            ? 10 * 1024 * 1024
-            : cat === 'audio'
-            ? 15 * 1024 * 1024
-            : cat === 'video'
-            ? 50 * 1024 * 1024
-            : 20 * 1024 * 1024;
-
-        if (blobToUpload.size > maxBytes) {
-          throw new Error(
-            `El archivo supera el límite permitido (${Math.round(maxBytes / (1024 * 1024))} MB).`
-          );
-        }
-
-        const uploaded = await uploadChatMediaWithProgress({
-          roomId,
-          blob: blobToUpload,
-          fileName: finalName,
-          mimeType: finalMime,
-          kind: initialKind,
-          width,
-          height,
-          onProgress: (pct) => {
-            setPendingUploads((prev) =>
-              prev.map((p) => (p.localId === localId ? { ...p, progress: pct } : p))
-            );
-          },
-          registerAbort: (abortFn) => {
-            setPendingUploads((prev) =>
-              prev.map((p) => (p.localId === localId ? { ...p, abortFn } : p))
-            );
-          },
-        });
-
-        setPendingUploads((prev) =>
-          prev.map((p) =>
-            p.localId === localId
-              ? { ...p, status: 'ready', progress: 100, attachment: uploaded }
-              : p
-          )
-        );
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Error al subir archivo.';
-        setPendingUploads((prev) =>
-          prev.map((p) =>
-            p.localId === localId ? { ...p, status: 'error', errorMsg: msg } : p
-          )
-        );
-        onError(msg);
-      }
+      void uploadSingleFile(localId, file);
     }
+  };
+
+  const handleRetryUpload = (localId: string) => {
+    const target = pendingUploads.find((p) => p.localId === localId);
+    if (!target?.file) return;
+    setPendingUploads((prev) =>
+      prev.map((p) =>
+        p.localId === localId
+          ? { ...p, status: 'uploading', progress: 10, errorMsg: undefined }
+          : p
+      )
+    );
+    void uploadSingleFile(localId, target.file);
   };
 
   useEffect(() => {
     if (externalFiles && externalFiles.length > 0) {
-      enqueueFiles(externalFiles);
+      setStagedFiles(externalFiles.slice(0, 8));
       onClearExternalFiles?.();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -339,10 +501,13 @@ export function Composer({
       });
       await onSendMessage({
         body: '',
+        kind: 'voice',
         attachments: [uploaded],
         replyToId: replyingTo?.id,
         mentions: [],
+        viewOnce: allowViewOnce ? viewOnce : false,
       });
+      setViewOnce(false);
     } catch (err) {
       onError(err instanceof Error ? err.message : 'No se pudo enviar la nota de voz.');
     } finally {
@@ -354,7 +519,6 @@ export function Composer({
     setText(val);
     if (val.trim()) pingTyping(true);
 
-    // Detectar @mención activa
     const cursorPos = textareaRef.current?.selectionStart ?? val.length;
     const beforeCursor = val.slice(0, cursorPos);
     const match = beforeCursor.match(/(?:^|\s)@([A-Za-zÁÉÍÓÚáéíóúÑñ0-9_.-]{0,24})$/);
@@ -443,8 +607,15 @@ export function Composer({
         attachments: readyAttachments,
         replyToId: replyingTo?.id,
         mentions: activeMentionUids,
+        viewOnce: allowViewOnce ? viewOnce : false,
+        linkPreview: linkPreview || undefined,
       });
       setText('');
+      writeChatDraft(myUid, roomId, '');
+      onDraftChange?.(roomId, '');
+      setViewOnce(false);
+      setLinkPreview(null);
+      lastFetchedUrlRef.current = '';
       setSelectedMentions({});
       setMentionQuery(null);
       pendingUploads.forEach((p) => {
@@ -473,6 +644,43 @@ export function Composer({
 
   const hasContentOrQueue =
     Boolean(text.trim()) || pendingUploads.length > 0 || Boolean(editingMessage);
+  const disappearingLabel = formatDisappearingLabel(disappearingSec);
+
+  if (roomLeft) {
+    return (
+      <div className="border-t border-[var(--cmj-border)] bg-[var(--cmj-surface)] px-4 py-3 text-center text-xs text-[var(--cmj-text-muted)]">
+        Saliste de este grupo. No puedes enviar mensajes aquí salvo que un administrador vuelva a agregarte.
+      </div>
+    );
+  }
+
+  if (blockedByMe) {
+    return (
+      <div className="border-t border-[var(--cmj-border)] bg-[var(--cmj-surface)] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span className="inline-flex items-center gap-1.5 text-[var(--cmj-text-muted)] font-medium">
+          <Ban className="h-4 w-4 text-rose-500 shrink-0" />
+          Bloqueaste a este consejero. Desbloquéalo para retomar la conversación.
+        </span>
+        {onUnblock && (
+          <button
+            type="button"
+            onClick={onUnblock}
+            className="px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold cursor-pointer"
+          >
+            Desbloquear
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  if (blockedMe) {
+    return (
+      <div className="border-t border-[var(--cmj-border)] bg-[var(--cmj-surface)] px-4 py-3 text-center text-xs text-[var(--cmj-text-muted)]">
+        No es posible enviar mensajes en esta conversación en este momento.
+      </div>
+    );
+  }
 
   return (
     <div
@@ -485,7 +693,7 @@ export function Composer({
         e.preventDefault();
         setDraggingOver(false);
         const dropped = Array.from(e.dataTransfer.files || []);
-        if (dropped.length > 0) enqueueFiles(dropped);
+        if (dropped.length > 0) setStagedFiles(dropped.slice(0, 8));
       }}
       className={`relative border-t border-[var(--cmj-border)] bg-[var(--cmj-surface)] p-2.5 sm:p-3 space-y-2 transition-colors ${
         draggingOver ? 'ring-2 ring-inset ring-emerald-500 bg-emerald-50/40 dark:bg-emerald-950/20' : ''
@@ -501,7 +709,7 @@ export function Composer({
         onChange={(e) => {
           const files = Array.from(e.target.files || []);
           e.target.value = '';
-          enqueueFiles(files);
+          if (files.length > 0) setStagedFiles(files.slice(0, 8));
         }}
       />
       <input
@@ -513,7 +721,7 @@ export function Composer({
         onChange={(e) => {
           const files = Array.from(e.target.files || []);
           e.target.value = '';
-          enqueueFiles(files);
+          if (files.length > 0) setStagedFiles(files.slice(0, 8));
         }}
       />
       <input
@@ -537,7 +745,7 @@ export function Composer({
         onChange={(e) => {
           const files = Array.from(e.target.files || []);
           e.target.value = '';
-          enqueueFiles(files);
+          if (files.length > 0) setStagedFiles(files.slice(0, 8));
         }}
       />
 
@@ -559,6 +767,8 @@ export function Composer({
               <p className="text-[11px] text-[var(--cmj-text-muted)] truncate">
                 {editingMessage
                   ? editingMessage.body
+                  : replyingTo?.viewOnce
+                  ? 'Mensaje para ver una vez'
                   : replyingTo?.body || 'Archivo adjunto'}
               </p>
             </div>
@@ -567,7 +777,7 @@ export function Composer({
             type="button"
             onClick={() => {
               if (editingMessage) {
-                setText('');
+                setText(readChatDraft(myUid, roomId));
                 onCancelEdit();
               } else {
                 onCancelReply();
@@ -581,55 +791,57 @@ export function Composer({
         </div>
       )}
 
-      {/* Pending Attachments Queue */}
-      {pendingUploads.length > 0 && (
-        <div className="flex items-center gap-2 overflow-x-auto pb-1">
-          {pendingUploads.map((item) => (
-            <div
-              key={item.localId}
-              className="relative flex items-center gap-2 rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] p-2 pr-8 shrink-0 max-w-[220px]"
-            >
-              {item.previewUrl ? (
+      {/* Link preview draft card */}
+      {(loadingLinkPreview || linkPreview) && !editingMessage && (
+        <div className="flex items-center justify-between gap-2.5 rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] px-3 py-2 text-xs">
+          {loadingLinkPreview ? (
+            <div className="flex items-center gap-2 text-[var(--cmj-text-muted)]">
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-600" />
+              <span>Generando vista previa del enlace...</span>
+            </div>
+          ) : linkPreview ? (
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              {linkPreview.imageUrl ? (
                 <img
-                  src={item.previewUrl}
-                  alt={item.fileName}
+                  src={linkPreview.imageUrl}
+                  alt={linkPreview.title}
                   className="h-10 w-10 rounded-lg object-cover shrink-0"
                 />
               ) : (
-                <div className="h-10 w-10 rounded-lg bg-emerald-700/10 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
-                  <Paperclip className="h-4 w-4" />
+                <div className="h-9 w-9 rounded-lg bg-emerald-700/10 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                  <Link2 className="h-4 w-4" />
                 </div>
               )}
               <div className="min-w-0 flex-1">
-                <p className="text-[11px] font-semibold truncate">{item.fileName}</p>
-                <p className="text-[10px] text-[var(--cmj-text-muted)] font-mono-num">
-                  {item.status === 'error'
-                    ? 'Error'
-                    : item.status === 'ready'
-                    ? formatBytes(item.fileSize)
-                    : `${item.progress}%`}
+                <p className="font-bold truncate">{linkPreview.title}</p>
+                <p className="text-[11px] text-[var(--cmj-text-muted)] truncate">
+                  {linkPreview.description || linkPreview.siteName || linkPreview.url}
                 </p>
-                {(item.status === 'uploading' || item.status === 'processing') && (
-                  <div className="mt-1 h-1 w-full rounded-full bg-slate-300 dark:bg-slate-700 overflow-hidden">
-                    <div
-                      className="h-full bg-emerald-600 transition-all"
-                      style={{ width: `${item.progress}%` }}
-                    />
-                  </div>
-                )}
               </div>
-              <button
-                type="button"
-                onClick={() => removePendingUpload(item.localId)}
-                aria-label="Quitar archivo"
-                className="absolute top-1.5 right-1.5 h-6 w-6 rounded-full bg-slate-900/70 text-white flex items-center justify-center hover:bg-rose-600 cursor-pointer"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
             </div>
-          ))}
+          ) : null}
+          {linkPreview && (
+            <button
+              type="button"
+              onClick={() => {
+                dismissedUrlsRef.current.add(linkPreview.url);
+                setLinkPreview(null);
+              }}
+              aria-label="Quitar vista previa"
+              className="h-7 w-7 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 flex items-center justify-center cursor-pointer shrink-0"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
         </div>
       )}
+
+      {/* Pending Attachments Queue */}
+      <ComposerAttachmentQueue
+        items={pendingUploads}
+        onRemove={removePendingUpload}
+        onRetry={handleRetryUpload}
+      />
 
       {/* @Mención Autocomplete Popover */}
       {filteredMentions.length > 0 && (
@@ -653,6 +865,35 @@ export function Composer({
         </div>
       )}
 
+      {/* Indicador de Modo Ver una vez */}
+      {allowViewOnce && !editingMessage && viewOnce && (
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-50 dark:bg-amber-950/35 px-3 py-1.5 text-xs">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="h-5 w-5 rounded-full border-2 border-dashed border-amber-600 dark:border-amber-400 text-amber-700 dark:text-amber-300 flex items-center justify-center text-[10px] font-extrabold shrink-0">
+              1
+            </span>
+            <span className="font-semibold text-amber-900 dark:text-amber-200 truncate">
+              Ver una vez activo: texto, foto, audio, video o PDF desaparecerá al cerrarse.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setViewOnce(false)}
+            className="text-[11px] font-bold text-amber-800 dark:text-amber-300 hover:underline cursor-pointer shrink-0"
+          >
+            Quitar
+          </button>
+        </div>
+      )}
+
+      {/* Indicador discreto de mensajes temporales */}
+      {disappearingLabel && !editingMessage && (
+        <div className="flex items-center gap-1.5 px-1 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
+          <Clock className="h-3 w-3 shrink-0" />
+          <span>{disappearingLabel} activos en esta conversación</span>
+        </div>
+      )}
+
       {recordingVoice ? (
         <VoiceRecorder
           onRecorded={handleVoiceRecorded}
@@ -669,23 +910,24 @@ export function Composer({
                 onClick={() => {
                   setAttachMenuOpen((v) => !v);
                   setEmojiOpen(false);
+                  setQuickRepliesOpen(false);
                 }}
-                aria-label="Adjuntar archivo"
-                title="Adjuntar foto, video, documento o audio"
+                aria-label="Adjuntar archivo o contenido"
+                title="Adjuntar foto, video, documento, encuesta o ubicación"
                 className="min-h-[44px] min-w-[44px] sm:min-h-[40px] sm:min-w-[40px] rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] hover:bg-slate-200 dark:hover:bg-slate-800 flex items-center justify-center text-[var(--cmj-text)] cursor-pointer"
               >
                 <Plus className={`h-4 w-4 transition-transform ${attachMenuOpen ? 'rotate-45' : ''}`} />
               </button>
 
               {attachMenuOpen && (
-                <div className="absolute bottom-full left-0 mb-2 z-40 w-56 rounded-2xl border border-[var(--cmj-border)] bg-[var(--cmj-surface)] shadow-xl p-1.5 space-y-0.5">
+                <div className="absolute bottom-full left-0 mb-2 z-40 w-60 rounded-2xl border border-[var(--cmj-border)] bg-[var(--cmj-surface)] shadow-xl p-1.5 space-y-0.5">
                   <button
                     type="button"
                     onClick={() => {
                       setAttachMenuOpen(false);
                       mediaInputRef.current?.click();
                     }}
-                    className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-semibold hover:bg-[var(--cmj-surface-muted)] cursor-pointer text-left"
+                    className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold hover:bg-[var(--cmj-surface-muted)] cursor-pointer text-left"
                   >
                     <ImageIcon className="h-4 w-4 text-emerald-600" />
                     Fotos o videos
@@ -696,7 +938,7 @@ export function Composer({
                       setAttachMenuOpen(false);
                       docInputRef.current?.click();
                     }}
-                    className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-semibold hover:bg-[var(--cmj-surface-muted)] cursor-pointer text-left"
+                    className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold hover:bg-[var(--cmj-surface-muted)] cursor-pointer text-left"
                   >
                     <FileText className="h-4 w-4 text-blue-600" />
                     Documentos (PDF / Office)
@@ -707,7 +949,7 @@ export function Composer({
                       setAttachMenuOpen(false);
                       audioInputRef.current?.click();
                     }}
-                    className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-semibold hover:bg-[var(--cmj-surface-muted)] cursor-pointer text-left"
+                    className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold hover:bg-[var(--cmj-surface-muted)] cursor-pointer text-left"
                   >
                     <Music2 className="h-4 w-4 text-amber-600" />
                     Archivo de audio
@@ -718,10 +960,48 @@ export function Composer({
                       setAttachMenuOpen(false);
                       cameraInputRef.current?.click();
                     }}
-                    className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-semibold hover:bg-[var(--cmj-surface-muted)] cursor-pointer text-left sm:hidden"
+                    className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold hover:bg-[var(--cmj-surface-muted)] cursor-pointer text-left sm:hidden"
                   >
                     <Camera className="h-4 w-4 text-rose-600" />
                     Tomar foto (Cámara)
+                  </button>
+
+                  <div className="my-1 border-t border-[var(--cmj-border)]" />
+
+                  {roomType !== 'citizen' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAttachMenuOpen(false);
+                        setPollOpen(true);
+                      }}
+                      className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold hover:bg-[var(--cmj-surface-muted)] cursor-pointer text-left"
+                    >
+                      <BarChart3 className="h-4 w-4 text-teal-600" />
+                      Crear encuesta
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAttachMenuOpen(false);
+                      setLocationOpen(true);
+                    }}
+                    className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold hover:bg-[var(--cmj-surface-muted)] cursor-pointer text-left"
+                  >
+                    <MapPin className="h-4 w-4 text-rose-600" />
+                    Compartir ubicación
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAttachMenuOpen(false);
+                      setContactOpen(true);
+                    }}
+                    className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold hover:bg-[var(--cmj-surface-muted)] cursor-pointer text-left"
+                  >
+                    <Contact className="h-4 w-4 text-sky-600" />
+                    Contacto de consejero
                   </button>
                 </div>
               )}
@@ -816,7 +1096,7 @@ export function Composer({
               }
               if (imageFiles.length > 0 && !editingMessage) {
                 e.preventDefault();
-                enqueueFiles(imageFiles);
+                setStagedFiles(imageFiles.slice(0, 8));
               }
             }}
             onKeyDown={(e) => {
@@ -825,7 +1105,7 @@ export function Composer({
                 handleSubmit();
               } else if (e.key === 'Escape') {
                 if (editingMessage) {
-                  setText('');
+                  setText(readChatDraft(myUid, roomId));
                   onCancelEdit();
                 } else if (replyingTo) {
                   onCancelReply();
@@ -840,6 +1120,33 @@ export function Composer({
             aria-label="Escribir mensaje"
             className="flex-1 min-w-0 resize-none rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] px-3.5 py-2.5 text-sm text-[var(--cmj-text)] placeholder:text-[var(--cmj-text-muted)] focus:outline-none focus:ring-2 focus:ring-emerald-600 max-h-[136px] leading-snug"
           />
+
+          {/* Botón Ver una vez */}
+          {allowViewOnce && !editingMessage && (
+            <button
+              type="button"
+              onClick={() => setViewOnce((v) => !v)}
+              aria-pressed={viewOnce}
+              aria-label={viewOnce ? 'Desactivar ver una vez' : 'Activar ver una vez'}
+              title="Enviar para ver una vez (texto, foto, audio, video, PDF o archivo)"
+              className={`min-h-[44px] min-w-[44px] sm:min-h-[40px] sm:px-2.5 rounded-xl border flex items-center justify-center gap-1 cursor-pointer shrink-0 transition-colors ${
+                viewOnce
+                  ? 'border-amber-500 bg-amber-500 text-white shadow-sm'
+                  : 'border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] hover:bg-slate-200 dark:hover:bg-slate-800 text-[var(--cmj-text)]'
+              }`}
+            >
+              <span
+                className={`inline-flex h-5 w-5 items-center justify-center rounded-full border-2 border-dashed text-[11px] font-extrabold leading-none ${
+                  viewOnce
+                    ? 'border-white text-white'
+                    : 'border-amber-600 dark:border-amber-400 text-amber-700 dark:text-amber-400'
+                }`}
+              >
+                1
+              </span>
+              <span className="hidden md:inline text-[11px] font-bold">1 vez</span>
+            </button>
+          )}
 
           {/* Enviar o Nota de voz */}
           {hasContentOrQueue ? (
@@ -872,6 +1179,62 @@ export function Composer({
           )}
         </div>
       )}
+
+      {/* Modales enriquecidos */}
+      <ComposerMediaPreviewModal
+        files={stagedFiles}
+        initialCaption={text}
+        allowViewOnce={allowViewOnce}
+        initialViewOnce={viewOnce}
+        onConfirmAttach={({ files, caption, viewOnce: vo }) => {
+          setText(caption);
+          if (allowViewOnce) setViewOnce(vo);
+          void enqueueFiles(files);
+        }}
+        onClose={() => setStagedFiles(null)}
+      />
+
+      <PollComposerModal
+        open={pollOpen}
+        onSubmit={async (poll) => {
+          await onSendMessage({
+            body: poll.question,
+            kind: 'poll',
+            attachments: [],
+            mentions: [],
+            pollData: poll,
+          });
+        }}
+        onClose={() => setPollOpen(false)}
+      />
+
+      <LocationComposerModal
+        open={locationOpen}
+        onSubmit={async (loc) => {
+          await onSendMessage({
+            body: loc.label,
+            kind: 'location',
+            attachments: [],
+            mentions: [],
+            locationData: loc,
+          });
+        }}
+        onClose={() => setLocationOpen(false)}
+      />
+
+      <ContactComposerModal
+        open={contactOpen}
+        onSelectCouncilor={async (councilorUid) => {
+          await onSendMessage({
+            body: '',
+            kind: 'contact',
+            attachments: [],
+            mentions: [],
+            contactData: { councilorUid },
+          });
+        }}
+        onClose={() => setContactOpen(false)}
+      />
     </div>
   );
 }

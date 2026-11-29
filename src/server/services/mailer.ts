@@ -148,7 +148,7 @@ export async function sendCitizenVerificationEmail(input: {
   const paragraphs = [
     `Hola ${input.fullName},`,
     'Gracias por registrarte en el Canal Ciudadano del Consejo Municipal de Juventudes de Flandes.',
-    'Ingresa el siguiente código de 6 dígitos en la ventana de verificación para confirmar tu correo electrónico (vence en 30 minutos). Una vez verificado, la Mesa Directiva revisará y aprobará tu cuenta:',
+    'Ingresa el siguiente código de 6 dígitos en la ventana de verificación para confirmar tu correo electrónico (vence en 30 minutos) y activar tu cuenta de inmediato:',
   ];
   return dispatchEmail({
     to: input.to,
@@ -156,6 +156,24 @@ export async function sendCitizenVerificationEmail(input: {
     text: `${paragraphs.join('\n\n')}\n\nCódigo: ${input.code}`,
     html: buildInstitutionalEmailHtml('Verifica tu correo electrónico', paragraphs, input.code),
     previewCode: input.code,
+  });
+}
+
+export async function sendCitizenWelcomeEmail(input: {
+  to: string;
+  fullName: string;
+}): Promise<MailSendResult> {
+  const subject = '¡Bienvenido! Tu cuenta ya está activa — CMJ Flandes';
+  const paragraphs = [
+    `Hola ${input.fullName},`,
+    '¡Bienvenido(a) al Canal Ciudadano del Consejo Municipal de Juventudes de Flandes, Tolima!',
+    'Tu cuenta ciudadana ya está activa. Puedes iniciar sesión en cualquier momento en el Buzón de Propuestas y Contacto para enviar mensajes directos a los consejeros, adjuntar soportes y consultar tus respuestas con número de radicado oficial.',
+  ];
+  return dispatchEmail({
+    to: input.to,
+    subject,
+    text: paragraphs.join('\n\n'),
+    html: buildInstitutionalEmailHtml('¡Bienvenido! Tu cuenta ya está activa', paragraphs),
   });
 }
 

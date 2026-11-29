@@ -1,14 +1,36 @@
 import React, { useEffect, useState } from 'react';
-import { Download, Loader2, Trash2, User, X, ZoomIn, ZoomOut } from 'lucide-react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  Loader2,
+  Trash2,
+  User,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
 import { formatBytes } from '../../../lib/mediaProcessor';
 import type { ChatAttachment } from '../../../types/cmj';
 import { downloadAuthorizedMedia, useAuthorizedMediaUrl } from './chatMediaCache';
+
+export interface MediaCarouselItem {
+  attachment: ChatAttachment;
+  messageId: string;
+  senderUid: string;
+  senderType?: 'councilor' | 'citizen';
+  senderName: string;
+  senderRoleLabel: string;
+}
 
 export function MediaViewer({
   attachment,
   senderName,
   senderRoleLabel,
   canDelete = false,
+  carouselItems,
+  currentIndex = 0,
+  onSelectIndex,
   onDelete,
   onViewProfile,
   onClose,
@@ -17,26 +39,39 @@ export function MediaViewer({
   senderName?: string;
   senderRoleLabel?: string;
   canDelete?: boolean;
+  carouselItems?: MediaCarouselItem[];
+  currentIndex?: number;
+  onSelectIndex?: (idx: number) => void;
   onDelete?: () => void;
   onViewProfile?: () => void;
   onClose: () => void;
 }) {
   const { src, loading, error } = useAuthorizedMediaUrl(attachment?.url);
-  const [zoomed, setZoomed] = useState(false);
+  const [zoomLevel, setZoomLevel] = useState<1 | 1.5 | 2>(1);
   const [downloading, setDownloading] = useState(false);
 
+  const totalItems = carouselItems?.length || 0;
+  const hasPrev = totalItems > 1 && currentIndex > 0 && Boolean(onSelectIndex);
+  const hasNext = totalItems > 1 && currentIndex < totalItems - 1 && Boolean(onSelectIndex);
+
   useEffect(() => {
-    setZoomed(false);
+    setZoomLevel(1);
   }, [attachment?.id]);
 
   useEffect(() => {
     if (!attachment) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        onClose();
+      } else if (e.key === 'ArrowLeft' && hasPrev && onSelectIndex) {
+        onSelectIndex(currentIndex - 1);
+      } else if (e.key === 'ArrowRight' && hasNext && onSelectIndex) {
+        onSelectIndex(currentIndex + 1);
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [attachment, onClose]);
+  }, [attachment, onClose, hasPrev, hasNext, currentIndex, onSelectIndex]);
 
   if (!attachment) return null;
 
@@ -49,13 +84,17 @@ export function MediaViewer({
     }
   };
 
+  const cycleZoom = () => {
+    setZoomLevel((z) => (z === 1 ? 1.5 : z === 1.5 ? 2 : 1));
+  };
+
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-label={`Visor de ${attachment.fileName}`}
       onClick={onClose}
-      className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-sm flex flex-col"
+      className="fixed inset-0 z-50 bg-slate-950/92 backdrop-blur-sm flex flex-col"
     >
       {/* Top Bar */}
       <div
@@ -63,7 +102,14 @@ export function MediaViewer({
         className="flex items-center justify-between gap-3 px-4 py-3 border-b border-white/10 text-white shrink-0"
       >
         <div className="min-w-0">
-          <p className="text-sm font-bold truncate">{attachment.fileName}</p>
+          <div className="flex items-center gap-2">
+            <p className="text-sm font-bold truncate">{attachment.fileName}</p>
+            {totalItems > 1 && (
+              <span className="text-[11px] font-mono-num text-slate-300 bg-white/10 rounded-md px-1.5 py-0.5 shrink-0">
+                {currentIndex + 1} / {totalItems}
+              </span>
+            )}
+          </div>
           <div className="flex items-center gap-1.5 text-xs text-slate-300 font-mono-num truncate">
             {senderName && onViewProfile ? (
               <button
@@ -91,11 +137,13 @@ export function MediaViewer({
           {attachment.kind === 'image' && (
             <button
               type="button"
-              onClick={() => setZoomed((z) => !z)}
-              aria-label={zoomed ? 'Ajustar a pantalla' : 'Acercar imagen'}
-              className="min-h-[40px] min-w-[40px] rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer"
+              onClick={cycleZoom}
+              aria-label={zoomLevel > 1 ? 'Ajustar a pantalla' : 'Acercar imagen'}
+              title={`Zoom (${zoomLevel}x)`}
+              className="min-h-[40px] px-2.5 rounded-xl bg-white/10 hover:bg-white/20 flex items-center gap-1 text-xs font-mono-num cursor-pointer"
             >
-              {zoomed ? <ZoomOut className="h-4 w-4" /> : <ZoomIn className="h-4 w-4" />}
+              {zoomLevel === 2 ? <ZoomOut className="h-4 w-4" /> : <ZoomIn className="h-4 w-4" />}
+              <span className="hidden sm:inline">{zoomLevel}x</span>
             </button>
           )}
           <button
@@ -134,8 +182,30 @@ export function MediaViewer({
       {/* Main Content */}
       <div
         onClick={(e) => e.stopPropagation()}
-        className="flex-1 flex items-center justify-center p-4 overflow-auto"
+        className="relative flex-1 flex items-center justify-center p-4 overflow-auto"
       >
+        {hasPrev && onSelectIndex && (
+          <button
+            type="button"
+            onClick={() => onSelectIndex(currentIndex - 1)}
+            aria-label="Anterior"
+            className="fixed left-3 sm:left-5 top-1/2 -translate-y-1/2 z-20 h-11 w-11 rounded-full bg-black/55 hover:bg-black/80 text-white border border-white/15 flex items-center justify-center cursor-pointer shadow-lg"
+          >
+            <ChevronLeft className="h-6 w-6" />
+          </button>
+        )}
+
+        {hasNext && onSelectIndex && (
+          <button
+            type="button"
+            onClick={() => onSelectIndex(currentIndex + 1)}
+            aria-label="Siguiente"
+            className="fixed right-3 sm:right-5 top-1/2 -translate-y-1/2 z-20 h-11 w-11 rounded-full bg-black/55 hover:bg-black/80 text-white border border-white/15 flex items-center justify-center cursor-pointer shadow-lg"
+          >
+            <ChevronRight className="h-6 w-6" />
+          </button>
+        )}
+
         {loading ? (
           <div className="flex flex-col items-center gap-2 text-white">
             <Loader2 className="h-8 w-8 animate-spin text-emerald-400" />
@@ -156,9 +226,10 @@ export function MediaViewer({
           <img
             src={src}
             alt={attachment.fileName}
-            onClick={() => setZoomed((z) => !z)}
-            className={`rounded-xl shadow-2xl transition-transform duration-200 cursor-zoom-in ${
-              zoomed ? 'max-w-none max-h-none scale-125 cursor-zoom-out' : 'max-w-full max-h-[82vh] object-contain'
+            onClick={cycleZoom}
+            style={{ transform: zoomLevel > 1 ? `scale(${zoomLevel})` : undefined }}
+            className={`rounded-xl shadow-2xl transition-transform duration-200 origin-center ${
+              zoomLevel > 1 ? 'cursor-zoom-out' : 'max-w-full max-h-[82vh] object-contain cursor-zoom-in'
             }`}
           />
         ) : attachment.kind === 'video' ? (

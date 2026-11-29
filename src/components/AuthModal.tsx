@@ -3,8 +3,6 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertCircle,
   CheckCircle2,
-  Eye,
-  EyeOff,
   KeyRound,
   Loader2,
   Lock,
@@ -24,6 +22,7 @@ import { STRUCTURAL_COMMISSIONS } from '../lib/seedData';
 import type { Commission } from '../types/cmj';
 import { BrandLogo } from './BrandLogo';
 import { useToast } from './ToastProvider';
+import { PasswordInput } from './ui/PasswordInput';
 
 type AuthTab = 'login' | 'register' | 'activate' | 'help';
 
@@ -62,9 +61,6 @@ export function AuthModal({
   const [inviteCode, setInviteCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [showPass, setShowPass] = useState(false);
-  const [showNewPass, setShowNewPass] = useState(false);
-  const [showInvite, setShowInvite] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [errorHint, setErrorHint] = useState<string | null>(null);
@@ -78,8 +74,6 @@ export function AuthModal({
   const [regIsCoordinator, setRegIsCoordinator] = useState<'no' | 'si'>('no');
   const [regInitialPassword, setRegInitialPassword] = useState('');
   const [regActivationCode, setRegActivationCode] = useState('');
-  const [showRegPass, setShowRegPass] = useState(false);
-  const [showRegCode, setShowRegCode] = useState(false);
   const [regSuccessMsg, setRegSuccessMsg] = useState<string | null>(null);
 
   const availableCommissions =
@@ -431,26 +425,15 @@ export function AuthModal({
                       Cambiar con código institucional
                     </button>
                   </div>
-                  <div className="relative">
-                    <Lock className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                    <input
-                      type={showPass ? 'text' : 'password'}
-                      required
-                      autoComplete="current-password"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Ingresa tu contraseña"
-                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 pl-10 pr-10 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPass((v) => !v)}
-                      aria-label={showPass ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-                      className="absolute right-1.5 top-1/2 -translate-y-1/2 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 cursor-pointer"
-                    >
-                      {showPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                    </button>
-                  </div>
+                  <PasswordInput
+                    required
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={setPassword}
+                    placeholder="Ingresa tu contraseña"
+                    ariaLabel="Contraseña"
+                    leftIcon={<Lock className="h-4 w-4" />}
+                  />
                 </div>
 
                 <button
@@ -607,51 +590,31 @@ export function AuthModal({
                         <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                           Contraseña inicial *
                         </label>
-                        <div className="relative">
-                          <Lock className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                          <input
-                            type={showRegPass ? 'text' : 'password'}
-                            required
-                            autoComplete="new-password"
-                            value={regInitialPassword}
-                            onChange={(e) => setRegInitialPassword(e.target.value)}
-                            placeholder="Clave inicial CMJ"
-                            className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 pl-8 pr-9 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => setShowRegPass((v) => !v)}
-                            aria-label="Mostrar u ocultar contraseña inicial"
-                            className="absolute right-1 top-1/2 -translate-y-1/2 min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 cursor-pointer"
-                          >
-                            {showRegPass ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-                          </button>
-                        </div>
+                        <PasswordInput
+                          required
+                          autoComplete="new-password"
+                          value={regInitialPassword}
+                          onChange={setRegInitialPassword}
+                          placeholder="Clave inicial CMJ"
+                          ariaLabel="Contraseña inicial"
+                          leftIcon={<Lock className="h-3.5 w-3.5" />}
+                          className="!min-h-[40px] !text-xs"
+                        />
                       </div>
 
                       <div>
                         <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                           Código de activación *
                         </label>
-                        <div className="relative">
-                          <ShieldCheck className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                          <input
-                            type={showRegCode ? 'text' : 'password'}
-                            required
-                            value={regActivationCode}
-                            onChange={(e) => setRegActivationCode(e.target.value)}
-                            placeholder="Código institucional"
-                            className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 pl-8 pr-9 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => setShowRegCode((v) => !v)}
-                            aria-label="Mostrar u ocultar código de activación"
-                            className="absolute right-1 top-1/2 -translate-y-1/2 min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 cursor-pointer"
-                          >
-                            {showRegCode ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-                          </button>
-                        </div>
+                        <PasswordInput
+                          required
+                          value={regActivationCode}
+                          onChange={setRegActivationCode}
+                          placeholder="Código institucional"
+                          ariaLabel="Código de activación"
+                          leftIcon={<ShieldCheck className="h-3.5 w-3.5" />}
+                          className="!min-h-[40px] !text-xs"
+                        />
                       </div>
                     </div>
 
@@ -693,69 +656,45 @@ export function AuthModal({
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                     Código de invitación del CMJ
                   </label>
-                  <div className="relative">
-                    <ShieldCheck className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                    <input
-                      type={showInvite ? 'text' : 'password'}
-                      required
-                      value={inviteCode}
-                      onChange={(e) => setInviteCode(e.target.value)}
-                      placeholder="Escribe el código institucional"
-                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 pl-10 pr-10 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowInvite((v) => !v)}
-                      aria-label="Mostrar u ocultar código"
-                      className="absolute right-1.5 top-1/2 -translate-y-1/2 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 cursor-pointer"
-                    >
-                      {showInvite ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                    </button>
-                  </div>
+                  <PasswordInput
+                    required
+                    value={inviteCode}
+                    onChange={setInviteCode}
+                    placeholder="Escribe el código institucional"
+                    ariaLabel="Código de invitación del CMJ"
+                    leftIcon={<ShieldCheck className="h-4 w-4" />}
+                  />
                 </div>
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                     Nueva contraseña personal
                   </label>
-                  <div className="relative">
-                    <KeyRound className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                    <input
-                      type={showNewPass ? 'text' : 'password'}
-                      required
-                      minLength={6}
-                      value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
-                      placeholder="Mínimo 6 caracteres"
-                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 pl-10 pr-10 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowNewPass((v) => !v)}
-                      aria-label="Mostrar u ocultar nueva contraseña"
-                      className="absolute right-1.5 top-1/2 -translate-y-1/2 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 cursor-pointer"
-                    >
-                      {showNewPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                    </button>
-                  </div>
+                  <PasswordInput
+                    required
+                    minLength={6}
+                    showStrength
+                    value={newPassword}
+                    onChange={setNewPassword}
+                    placeholder="Mínimo 6 caracteres"
+                    ariaLabel="Nueva contraseña personal"
+                    leftIcon={<KeyRound className="h-4 w-4" />}
+                  />
                 </div>
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                     Confirmar nueva contraseña
                   </label>
-                  <div className="relative">
-                    <KeyRound className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                    <input
-                      type={showNewPass ? 'text' : 'password'}
-                      required
-                      minLength={6}
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                      placeholder="Repite tu contraseña"
-                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 pl-10 pr-4 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    />
-                  </div>
+                  <PasswordInput
+                    required
+                    minLength={6}
+                    value={confirmPassword}
+                    onChange={setConfirmPassword}
+                    placeholder="Repite tu contraseña"
+                    ariaLabel="Confirmar nueva contraseña"
+                    leftIcon={<KeyRound className="h-4 w-4" />}
+                  />
                 </div>
 
                 <button

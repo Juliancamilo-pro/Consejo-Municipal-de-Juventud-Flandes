@@ -52,7 +52,6 @@ import {
 import {
   checkAndIncrementHourlyRateLimit,
   getClientIpAddress,
-  verifyHumanCaptcha,
 } from '../services/captchaAndRateLimit.ts';
 import { syncElectionsAndTransitionsIfNeeded } from '../services/roleTransitions.ts';
 import { syncUserChatMemberships } from '../services/chatSync.ts';
@@ -1087,18 +1086,6 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
       }
 
       const body = req.body || {};
-      const captchaCheck = await verifyHumanCaptcha({
-        token: body.captchaToken,
-        answer: body.captchaAnswer,
-        turnstileResponse: body.turnstileResponse,
-        honeypot: body.website || body.honeypot,
-        remoteIp: ip,
-      });
-      if (!captchaCheck.ok) {
-        res.status(400).json({ error: captchaCheck.error });
-        return;
-      }
-
       const { senderName, senderEmail, subject, message, category, targetType, targetUid } = body;
       if (!senderName || !senderEmail || !subject || !message) {
         res.status(400).json({ error: 'Todos los campos obligatorios deben estar completos.' });

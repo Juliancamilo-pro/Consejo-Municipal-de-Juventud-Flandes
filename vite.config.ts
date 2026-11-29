@@ -22,11 +22,11 @@ function disableViteClientWsPlugin(): Plugin {
             '/* WebSocket HMR disabled */'
           )
           .replace(
-            'else throw new SendBeforeConnectError("send was called before connect");',
+            /else\s+throw\s+new\s+SendBeforeConnectError\((['"])send was called before connect\1\);/g,
             'else return;'
           )
           .replace(
-            'else throw new SendBeforeConnectError("invoke was called before connect");',
+            /else\s+throw\s+new\s+SendBeforeConnectError\((['"])invoke was called before connect\1\);/g,
             'else return;'
           );
       }
@@ -135,7 +135,7 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: true,
+          enabled: enableHmr,
           type: 'module',
         },
       }),

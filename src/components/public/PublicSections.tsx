@@ -408,6 +408,15 @@ export function IdentityAndDirectorySection({
     return () => window.removeEventListener('hashchange', syncFromHash);
   }, [councilors]);
 
+  useEffect(() => {
+    if (!selectedCommission) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSelectedCommission(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selectedCommission]);
+
   const getHeartCount = useCallback(
     (c: PublicCouncilor) => heartCounts[c.uid] ?? heartCounts[c.id] ?? 0,
     [heartCounts]
@@ -697,7 +706,7 @@ export function IdentityAndDirectorySection({
                           <p
                             className={`text-[11px] font-bold uppercase tracking-wider ${
                               c.roleLabel === 'Consejero Departamental'
-                                ? 'text-purple-700 dark:text-purple-400'
+                                ? 'text-amber-700 dark:text-amber-400'
                                 : isBoard
                                   ? 'text-emerald-700 dark:text-emerald-400'
                                   : 'text-blue-600 dark:text-cyan-400'
@@ -926,6 +935,9 @@ export function IdentityAndDirectorySection({
       {/* Modal Detalle de Comisión */}
       {selectedCommission && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Detalle de ${selectedCommission.name}`}
           className="fixed inset-0 z-50 flex items-stretch sm:items-center justify-center bg-slate-950/75 backdrop-blur-sm p-0 sm:p-4"
           onClick={() => setSelectedCommission(null)}
         >

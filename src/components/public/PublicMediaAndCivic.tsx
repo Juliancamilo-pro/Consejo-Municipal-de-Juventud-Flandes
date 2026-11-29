@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Building2,
   Calendar,
@@ -44,7 +44,6 @@ import type {
   PublicDepartamentalBundle,
 } from '../../types/cmj';
 import { BrandLogo } from '../BrandLogo';
-import { CaptchaWidget, type CaptchaSubmissionState } from '../citizen/CaptchaWidget';
 import { MediaPreviewModal, type PreviewMediaPayload } from '../MediaPreviewModal';
 import { useToast } from '../ToastProvider';
 import { EmptyState, SectionReveal } from '../ui/AnimatedPrimitives';
@@ -120,17 +119,18 @@ export function PublicMediaAndCivic({
   const [messageText, setMessageText] = useState('');
   const [sendingMsg, setSendingMsg] = useState(false);
   const [showMailboxLegal, setShowMailboxLegal] = useState(false);
-  const [captchaRefresh, setCaptchaRefresh] = useState(0);
-  const [captchaState, setCaptchaState] = useState<CaptchaSubmissionState>({
-    captchaToken: '',
-    captchaAnswer: '',
-    turnstileResponse: '',
-    honeypot: '',
-  });
 
-  const handleCaptchaChange = useCallback((state: CaptchaSubmissionState) => {
-    setCaptchaState(state);
-  }, []);
+  useEffect(() => {
+    if (!selectedPublicActa && !selectedNews && !activeSurvey) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (activeSurvey) setActiveSurvey(null);
+      else if (selectedNews) setSelectedNews(null);
+      else if (selectedPublicActa) setSelectedPublicActa(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selectedPublicActa, selectedNews, activeSurvey]);
 
   const publishedNews = useMemo(
     () => newsEvents.filter((n) => n.status === 'publicado'),
@@ -289,7 +289,11 @@ export function PublicMediaAndCivic({
     setSendingMsg(true);
     try {
       if (citizenAccount) {
-        const res = await citizenApiRequest<{ citizenCase?: CitizenCase }>('/api/citizen/cases', {
+        const res = await citizenApiRequest<{
+          radicado?: string;
+          case?: CitizenCase;
+          citizenCase?: CitizenCase;
+        }>('/api/citizen/cases', {
           method: 'POST',
           body: {
             targetType,
@@ -297,10 +301,10 @@ export function PublicMediaAndCivic({
             category,
             subject: subject.trim(),
             message: messageText.trim(),
-            ...captchaState,
           },
         });
-        const radicado = res.citizenCase?.radicado || 'CMJ';
+        const radicado =
+          res.radicado || res.case?.radicado || res.citizenCase?.radicado || 'CMJ';
         showToast(
           `Radicado ${radicado} generado`,
           'success',
@@ -308,7 +312,6 @@ export function PublicMediaAndCivic({
         );
         setSubject('');
         setMessageText('');
-        setCaptchaRefresh((v) => v + 1);
         onOpenCitizenWorkspace?.('mensajes');
       } else {
         await apiRequest('/api/public/contact-message', {
@@ -321,7 +324,6 @@ export function PublicMediaAndCivic({
             message: messageText.trim(),
             targetType,
             targetUid: targetType === 'councilor' ? targetUid : '',
-            ...captchaState,
           },
         });
         showToast(
@@ -333,7 +335,6 @@ export function PublicMediaAndCivic({
         setSenderEmail('');
         setSubject('');
         setMessageText('');
-        setCaptchaRefresh((v) => v + 1);
       }
     } catch (err) {
       const msg =
@@ -341,7 +342,6 @@ export function PublicMediaAndCivic({
           ? err.message
           : 'No se pudo enviar el mensaje.';
       showToast(msg, 'error');
-      setCaptchaRefresh((v) => v + 1);
     } finally {
       setSendingMsg(false);
     }
@@ -1026,7 +1026,7 @@ export function PublicMediaAndCivic({
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
-                        Cuenta ciudadana verificada
+                        Cuenta ciudadana activa
                       </p>
                       <p className="text-sm font-extrabold text-slate-900 dark:text-white truncate mt-0.5">
                         {citizenAccount.fullName}
@@ -1255,8 +1255,6 @@ export function PublicMediaAndCivic({
                 />
               </div>
 
-              <CaptchaWidget refreshSignal={captchaRefresh} onChange={handleCaptchaChange} />
-
               <button
                 type="submit"
                 disabled={sendingMsg}
@@ -1277,6 +1275,9 @@ export function PublicMediaAndCivic({
       {/* Modal Acta Pública */}
       {selectedPublicActa && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={selectedPublicActa.title}
           className="fixed inset-0 z-50 flex items-stretch sm:items-center justify-center bg-slate-950/75 backdrop-blur-sm p-0 sm:p-4"
           onClick={() => setSelectedPublicActa(null)}
         >
@@ -1385,6 +1386,9 @@ export function PublicMediaAndCivic({
       {/* Modal detalle de noticia */}
       {selectedNews && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={selectedNews.title}
           className="fixed inset-0 z-50 flex items-stretch sm:items-center justify-center bg-slate-950/75 backdrop-blur-sm p-0 sm:p-4"
           onClick={() => setSelectedNews(null)}
         >
@@ -1432,6 +1436,9 @@ export function PublicMediaAndCivic({
       {/* Modal participar encuesta */}
       {activeSurvey && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={activeSurvey.title}
           className="fixed inset-0 z-50 flex items-stretch sm:items-center justify-center bg-slate-950/75 backdrop-blur-sm p-0 sm:p-4"
           onClick={() => setActiveSurvey(null)}
         >

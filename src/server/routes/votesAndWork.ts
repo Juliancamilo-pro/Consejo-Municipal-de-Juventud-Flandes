@@ -653,9 +653,11 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
     }
   });
 
-  app.delete('/api/votes/:id', requireAuth, requirePermission('votaciones.eliminar'), async (req, res) => {
+  app.delete('/api/votes/:id', requireAuth, requirePermission('votaciones.eliminar'), async (req: AuthedRequest, res) => {
     try {
-      await db.delete(votes).where(eq(votes.id, String(req.params.id)));
+      const id = String(req.params.id);
+      await db.delete(votes).where(eq(votes.id, id));
+      await logServerAudit(req.authUser!, 'Eliminó votación', 'Votaciones', id);
       res.json({ ok: true });
     } catch (error) {
       console.error('Vote delete failed:', error);
@@ -684,6 +686,7 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
         progress: 0,
         createdByUid: req.authUser!.uid,
       });
+      await logServerAudit(req.authUser!, 'Asignó compromiso', 'Compromisos', String(title).trim().slice(0, 180));
       res.json({ id, ok: true });
     } catch (error) {
       console.error('Commitment create failed:', error);
@@ -734,6 +737,7 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
         }
       }
       await db.update(commitments).set(patch).where(eq(commitments.id, id));
+      await logServerAudit(me, 'Actualizó compromiso', 'Compromisos', item.title);
       res.json({ ok: true });
     } catch (error) {
       console.error('Commitment update failed:', error);
@@ -741,9 +745,11 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
     }
   });
 
-  app.delete('/api/commitments/:id', requireAuth, requirePermission('compromisos.eliminar'), async (req, res) => {
+  app.delete('/api/commitments/:id', requireAuth, requirePermission('compromisos.eliminar'), async (req: AuthedRequest, res) => {
     try {
-      await db.delete(commitments).where(eq(commitments.id, String(req.params.id)));
+      const id = String(req.params.id);
+      await db.delete(commitments).where(eq(commitments.id, id));
+      await logServerAudit(req.authUser!, 'Eliminó compromiso', 'Compromisos', id);
       res.json({ ok: true });
     } catch (error) {
       console.error('Commitment delete failed:', error);
@@ -771,6 +777,7 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
         status: 'nueva',
         upvoterUids: [req.authUser!.uid],
       });
+      await logServerAudit(req.authUser!, 'Propuso iniciativa en Banco de Ideas', 'Banco de Ideas', String(title).trim().slice(0, 160));
       res.json({ id, ok: true });
     } catch (error) {
       console.error('Idea create failed:', error);
@@ -853,6 +860,7 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
         return;
       }
       await db.delete(ideasInbox).where(eq(ideasInbox.id, id));
+      await logServerAudit(req.authUser!, 'Eliminó iniciativa del Banco de Ideas', 'Banco de Ideas', idea.title);
       res.json({ ok: true });
     } catch (error) {
       console.error('Idea delete failed:', error);
@@ -877,6 +885,7 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
         signatoryRole: String(signatoryRole || 'Secretario').slice(0, 64),
         updatedByUid: req.authUser!.uid,
       });
+      await logServerAudit(req.authUser!, 'Creó plantilla oficial', 'Plantillas', String(title).trim().slice(0, 160));
       res.json({ id, ok: true });
     } catch (error) {
       console.error('Template create failed:', error);
@@ -908,6 +917,7 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
         patch.signatoryRole = body.signatoryRole.trim().slice(0, 64);
       }
       await db.update(letterTemplates).set(patch).where(eq(letterTemplates.id, id));
+      await logServerAudit(req.authUser!, 'Actualizó plantilla oficial', 'Plantillas', String(patch.title || id));
       res.json({ ok: true });
     } catch (error) {
       console.error('Template update failed:', error);
@@ -915,9 +925,11 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
     }
   });
 
-  app.delete('/api/templates/:id', requireAuth, requirePermission('plantillas.gestionar'), async (req, res) => {
+  app.delete('/api/templates/:id', requireAuth, requirePermission('plantillas.gestionar'), async (req: AuthedRequest, res) => {
     try {
-      await db.delete(letterTemplates).where(eq(letterTemplates.id, String(req.params.id)));
+      const id = String(req.params.id);
+      await db.delete(letterTemplates).where(eq(letterTemplates.id, id));
+      await logServerAudit(req.authUser!, 'Eliminó plantilla oficial', 'Plantillas', id);
       res.json({ ok: true });
     } catch (error) {
       console.error('Template delete failed:', error);
@@ -953,6 +965,7 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
         evidenceCount: Math.max(0, Number(evidenceCount || 0)),
         updatedByUid: me.uid,
       });
+      await logServerAudit(me, 'Creó meta en Plan de Trabajo', 'Plan de Trabajo', String(title).trim().slice(0, 180));
       res.json({ id, ok: true });
     } catch (error) {
       console.error('WorkPlan create failed:', error);
@@ -1011,9 +1024,11 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
     }
   });
 
-  app.delete('/api/work-plans/:id', requireAuth, requirePermission('plan_trabajo.eliminar'), async (req, res) => {
+  app.delete('/api/work-plans/:id', requireAuth, requirePermission('plan_trabajo.eliminar'), async (req: AuthedRequest, res) => {
     try {
-      await db.delete(workPlans).where(eq(workPlans.id, String(req.params.id)));
+      const id = String(req.params.id);
+      await db.delete(workPlans).where(eq(workPlans.id, id));
+      await logServerAudit(req.authUser!, 'Eliminó meta del Plan de Trabajo', 'Plan de Trabajo', id);
       res.json({ ok: true });
     } catch (error) {
       console.error('WorkPlan delete failed:', error);

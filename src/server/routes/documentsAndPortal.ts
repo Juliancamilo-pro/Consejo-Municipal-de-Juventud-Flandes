@@ -70,6 +70,7 @@ export function registerDocumentsAndPortalRoutes(app: express.Express) {
         uploadedByName: me.fullName,
         approvedByPresidente: canApprove && me.roleLabel === 'Presidente',
       });
+      await logServerAudit(me, 'Subió documento', 'Documentos', String(title).trim().slice(0, 180));
       res.json({ id, ok: true });
     } catch (error) {
       console.error('Document create failed:', error);
@@ -141,6 +142,12 @@ export function registerDocumentsAndPortalRoutes(app: express.Express) {
         })
         .where(eq(documents.id, id));
 
+      await logServerAudit(
+        me,
+        `Subió nueva versión (${resolvedVersion})`,
+        'Documentos',
+        doc.title
+      );
       res.json({ ok: true, version: resolvedVersion });
     } catch (error) {
       console.error('Document new version failed:', error);
@@ -260,6 +267,12 @@ export function registerDocumentsAndPortalRoutes(app: express.Express) {
           responseCount: 0,
           createdByUid: req.authUser!.uid,
         });
+        await logServerAudit(
+          req.authUser!,
+          kind === 'encuesta' ? 'Creó encuesta ciudadana' : 'Creó convocatoria juvenil',
+          'Participación',
+          String(title).trim().slice(0, 180)
+        );
         res.json({ id, ok: true });
       } catch (error) {
         console.error('Call/survey create failed:', error);
@@ -272,7 +285,7 @@ export function registerDocumentsAndPortalRoutes(app: express.Express) {
     '/api/calls-surveys/:id',
     requireAuth,
     requirePermission('encuestas.crear'),
-    async (req, res) => {
+    async (req: AuthedRequest, res) => {
       try {
         const id = String(req.params.id);
         const body = req.body || {};
@@ -295,6 +308,12 @@ export function registerDocumentsAndPortalRoutes(app: express.Express) {
             .slice(0, 10);
         }
         await db.update(callsSurveys).set(patch).where(eq(callsSurveys.id, id));
+        await logServerAudit(
+          req.authUser!,
+          `Actualizó convocatoria/encuesta (${String(patch.status || 'edición')})`,
+          'Participación',
+          String(patch.title || id)
+        );
         res.json({ ok: true });
       } catch (error) {
         console.error('Call/survey update failed:', error);
@@ -307,11 +326,12 @@ export function registerDocumentsAndPortalRoutes(app: express.Express) {
     '/api/calls-surveys/:id',
     requireAuth,
     requirePermission('encuestas.crear'),
-    async (req, res) => {
+    async (req: AuthedRequest, res) => {
       try {
         const id = String(req.params.id);
         await db.delete(callsSurveys).where(eq(callsSurveys.id, id));
         await db.delete(surveyResponses).where(eq(surveyResponses.surveyId, id));
+        await logServerAudit(req.authUser!, 'Eliminó convocatoria/encuesta', 'Participación', id);
         res.json({ ok: true });
       } catch (error) {
         console.error('Call/survey delete failed:', error);
@@ -343,13 +363,19 @@ export function registerDocumentsAndPortalRoutes(app: express.Express) {
     '/api/contact-messages/:id',
     requireAuth,
     requirePermission('buzon.responder'),
-    async (req, res) => {
+    async (req: AuthedRequest, res) => {
       try {
         const id = String(req.params.id);
         const status = ['nuevo', 'en_proceso', 'respondido'].includes(req.body?.status)
           ? req.body.status
           : 'nuevo';
         await db.update(contactMessages).set({ status }).where(eq(contactMessages.id, id));
+        await logServerAudit(
+          req.authUser!,
+          `Marcó mensaje ciudadano como ${status}`,
+          'Participación',
+          id
+        );
         res.json({ ok: true });
       } catch (error) {
         console.error('Contact message update failed:', error);
@@ -362,9 +388,11 @@ export function registerDocumentsAndPortalRoutes(app: express.Express) {
     '/api/contact-messages/:id',
     requireAuth,
     requirePermission('buzon.responder'),
-    async (req, res) => {
+    async (req: AuthedRequest, res) => {
       try {
-        await db.delete(contactMessages).where(eq(contactMessages.id, String(req.params.id)));
+        const id = String(req.params.id);
+        await db.delete(contactMessages).where(eq(contactMessages.id, id));
+        await logServerAudit(req.authUser!, 'Eliminó mensaje del buzón abierto', 'Participación', id);
         res.json({ ok: true });
       } catch (error) {
         console.error('Contact message delete failed:', error);

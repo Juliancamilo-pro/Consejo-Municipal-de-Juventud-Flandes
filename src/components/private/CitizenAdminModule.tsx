@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
-  CheckCircle2,
   FileText,
   Plus,
   RefreshCw,
@@ -10,7 +9,6 @@ import {
   ShieldCheck,
   Trash2,
   UserCheck,
-  UserX,
   Users,
 } from 'lucide-react';
 import { ApiRequestError, apiRequest, resolveApiUrl } from '../../lib/apiClient';
@@ -21,6 +19,7 @@ import type {
   CitizenStatus,
 } from '../../types/cmj';
 import { useToast } from '../ToastProvider';
+import { ResponsiveModal } from '../ui/DataTableUI';
 
 const STATUS_BADGE: Record<CitizenStatus, { label: string; cls: string }> = {
   verificando_correo: {
@@ -28,15 +27,15 @@ const STATUS_BADGE: Record<CitizenStatus, { label: string; cls: string }> = {
     cls: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
   },
   pendiente: {
-    label: 'Pendiente de aprobación',
-    cls: 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300',
+    label: 'Activa',
+    cls: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300',
   },
   aprobada: {
-    label: 'Aprobada',
+    label: 'Activa',
     cls: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300',
   },
   rechazada: {
-    label: 'Rechazada',
+    label: 'Deshabilitada',
     cls: 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300',
   },
   suspendida: {
@@ -56,7 +55,7 @@ export function CitizenAdminModule() {
   // Cuentas ciudadanas
   const [accounts, setAccounts] = useState<CitizenAccount[]>([]);
   const [counts, setCounts] = useState<Record<string, number>>({});
-  const [statusFilter, setStatusFilter] = useState<string>('pendiente');
+  const [statusFilter, setStatusFilter] = useState<string>('aprobada');
   const [search, setSearch] = useState('');
   const [loadingAccounts, setLoadingAccounts] = useState(false);
 
@@ -132,9 +131,9 @@ export function CitizenAdminModule() {
       });
       showToast(
         nextStatus === 'aprobada'
-          ? `Cuenta aprobada: ${acc.fullName}`
+          ? `Cuenta reactivada: ${acc.fullName}`
           : nextStatus === 'rechazada'
-          ? `Cuenta rechazada: ${acc.fullName}`
+          ? `Cuenta deshabilitada: ${acc.fullName}`
           : `Cuenta suspendida: ${acc.fullName}`,
         'success'
       );
@@ -226,7 +225,7 @@ export function CitizenAdminModule() {
             }`}
           >
             <Users className="h-3.5 w-3.5" />
-            Cuentas ciudadanas ({counts.pendiente || 0} pendientes)
+            Cuentas ciudadanas ({counts.aprobada || 0} activas)
           </button>
           <button
             type="button"
@@ -238,7 +237,7 @@ export function CitizenAdminModule() {
             }`}
           >
             <FileText className="h-3.5 w-3.5" />
-            Avisos legales y respuestas rápidas
+            Configuración y avisos legales
           </button>
         </div>
       </div>
@@ -248,11 +247,11 @@ export function CitizenAdminModule() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap gap-1.5">
               {[
-                { id: 'pendiente', label: `Pendientes (${counts.pendiente || 0})` },
-                { id: 'aprobada', label: `Aprobadas (${counts.aprobada || 0})` },
-                { id: 'rechazada', label: `Rechazadas (${counts.rechazada || 0})` },
+                { id: 'aprobada', label: `Activas (${counts.aprobada || 0})` },
                 { id: 'suspendida', label: `Suspendidas (${counts.suspendida || 0})` },
-                { id: 'verificando_correo', label: `Sin verificar (${counts.verificando_correo || 0})` },
+                ...(counts.verificando_correo
+                  ? [{ id: 'verificando_correo', label: `Sin verificar (${counts.verificando_correo})` }]
+                  : []),
                 { id: 'todas', label: `Todas (${counts.todas || 0})` },
               ].map((f) => (
                 <button
@@ -355,31 +354,17 @@ export function CitizenAdminModule() {
 
                     {acc.status !== 'eliminada' && (
                       <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-wrap gap-2">
-                        {(acc.status === 'pendiente' ||
+                        {(acc.status === 'suspendida' ||
                           acc.status === 'rechazada' ||
-                          acc.status === 'suspendida') && (
+                          acc.status === 'pendiente') && (
                           <button
                             type="button"
-                            disabled={processingUid === acc.uid || !acc.emailVerified}
+                            disabled={processingUid === acc.uid}
                             onClick={() => void handleModerateStatus(acc, 'aprobada')}
                             className="min-h-[34px] inline-flex items-center gap-1 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3 py-1 text-xs font-bold text-white disabled:opacity-50 cursor-pointer"
                           >
                             <UserCheck className="h-3.5 w-3.5" />
-                            {acc.status === 'pendiente' ? 'Aprobar' : 'Reactivar'}
-                          </button>
-                        )}
-                        {acc.status === 'pendiente' && (
-                          <button
-                            type="button"
-                            disabled={processingUid === acc.uid}
-                            onClick={() => {
-                              setActionModal({ account: acc, action: 'rechazada' });
-                              setActionReason('');
-                            }}
-                            className="min-h-[34px] inline-flex items-center gap-1 rounded-xl border border-rose-300 text-rose-700 hover:bg-rose-50 px-3 py-1 text-xs font-bold cursor-pointer"
-                          >
-                            <UserX className="h-3.5 w-3.5" />
-                            Rechazar
+                            Reactivar
                           </button>
                         )}
                         {acc.status === 'aprobada' && (
@@ -495,6 +480,26 @@ export function CitizenAdminModule() {
                       </span>
                     </label>
                   </div>
+                </div>
+                <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <label className="flex items-start gap-2.5 text-xs cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(config.requireEmailVerification)}
+                      onChange={(e) =>
+                        setConfig({ ...config, requireEmailVerification: e.target.checked })
+                      }
+                      className="mt-0.5 h-4 w-4 accent-emerald-700"
+                    />
+                    <span>
+                      <strong className="text-slate-800 dark:text-slate-100">
+                        Exigir verificación de correo con código de 6 dígitos al registrarse (opcional)
+                      </strong>
+                      <span className="block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                        Por defecto las cuentas ciudadanas quedan activas de inmediato al completar el registro sin requerir aprobación previa.
+                      </span>
+                    </span>
+                  </label>
                 </div>
               </div>
 
@@ -635,26 +640,25 @@ export function CitizenAdminModule() {
         </form>
       )}
 
-      {/* Modal de motivo para rechazar / suspender / eliminar */}
-      {actionModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4"
-          onClick={() => setActionModal(null)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4 shadow-2xl"
-          >
-            <h4 className="text-base font-extrabold text-slate-900 dark:text-white">
-              {actionModal.action === 'rechazada'
-                ? 'Rechazar cuenta ciudadana'
-                : actionModal.action === 'suspendida'
-                ? 'Suspender cuenta ciudadana'
-                : 'Eliminar cuenta ciudadana'}
-            </h4>
-            <p className="text-xs text-slate-600 dark:text-slate-300">
-              Ciudadano: <strong>{actionModal.account.fullName}</strong> ({actionModal.account.email})
-            </p>
+      <ResponsiveModal
+        open={Boolean(actionModal)}
+        onClose={() => setActionModal(null)}
+        title={
+          actionModal?.action === 'rechazada'
+            ? 'Rechazar cuenta ciudadana'
+            : actionModal?.action === 'suspendida'
+            ? 'Suspender cuenta ciudadana'
+            : 'Eliminar cuenta ciudadana'
+        }
+        subtitle={
+          actionModal
+            ? `Ciudadano: ${actionModal.account.fullName} (${actionModal.account.email})`
+            : undefined
+        }
+        maxWidthClass="sm:max-w-md"
+      >
+        {actionModal && (
+          <div className="space-y-4">
             <textarea
               rows={3}
               required
@@ -693,8 +697,8 @@ export function CitizenAdminModule() {
               </button>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </ResponsiveModal>
     </div>
   );
 }

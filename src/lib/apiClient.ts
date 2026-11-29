@@ -75,27 +75,14 @@ export class ApiRequestError extends Error {
 
 const AUTH_SYNC_CHANNEL = 'cmj_auth_sync_v1';
 
-export function getApiBaseUrl(): string {
-  const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env || {};
-  const raw = (env.VITE_API_URL || env.NEXT_PUBLIC_API_URL || '').trim();
-  if (!raw || raw === '/' || raw === 'MY_API_URL' || raw === 'MY_APP_URL') {
-    return '';
-  }
-  if (!raw.startsWith('https://') && !raw.startsWith('http://')) {
-    return '';
-  }
-  return raw.replace(/\/+$/, '');
-}
+import {
+  executeJsonHttpRequest,
+  getApiBaseUrl,
+  getWindowContextHeader,
+  resolveApiUrl,
+} from './httpCore';
 
-export function resolveApiUrl(pathOrUrl: string): string {
-  if (!pathOrUrl) return pathOrUrl;
-  if (pathOrUrl.startsWith('https://') || pathOrUrl.startsWith('http://')) {
-    return pathOrUrl;
-  }
-  const base = getApiBaseUrl();
-  if (!base) return pathOrUrl;
-  return pathOrUrl.startsWith('/') ? `${base}${pathOrUrl}` : `${base}/${pathOrUrl}`;
-}
+export { getApiBaseUrl, getWindowContextHeader, resolveApiUrl };
 
 export function notifyAuthSync(event: 'login' | 'logout'): void {
   try {
@@ -151,14 +138,6 @@ export function subscribeAuthSync(handler: (event: 'login' | 'logout') => void):
   };
 }
 
-export function getWindowContextHeader(): 'iframe' | 'top' {
-  try {
-    return window.self !== window.top ? 'iframe' : 'top';
-  } catch {
-    return 'iframe';
-  }
-}
-
 export async function apiRequest<T>(
   url: string,
   options: {
@@ -168,27 +147,16 @@ export async function apiRequest<T>(
   } = {}
 ): Promise<T> {
   const method = options.method || 'GET';
-  const targetUrl = resolveApiUrl(url);
-  const headers: Record<string, string> = {
-    'X-Requested-With': 'CMJ-Flandes',
-    'X-CMJ-Context': getWindowContextHeader(),
-  };
-  if (inMemoryBearerToken) {
-    headers.Authorization = `Bearer ${inMemoryBearerToken}`;
-  }
-  if (options.body !== undefined) {
-    headers['Content-Type'] = 'application/json';
-  }
 
   let res: Response;
+  let rawText = '';
+  let contentType = '';
   try {
-    res = await fetch(targetUrl, {
+    ({ res, rawText, contentType } = await executeJsonHttpRequest(url, {
       method,
-      headers,
-      credentials: 'include',
-      cache: 'no-store',
-      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-    });
+      body: options.body,
+      bearerToken: inMemoryBearerToken,
+    }));
   } catch {
     throw new ApiRequestError(
       0,
@@ -207,8 +175,6 @@ export async function apiRequest<T>(
     );
   }
 
-  const contentType = (res.headers.get('content-type') || '').toLowerCase();
-  const rawText = await res.text().catch(() => '');
   let data: Partial<T> & Partial<ApiErrorPayload> = {};
 
   if (rawText) {

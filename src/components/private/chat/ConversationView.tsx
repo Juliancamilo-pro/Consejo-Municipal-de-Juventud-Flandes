@@ -5,25 +5,29 @@ import {
   ArrowUp,
   Bell,
   BellOff,
-  CheckCircle2,
+  Clock,
   FolderKanban,
-  Forward,
   Globe2,
   Inbox,
   Info,
   Loader2,
   Pin,
-  Scale,
   Search,
   Shield,
   Upload,
-  UserCheck,
-  X,
+  UsersRound,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { apiRequest } from '../../../lib/apiClient';
+import { formatDayLabel, formatLastSeen } from '../../../lib/formatters';
 import type {
   ChatAttachment,
+  ChatContactData,
+  ChatLinkPreview,
+  ChatLocationData,
   ChatMessage,
+  ChatMessageKind,
   ChatPinItem,
   ChatQuickReply,
   ChatRoom,
@@ -34,36 +38,20 @@ import type {
 } from '../../../types/cmj';
 import { VerifiedBadge } from '../../VerifiedBadge';
 import { AvatarBadge } from '../../public/AvatarBadge';
+import { ConfirmDialog } from '../../ui/DataTableUI';
+import { CitizenCaseBanner } from './CitizenCaseBanner';
 import { Composer } from './Composer';
+import { ForwardMessageModal } from './ForwardMessageModal';
+import { DeleteMessageModal, ReportChatModal } from './MessageActionModals';
 import { MessageBubble } from './MessageBubble';
+import { MessageSearchBar } from './MessageSearchBar';
 
-function formatDayLabel(iso: string): string {
-  const date = new Date(iso);
-  const now = new Date();
-  if (date.toDateString() === now.toDateString()) return 'Hoy';
-  const yesterday = new Date(now);
-  yesterday.setDate(now.getDate() - 1);
-  if (date.toDateString() === yesterday.toDateString()) return 'Ayer';
-  return new Intl.DateTimeFormat('es-CO', {
-    day: 'numeric',
-    month: 'long',
-    year: date.getFullYear() === now.getFullYear() ? undefined : 'numeric',
-  }).format(date);
-}
-
-function formatLastSeenShort(iso?: string): string {
-  if (!iso) return 'Desconectado';
-  const ms = Date.parse(iso);
-  if (Number.isNaN(ms)) return 'Desconectado';
-  const diffMin = Math.floor((Date.now() - ms) / 60000);
-  if (diffMin < 1) return 'Últ. vez hace un momento';
-  if (diffMin < 60) return `Últ. vez hace ${diffMin} min`;
-  return `Últ. vez ${new Intl.DateTimeFormat('es-CO', {
-    day: '2-digit',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(new Date(ms))}`;
+function formatDisappearingShort(sec?: number): string {
+  if (!sec || sec <= 0) return '';
+  if (sec === 86400) return '24h';
+  if (sec === 604800) return '7d';
+  if (sec === 2592000) return '30d';
+  return 'Temp.';
 }
 
 export function ConversationView({
@@ -80,6 +68,11 @@ export function ConversationView({
   loadingMessages,
   loadingMore,
   infoOpen,
+  soundEnabled = true,
+  blockedByMe = false,
+  blockedMe = false,
+  onToggleSound,
+  onUnblockUser,
   onBackMobile,
   onToggleInfo,
   onToggleMute,
@@ -91,8 +84,16 @@ export function ConversationView({
   onForwardMessage,
   onToggleReaction,
   onTogglePin,
+  onToggleStar,
+  onVotePoll,
+  onOpenDirectChat,
+  onReportChat,
+  onRetryOffline,
+  onDraftChange,
   onViewProfile,
   onPreviewMedia,
+  onOpenViewOnce,
+  openingViewOnceId = null,
   onCopySuccess,
   onError,
   firstUnreadMessageId = null,
@@ -117,24 +118,47 @@ export function ConversationView({
   loadingMessages: boolean;
   loadingMore: boolean;
   infoOpen: boolean;
+  soundEnabled?: boolean;
+  blockedByMe?: boolean;
+  blockedMe?: boolean;
+  onToggleSound?: () => void;
+  onUnblockUser?: () => Promise<void>;
   onBackMobile: () => void;
   onToggleInfo: () => void;
   onToggleMute: () => void;
   onLoadOlder: () => Promise<void>;
   onSendMessage: (payload: {
     body: string;
+    kind?: ChatMessageKind;
     attachments: ChatAttachment[];
     replyToId?: string;
     mentions: string[];
+    viewOnce?: boolean;
+    pollData?: { question: string; options: string[]; allowMultiple: boolean };
+    locationData?: ChatLocationData;
+    contactData?: Partial<ChatContactData> & { councilorUid: string };
+    linkPreview?: ChatLinkPreview | null;
   }) => Promise<void>;
   onEditMessage: (messageId: string, nextBody: string) => Promise<void>;
-  onDeleteMessage: (messageId: string) => Promise<void>;
+  onDeleteMessage: (messageId: string, scope?: 'me' | 'everyone') => Promise<void>;
   onDeleteAttachment: (messageId: string, attachmentId: string) => Promise<void>;
   onForwardMessage: (messageId: string, targetRoomId: string) => Promise<void>;
   onToggleReaction: (messageId: string, emojiKey: string, currentlyReacted: boolean) => Promise<void>;
   onTogglePin: (message: ChatMessage) => Promise<void>;
+  onToggleStar?: (message: ChatMessage) => Promise<void>;
+  onVotePoll?: (messageId: string, optionId: string) => Promise<void>;
+  onOpenDirectChat?: (targetUid: string) => Promise<void>;
+  onReportChat?: (payload: {
+    messageId?: string;
+    reason: string;
+    details: string;
+  }) => Promise<void>;
+  onRetryOffline?: (msg: ChatMessage) => Promise<void>;
+  onDraftChange?: (roomId: string, text: string) => void;
   onViewProfile: (uid: string) => void;
   onPreviewMedia: (att: ChatAttachment, msg: ChatMessage) => void;
+  onOpenViewOnce?: (msg: ChatMessage) => void;
+  openingViewOnceId?: string | null;
   onCopySuccess: () => void;
   onError: (msg: string) => void;
   firstUnreadMessageId?: string | null;
@@ -152,12 +176,14 @@ export function ConversationView({
   const [replyingTo, setReplyingTo] = useState<ChatMessage | null>(null);
   const [editingMessage, setEditingMessage] = useState<ChatMessage | null>(null);
   const [forwardingMessage, setForwardingMessage] = useState<ChatMessage | null>(null);
-  const [forwardingBusy, setForwardingBusy] = useState<string | null>(null);
-  const [confirmDeleteTarget, setConfirmDeleteTarget] = useState<{
+  const [deleteMsgTarget, setDeleteMsgTarget] = useState<ChatMessage | null>(null);
+  const [confirmDeleteAttTarget, setConfirmDeleteAttTarget] = useState<{
     message: ChatMessage;
-    attachment?: ChatAttachment;
+    attachment: ChatAttachment;
   } | null>(null);
   const [deletingBusy, setDeletingBusy] = useState(false);
+  const [reportTargetMsg, setReportTargetMsg] = useState<ChatMessage | null>(null);
+  const [reportOpen, setReportOpen] = useState(false);
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -171,15 +197,7 @@ export function ConversationView({
   const [dragOverlay, setDragOverlay] = useState(false);
   const [droppedFiles, setDroppedFiles] = useState<File[] | null>(null);
   const [pinIndex, setPinIndex] = useState(0);
-
-  // Gestión caso ciudadano
   const [caseStatusBusy, setCaseStatusBusy] = useState(false);
-  const [showLegalStrip, setShowLegalStrip] = useState(false);
-  const [reassignOpen, setReassignOpen] = useState(false);
-  const [reassignMode, setReassignMode] = useState<'councilor' | 'commission'>('councilor');
-  const [reassignTargetUid, setReassignTargetUid] = useState('');
-  const [reassignCommId, setReassignCommId] = useState('');
-  const [reassignBusy, setReassignBusy] = useState(false);
 
   const feedRef = useRef<HTMLDivElement | null>(null);
   const prevRoomIdRef = useRef<string>(room.id);
@@ -190,12 +208,14 @@ export function ConversationView({
 
   const canModerate = room.myRole === 'admin' || canModerateGlobal;
 
-  // Reset UI local al cambiar de sala
   useEffect(() => {
     setReplyingTo(null);
     setEditingMessage(null);
     setForwardingMessage(null);
-    setConfirmDeleteTarget(null);
+    setDeleteMsgTarget(null);
+    setConfirmDeleteAttTarget(null);
+    setReportTargetMsg(null);
+    setReportOpen(false);
     setSearchOpen(false);
     setSearchQuery('');
     setSearchResults([]);
@@ -203,21 +223,19 @@ export function ConversationView({
     setShowScrollBottom(false);
     setUnseenBelow(0);
     setUnreadBannerDismissed(false);
-    setReassignOpen(false);
-    setShowLegalStrip(false);
     setPinIndex(0);
     seenQueueRef.current.clear();
     nearBottomRef.current = true;
     prevRoomIdRef.current = room.id;
   }, [room.id]);
 
-  // Auto-scroll inteligente cuando llegan mensajes
   useEffect(() => {
     const el = feedRef.current;
     if (!el) return;
 
     const countChanged = messages.length !== prevMsgCountRef.current;
-    const isInitialOrSwitch = prevRoomIdRef.current === room.id && prevMsgCountRef.current === 0 && messages.length > 0;
+    const isInitialOrSwitch =
+      prevRoomIdRef.current === room.id && prevMsgCountRef.current === 0 && messages.length > 0;
     const lastMsg = messages[messages.length - 1];
     const lastIsOwn = lastMsg?.senderUid === myUid;
 
@@ -234,7 +252,6 @@ export function ConversationView({
     prevMsgCountRef.current = messages.length;
   }, [messages, myUid, room.id]);
 
-  // IntersectionObserver para registrar mensajes entrantes realmente vistos en pantalla
   useEffect(() => {
     if (!onMarkMessagesSeen || !feedRef.current) return;
     const rootEl = feedRef.current;
@@ -295,7 +312,6 @@ export function ConversationView({
     };
   }, [room.id, messages, onMarkMessagesSeen]);
 
-  // Búsqueda dentro de la sala
   useEffect(() => {
     if (!searchOpen) return;
     const q = searchQuery.trim();
@@ -357,8 +373,8 @@ export function ConversationView({
   };
 
   const activePin = pins.length > 0 ? pins[pinIndex % pins.length] : null;
-
   const citizenCase = room.type === 'citizen' ? room.citizenCase || null : null;
+  const disappearingShort = formatDisappearingShort(room.disappearingSec);
 
   const statusText =
     typingUsers.length > 0
@@ -369,7 +385,9 @@ export function ConversationView({
       ? `Radicado ${citizenCase.radicado} · ${citizenCase.category}`
       : room.type === 'direct' && room.otherMember
       ? `${room.otherMember.roleLabel} · ${
-          room.otherMember.online ? 'En línea' : formatLastSeenShort(room.otherMember.lastSeenAt)
+          room.otherMember.online
+            ? 'En línea'
+            : `Últ. vez ${formatLastSeen(room.otherMember.lastSeenAt, 'Desconectado')}`
         } · Ver perfil`
       : `${room.memberCount} integrantes`;
 
@@ -459,6 +477,8 @@ export function ConversationView({
                       ? '#003893'
                       : room.type === 'citizen'
                       ? '#0f766e'
+                      : room.type === 'group'
+                      ? '#0d9488'
                       : room.accentColor || '#059669',
                 }}
               >
@@ -468,6 +488,8 @@ export function ConversationView({
                   <Shield className="h-4 w-4" />
                 ) : room.type === 'citizen' ? (
                   <Inbox className="h-4 w-4" />
+                ) : room.type === 'group' ? (
+                  <UsersRound className="h-4 w-4" />
                 ) : (
                   <FolderKanban className="h-4 w-4" />
                 )}
@@ -480,6 +502,15 @@ export function ConversationView({
                   {citizenCase && (
                     <span className="shrink-0 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide bg-teal-100 text-teal-800 dark:bg-teal-950/70 dark:text-teal-300">
                       Ciudadano
+                    </span>
+                  )}
+                  {disappearingShort && (
+                    <span
+                      title="Mensajes temporales activos"
+                      className="shrink-0 inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[9px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300"
+                    >
+                      <Clock className="h-2.5 w-2.5" />
+                      {disappearingShort}
                     </span>
                   )}
                 </div>
@@ -497,7 +528,23 @@ export function ConversationView({
           )}
         </div>
 
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
+          {onToggleSound && (
+            <button
+              type="button"
+              onClick={onToggleSound}
+              aria-label={soundEnabled ? 'Desactivar sonido del chat' : 'Activar sonido del chat'}
+              title={soundEnabled ? 'Sonido de mensajes activo' : 'Sonido de mensajes silenciado'}
+              className="hidden sm:flex min-h-[40px] min-w-[40px] rounded-xl text-[var(--cmj-text-muted)] hover:bg-[var(--cmj-surface-muted)] hover:text-[var(--cmj-text)] items-center justify-center cursor-pointer"
+            >
+              {soundEnabled ? (
+                <Volume2 className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
+              ) : (
+                <VolumeX className="h-4 w-4 text-[var(--cmj-text-muted)]" />
+              )}
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setSearchOpen((v) => !v)}
@@ -519,14 +566,18 @@ export function ConversationView({
             title={room.muted ? 'Activar notificaciones' : 'Silenciar notificaciones'}
             className="min-h-[40px] min-w-[40px] rounded-xl text-[var(--cmj-text-muted)] hover:bg-[var(--cmj-surface-muted)] hover:text-[var(--cmj-text)] flex items-center justify-center cursor-pointer"
           >
-            {room.muted ? <BellOff className="h-4 w-4 text-amber-600" /> : <Bell className="h-4 w-4" />}
+            {room.muted ? (
+              <BellOff className="h-4 w-4 text-amber-600" />
+            ) : (
+              <Bell className="h-4 w-4" />
+            )}
           </button>
 
           <button
             type="button"
             onClick={onToggleInfo}
             aria-label="Información de la sala"
-            title="Miembros, fijados y archivos"
+            title="Miembros, fijados, destacados y archivos"
             className={`min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center cursor-pointer ${
               infoOpen
                 ? 'bg-emerald-700 text-white'
@@ -539,148 +590,30 @@ export function ConversationView({
       </header>
 
       {/* Search Bar */}
-      {searchOpen && (
-        <div className="border-b border-[var(--cmj-border)] bg-[var(--cmj-surface)] px-3 py-2 space-y-2 shrink-0">
-          <div className="flex items-center gap-2">
-            <Search className="h-4 w-4 text-[var(--cmj-text-muted)] shrink-0" />
-            <input
-              type="search"
-              autoFocus
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Buscar palabra clave en esta sala..."
-              className="flex-1 bg-transparent text-xs focus:outline-none text-[var(--cmj-text)]"
-            />
-            {searching && <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-600" />}
-            <button
-              type="button"
-              onClick={() => {
-                setSearchOpen(false);
-                setSearchQuery('');
-                setSearchResults([]);
-              }}
-              aria-label="Cerrar búsqueda"
-              className="p-1 text-[var(--cmj-text-muted)] hover:text-[var(--cmj-text)] cursor-pointer"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-          {searchResults.length > 0 && (
-            <div className="max-h-40 overflow-y-auto space-y-1 pt-1 border-t border-[var(--cmj-border)]">
-              {searchResults.map((hit) => (
-                <button
-                  key={hit.id}
-                  type="button"
-                  onClick={() => jumpToMessage(hit.id)}
-                  className="w-full text-left rounded-lg px-2.5 py-1.5 hover:bg-[var(--cmj-surface-muted)] cursor-pointer flex items-center justify-between gap-2 text-xs"
-                >
-                  <span className="truncate">
-                    <strong className="font-bold">{hit.senderName}:</strong> {hit.body}
-                  </span>
-                  <span className="text-[10px] text-[var(--cmj-text-muted)] font-mono-num shrink-0">
-                    {formatDayLabel(hit.createdAt)}
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
+      <MessageSearchBar
+        open={searchOpen}
+        query={searchQuery}
+        searching={searching}
+        results={searchResults}
+        onQueryChange={setSearchQuery}
+        onJumpToMessage={jumpToMessage}
+        onClose={() => {
+          setSearchOpen(false);
+          setSearchQuery('');
+          setSearchResults([]);
+        }}
+      />
 
       {/* Barra de gestión de caso ciudadano */}
       {citizenCase && (
-        <div className="border-b border-[var(--cmj-border)] bg-teal-50/70 dark:bg-teal-950/20 px-3 sm:px-4 py-2 space-y-2 shrink-0">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="min-w-0 space-y-0.5">
-              <p className="font-bold text-[var(--cmj-text)] truncate">
-                {citizenCase.subject}
-              </p>
-              <p className="text-[11px] text-[var(--cmj-text-muted)] truncate">
-                {citizenCase.citizenNeighborhood || 'Flandes'}
-                {citizenCase.citizenOccupation ? ` · ${citizenCase.citizenOccupation}` : ''}
-                {citizenCase.dueDate ? ` · Plazo legal: ${citizenCase.dueDate}` : ''}
-                {citizenCase.assignedName ? ` · Asignado: ${citizenCase.assignedName}` : ''}
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-              {onUpdateCaseStatus && (
-                <select
-                  disabled={caseStatusBusy}
-                  value={citizenCase.status}
-                  aria-label="Estado del caso ciudadano"
-                  onChange={async (e) => {
-                    const next = e.target.value as CitizenCaseStatus;
-                    setCaseStatusBusy(true);
-                    try {
-                      await onUpdateCaseStatus(citizenCase.id, next);
-                    } finally {
-                      setCaseStatusBusy(false);
-                    }
-                  }}
-                  className="min-h-[34px] rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface)] px-2.5 py-1 text-[11px] font-bold text-[var(--cmj-text)] cursor-pointer disabled:opacity-60"
-                >
-                  <option value="recibido">Recibido</option>
-                  <option value="en_tramite">En trámite</option>
-                  <option value="respondido">Respondido</option>
-                  <option value="cerrado">Cerrado</option>
-                </select>
-              )}
-
-              {onReassignCase && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setReassignTargetUid(councilors[0]?.uid || '');
-                    setReassignCommId(commissions[0]?.id || '');
-                    setReassignOpen(true);
-                  }}
-                  className="min-h-[34px] inline-flex items-center gap-1 rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--cmj-text)] hover:bg-[var(--cmj-surface-muted)] cursor-pointer"
-                >
-                  <UserCheck className="h-3.5 w-3.5 text-teal-700 dark:text-teal-400" />
-                  Reasignar
-                </button>
-              )}
-
-              {onUpdateCaseStatus && citizenCase.status !== 'cerrado' && (
-                <button
-                  type="button"
-                  disabled={caseStatusBusy}
-                  onClick={async () => {
-                    setCaseStatusBusy(true);
-                    try {
-                      await onUpdateCaseStatus(citizenCase.id, 'cerrado');
-                    } finally {
-                      setCaseStatusBusy(false);
-                    }
-                  }}
-                  className="min-h-[34px] inline-flex items-center gap-1 rounded-xl bg-teal-700 hover:bg-teal-800 px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer disabled:opacity-60"
-                >
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  Cerrar caso
-                </button>
-              )}
-
-              {legalNoticeChat && (
-                <button
-                  type="button"
-                  onClick={() => setShowLegalStrip((v) => !v)}
-                  title="Ver aviso legal del canal ciudadano"
-                  className="min-h-[34px] inline-flex items-center gap-1 rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--cmj-text-muted)] hover:text-[var(--cmj-text)] cursor-pointer"
-                >
-                  <Scale className="h-3.5 w-3.5" />
-                  Legal
-                </button>
-              )}
-            </div>
-          </div>
-
-          {showLegalStrip && legalNoticeChat && (
-            <p className="text-[11px] leading-relaxed text-slate-700 dark:text-slate-300 bg-[var(--cmj-surface)] rounded-xl border border-[var(--cmj-border)] p-2.5">
-              {legalNoticeChat}
-            </p>
-          )}
-        </div>
+        <CitizenCaseBanner
+          citizenCase={citizenCase}
+          legalNoticeChat={legalNoticeChat}
+          councilors={councilors}
+          commissions={commissions}
+          onUpdateCaseStatus={onUpdateCaseStatus}
+          onReassignCase={onReassignCase}
+        />
       )}
 
       {/* Pinned Banner */}
@@ -707,6 +640,16 @@ export function ConversationView({
         </div>
       )}
 
+      {/* Aviso de mensajes temporales */}
+      {Boolean(room.disappearingSec && room.disappearingSec > 0) && room.type !== 'citizen' && (
+        <div className="flex items-center justify-center gap-1.5 px-3 py-1 bg-emerald-50/80 dark:bg-emerald-950/30 border-b border-emerald-200/70 dark:border-emerald-900/50 text-[11px] font-medium text-emerald-800 dark:text-emerald-300 shrink-0">
+          <Clock className="h-3 w-3 shrink-0" />
+          <span>
+            Mensajes temporales activados ({disappearingShort}): los mensajes nuevos expirarán automáticamente.
+          </span>
+        </div>
+      )}
+
       {/* Botón "Ir al primer no leído" */}
       {firstUnreadMessageId &&
         !unreadBannerDismissed &&
@@ -730,7 +673,7 @@ export function ConversationView({
       <div
         ref={feedRef}
         onScroll={handleFeedScroll}
-        className="flex-1 overflow-y-auto px-2 sm:px-4 py-4 space-y-1"
+        className="flex-1 overflow-y-auto px-2 sm:px-4 py-4 space-y-0.5"
       >
         {loadingMessages ? (
           <div className="h-full flex flex-col items-center justify-center gap-2 text-[var(--cmj-text-muted)]">
@@ -758,20 +701,41 @@ export function ConversationView({
                   Aún no hay mensajes en {room.name}
                 </p>
                 <p className="text-xs text-[var(--cmj-text-muted)] max-w-sm">
-                  Envía el primer mensaje, adjunta documentos del Consejo o graba una nota de voz.
+                  Envía el primer mensaje, adjunta documentos del Consejo, crea una encuesta o graba una nota de voz.
                 </p>
               </div>
             ) : (
               messages.map((msg, idx) => {
                 const prev = idx > 0 ? messages[idx - 1] : null;
+                const next = idx < messages.length - 1 ? messages[idx + 1] : null;
+
                 const currDay = new Date(msg.createdAt).toDateString();
                 const prevDay = prev ? new Date(prev.createdAt).toDateString() : '';
+                const nextDay = next ? new Date(next.createdAt).toDateString() : '';
+
                 const showDateSep = !prev || currDay !== prevDay;
                 const gapMs = prev
                   ? Date.parse(msg.createdAt) - Date.parse(prev.createdAt)
                   : 999_999;
+                const nextGapMs = next
+                  ? Date.parse(next.createdAt) - Date.parse(msg.createdAt)
+                  : 999_999;
+
                 const showSenderHeader =
-                  showDateSep || !prev || prev.senderUid !== msg.senderUid || gapMs > 5 * 60 * 1000;
+                  showDateSep ||
+                  !prev ||
+                  Boolean(prev.isSystem) ||
+                  prev.senderUid !== msg.senderUid ||
+                  gapMs > 5 * 60 * 1000;
+
+                const isLastInGroup =
+                  !next ||
+                  nextDay !== currDay ||
+                  Boolean(next.isSystem) ||
+                  next.senderUid !== msg.senderUid ||
+                  nextGapMs > 5 * 60 * 1000;
+
+                const showUnreadDivider = firstUnreadMessageId === msg.id;
 
                 return (
                   <React.Fragment key={msg.id}>
@@ -783,10 +747,22 @@ export function ConversationView({
                       </div>
                     )}
 
+                    {showUnreadDivider && (
+                      <div className="flex items-center gap-2 my-3 px-2">
+                        <div className="flex-1 h-px bg-emerald-400/60 dark:bg-emerald-700/60" />
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-800 rounded-full px-3 py-0.5 shrink-0">
+                          Mensajes no leídos
+                        </span>
+                        <div className="flex-1 h-px bg-emerald-400/60 dark:bg-emerald-700/60" />
+                      </div>
+                    )}
+
                     <MessageBubble
                       message={msg}
+                      myUid={myUid}
                       isOwn={msg.senderUid === myUid}
                       showSenderHeader={showSenderHeader}
+                      isLastInGroup={isLastInGroup}
                       canModerate={canModerate}
                       otherLastReadAt={otherLastReadAt}
                       highlighted={highlightedMsgId === msg.id}
@@ -798,18 +774,32 @@ export function ConversationView({
                         setReplyingTo(null);
                         setEditingMessage(m);
                       }}
-                      onDelete={(m) => setConfirmDeleteTarget({ message: m })}
+                      onDelete={(m) => setDeleteMsgTarget(m)}
                       onDeleteAttachment={(m, att) =>
-                        setConfirmDeleteTarget({ message: m, attachment: att })
+                        setConfirmDeleteAttTarget({ message: m, attachment: att })
                       }
                       onForward={(m) => setForwardingMessage(m)}
                       onToggleReaction={(msgId, emojiKey, reacted) =>
                         onToggleReaction(msgId, emojiKey, reacted)
                       }
                       onTogglePin={(m) => onTogglePin(m)}
+                      onToggleStar={onToggleStar}
+                      onVotePoll={onVotePoll}
+                      onOpenDirectChat={onOpenDirectChat}
+                      onReportMessage={
+                        onReportChat
+                          ? (m) => {
+                              setReportTargetMsg(m);
+                              setReportOpen(true);
+                            }
+                          : undefined
+                      }
+                      onRetryOffline={onRetryOffline}
                       onViewProfile={onViewProfile}
                       onJumpToMessage={jumpToMessage}
                       onPreviewMedia={onPreviewMedia}
+                      onOpenViewOnce={onOpenViewOnce}
+                      openingViewOnce={openingViewOnceId === msg.id}
                       onCopySuccess={onCopySuccess}
                     />
                   </React.Fragment>
@@ -860,6 +850,7 @@ export function ConversationView({
       ) : (
         <Composer
           roomId={room.id}
+          roomType={room.type}
           myUid={myUid}
           members={members}
           replyingTo={replyingTo}
@@ -875,262 +866,91 @@ export function ConversationView({
           externalFiles={droppedFiles}
           onClearExternalFiles={() => setDroppedFiles(null)}
           quickReplies={quickReplies}
+          allowViewOnce={room.type !== 'citizen'}
+          roomLeft={Boolean(room.leftAt)}
+          blockedByMe={blockedByMe}
+          blockedMe={blockedMe}
+          onUnblock={onUnblockUser}
+          disappearingSec={room.disappearingSec || 0}
+          onDraftChange={onDraftChange}
         />
       )}
 
-      {/* Modal Reasignar Caso Ciudadano */}
-      {reassignOpen && citizenCase && onReassignCase && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Reasignar caso ciudadano"
-          onClick={() => !reassignBusy && setReassignOpen(false)}
-          className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl border border-[var(--cmj-border)] bg-[var(--cmj-surface)] shadow-2xl p-5 space-y-4"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <h3 className="text-sm font-extrabold">
-                  Reasignar caso {citizenCase.radicado}
-                </h3>
-                <p className="text-[11px] text-[var(--cmj-text-muted)]">
-                  Asigna el seguimiento a otro consejero o a una comisión del CMJ.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setReassignOpen(false)}
-                className="p-1.5 rounded-lg hover:bg-[var(--cmj-surface-muted)] cursor-pointer"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[var(--cmj-surface-muted)]">
-              <button
-                type="button"
-                onClick={() => setReassignMode('councilor')}
-                className={`py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
-                  reassignMode === 'councilor'
-                    ? 'bg-[var(--cmj-surface)] shadow-sm text-[var(--cmj-text)]'
-                    : 'text-[var(--cmj-text-muted)]'
-                }`}
-              >
-                A consejero
-              </button>
-              <button
-                type="button"
-                onClick={() => setReassignMode('commission')}
-                className={`py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
-                  reassignMode === 'commission'
-                    ? 'bg-[var(--cmj-surface)] shadow-sm text-[var(--cmj-text)]'
-                    : 'text-[var(--cmj-text-muted)]'
-                }`}
-              >
-                A comisión
-              </button>
-            </div>
-
-            {reassignMode === 'councilor' ? (
-              <select
-                value={reassignTargetUid}
-                onChange={(e) => setReassignTargetUid(e.target.value)}
-                className="w-full rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] px-3 py-2.5 text-xs"
-              >
-                <option value="">Selecciona un consejero activo...</option>
-                {councilors
-                  .filter((c) => c.active)
-                  .map((c) => (
-                    <option key={c.uid} value={c.uid}>
-                      {c.fullName} — {c.roleLabel} ({c.commissionName || 'Sin comisión'})
-                    </option>
-                  ))}
-              </select>
-            ) : (
-              <select
-                value={reassignCommId}
-                onChange={(e) => setReassignCommId(e.target.value)}
-                className="w-full rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] px-3 py-2.5 text-xs"
-              >
-                <option value="">Selecciona una comisión...</option>
-                {commissions.map((comm) => (
-                  <option key={comm.id} value={comm.id}>
-                    {comm.name}
-                  </option>
-                ))}
-              </select>
-            )}
-
-            <div className="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                disabled={reassignBusy}
-                onClick={() => setReassignOpen(false)}
-                className="px-4 py-2 rounded-xl border border-[var(--cmj-border)] text-xs font-semibold cursor-pointer"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={
-                  reassignBusy ||
-                  (reassignMode === 'councilor' ? !reassignTargetUid : !reassignCommId)
-                }
-                onClick={async () => {
-                  setReassignBusy(true);
-                  try {
-                    await onReassignCase(
-                      citizenCase.id,
-                      reassignMode === 'councilor'
-                        ? { targetUid: reassignTargetUid }
-                        : { targetCommissionId: reassignCommId }
-                    );
-                    setReassignOpen(false);
-                  } finally {
-                    setReassignBusy(false);
-                  }
-                }}
-                className="px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
-              >
-                {reassignBusy ? 'Reasignando...' : 'Confirmar reasignación'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Forward Modal */}
-      {forwardingMessage && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Reenviar mensaje"
-          onClick={() => setForwardingMessage(null)}
-          className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm rounded-2xl border border-[var(--cmj-border)] bg-[var(--cmj-surface)] shadow-2xl overflow-hidden flex flex-col max-h-[75vh]"
-          >
-            <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-[var(--cmj-border)]">
-              <div className="flex items-center gap-2">
-                <Forward className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
-                <h3 className="text-sm font-extrabold">Reenviar mensaje a...</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setForwardingMessage(null)}
-                className="p-1.5 rounded-lg hover:bg-[var(--cmj-surface-muted)] cursor-pointer"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="overflow-y-auto p-2 space-y-1">
-              {rooms
-                .filter((r) => r.id !== room.id)
-                .map((target) => (
-                  <button
-                    key={target.id}
-                    type="button"
-                    disabled={forwardingBusy === target.id}
-                    onClick={async () => {
-                      setForwardingBusy(target.id);
-                      try {
-                        await onForwardMessage(forwardingMessage.id, target.id);
-                        setForwardingMessage(null);
-                      } finally {
-                        setForwardingBusy(null);
-                      }
-                    }}
-                    className="w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-xs font-semibold hover:bg-[var(--cmj-surface-muted)] cursor-pointer disabled:opacity-60"
-                  >
-                    <span className="truncate">{target.name}</span>
-                    {forwardingBusy === target.id && (
-                      <Loader2 className="h-4 w-4 animate-spin text-emerald-600 shrink-0" />
-                    )}
-                  </button>
-                ))}
-            </div>
-          </div>
-        </div>
-      )}
+      <ForwardMessageModal
+        message={forwardingMessage}
+        currentRoomId={room.id}
+        rooms={rooms}
+        onForward={onForwardMessage}
+        onClose={() => setForwardingMessage(null)}
+      />
 
-      {/* Confirm Delete Modal */}
-      {confirmDeleteTarget && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Confirmar eliminación"
-          onClick={() => !deletingBusy && setConfirmDeleteTarget(null)}
-          className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm rounded-2xl border border-[var(--cmj-border)] bg-[var(--cmj-surface)] shadow-2xl p-5 space-y-4"
-          >
-            <div className="space-y-1">
-              <h3 className="text-sm font-extrabold">
-                {confirmDeleteTarget.attachment
-                  ? confirmDeleteTarget.attachment.kind === 'image'
-                    ? '¿Eliminar esta foto?'
-                    : confirmDeleteTarget.attachment.kind === 'video'
-                    ? '¿Eliminar este video?'
-                    : confirmDeleteTarget.attachment.kind === 'voice'
-                    ? '¿Eliminar esta nota de voz?'
-                    : confirmDeleteTarget.attachment.kind === 'audio'
-                    ? '¿Eliminar este audio?'
-                    : '¿Eliminar este archivo?'
-                  : '¿Eliminar este mensaje?'}
-              </h3>
-              <p className="text-xs text-[var(--cmj-text-muted)]">
-                {confirmDeleteTarget.attachment
-                  ? `Se retirará «${confirmDeleteTarget.attachment.fileName}» de la conversación para todos los integrantes.${
-                      !confirmDeleteTarget.message.body.trim() &&
-                      confirmDeleteTarget.message.attachments.length <= 1
-                        ? ' Como no tiene texto adicional, el mensaje completo también se eliminará.'
-                        : ''
-                    }`
-                  : 'El contenido y sus adjuntos se retirarán de la conversación para todos los integrantes.'}
-              </p>
-            </div>
-            <div className="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                disabled={deletingBusy}
-                onClick={() => setConfirmDeleteTarget(null)}
-                className="px-4 py-2 rounded-xl border border-[var(--cmj-border)] text-xs font-semibold hover:bg-[var(--cmj-surface-muted)] cursor-pointer disabled:opacity-50"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={deletingBusy}
-                onClick={async () => {
-                  setDeletingBusy(true);
-                  try {
-                    if (confirmDeleteTarget.attachment) {
-                      await onDeleteAttachment(
-                        confirmDeleteTarget.message.id,
-                        confirmDeleteTarget.attachment.id
-                      );
-                    } else {
-                      await onDeleteMessage(confirmDeleteTarget.message.id);
-                    }
-                    setConfirmDeleteTarget(null);
-                  } finally {
-                    setDeletingBusy(false);
-                  }
-                }}
-                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
-              >
-                {deletingBusy ? 'Eliminando...' : 'Eliminar'}
-              </button>
-            </div>
-          </div>
-        </div>
+      {/* Smart Delete Message Choice Modal (Eliminar para mí / Eliminar para todos) */}
+      <DeleteMessageModal
+        message={deleteMsgTarget}
+        canDeleteForEveryone={Boolean(
+          deleteMsgTarget && (deleteMsgTarget.senderUid === myUid || canModerate)
+        )}
+        onDelete={async (messageId, scope) => {
+          await onDeleteMessage(messageId, scope);
+        }}
+        onClose={() => setDeleteMsgTarget(null)}
+      />
+
+      {/* Confirm Delete Single Attachment Modal */}
+      <ConfirmDialog
+        open={Boolean(confirmDeleteAttTarget)}
+        title={
+          confirmDeleteAttTarget?.attachment.kind === 'image'
+            ? '¿Eliminar esta foto?'
+            : confirmDeleteAttTarget?.attachment.kind === 'video'
+            ? '¿Eliminar este video?'
+            : confirmDeleteAttTarget?.attachment.kind === 'voice'
+            ? '¿Eliminar esta nota de voz?'
+            : confirmDeleteAttTarget?.attachment.kind === 'audio'
+            ? '¿Eliminar este audio?'
+            : '¿Eliminar este archivo?'
+        }
+        description={
+          confirmDeleteAttTarget
+            ? `Se retirará «${confirmDeleteAttTarget.attachment.fileName}» de la conversación para todos los integrantes.${
+                !confirmDeleteAttTarget.message.body.trim() &&
+                confirmDeleteAttTarget.message.attachments.length <= 1
+                  ? ' Como no tiene texto adicional, el mensaje completo también se eliminará.'
+                  : ''
+              }`
+            : ''
+        }
+        confirmLabel="Eliminar"
+        loading={deletingBusy}
+        onCancel={() => !deletingBusy && setConfirmDeleteAttTarget(null)}
+        onConfirm={async () => {
+          if (!confirmDeleteAttTarget) return;
+          setDeletingBusy(true);
+          try {
+            await onDeleteAttachment(
+              confirmDeleteAttTarget.message.id,
+              confirmDeleteAttTarget.attachment.id
+            );
+            setConfirmDeleteAttTarget(null);
+          } finally {
+            setDeletingBusy(false);
+          }
+        }}
+      />
+
+      {/* Report Modal */}
+      {onReportChat && (
+        <ReportChatModal
+          open={reportOpen}
+          roomName={room.name}
+          targetMessage={reportTargetMsg}
+          onSubmit={onReportChat}
+          onClose={() => {
+            setReportOpen(false);
+            setReportTargetMsg(null);
+          }}
+        />
       )}
     </section>
   );

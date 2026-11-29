@@ -29,4 +29,4 @@
 10. Temporal grant past `expiresAt` -> Auto-deactivated during session resolution
 11. `Consejero Departamental` (or `Vicepresidente`/`Secretario`) attempting to set `publicApproved=true` or call `POST /api/departamental/:kind/:id/publish-decision` -> `403` (Presidencia-only)
 12. `Consejero Departamental` attempting to edit session directly instead of proposing an agenda item (`PATCH /api/sessions/:id`) -> `403`
-
+13. **Canal Ciudadano (registro inmediato y aislamiento)**: las cuentas ciudadanas (`citizen_accounts`) quedan activas inmediatamente al registrarse (sin cola previa de aprobación) con límite horario en PostgreSQL (`CITIZEN_REG_HOURLY_LIMIT`) y cookies/tokens independientes que nunca otorgan acceso al panel privado de consejeros. La Mesa Directiva conserva moderación posterior (suspender, reactivar o anonimizar/eliminar).

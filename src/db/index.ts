@@ -835,6 +835,7 @@ export async function ensureDatabaseTables(): Promise<void> {
           forwarded_from JSONB DEFAULT NULL,
           attachments JSONB NOT NULL DEFAULT '[]'::jsonb,
           mentions JSONB NOT NULL DEFAULT '[]'::jsonb,
+          view_once BOOLEAN NOT NULL DEFAULT false,
           sent_at TEXT NOT NULL DEFAULT '',
           edited_at TEXT NOT NULL DEFAULT '',
           deleted_at TEXT NOT NULL DEFAULT '',
@@ -894,6 +895,47 @@ export async function ensureDatabaseTables(): Promise<void> {
         )`,
       ],
       [
+        'chat_view_once_opens',
+        `CREATE TABLE IF NOT EXISTS chat_view_once_opens (
+          message_id TEXT NOT NULL,
+          uid TEXT NOT NULL,
+          opened_at TEXT NOT NULL,
+          PRIMARY KEY (message_id, uid)
+        )`,
+      ],
+      [
+        'chat_starred_messages',
+        `CREATE TABLE IF NOT EXISTS chat_starred_messages (
+          message_id TEXT NOT NULL,
+          uid TEXT NOT NULL,
+          room_id TEXT NOT NULL,
+          created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          PRIMARY KEY (message_id, uid)
+        )`,
+      ],
+      [
+        'chat_user_blocks',
+        `CREATE TABLE IF NOT EXISTS chat_user_blocks (
+          blocker_uid TEXT NOT NULL,
+          blocked_uid TEXT NOT NULL,
+          created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          PRIMARY KEY (blocker_uid, blocked_uid)
+        )`,
+      ],
+      [
+        'chat_reports',
+        `CREATE TABLE IF NOT EXISTS chat_reports (
+          id TEXT PRIMARY KEY,
+          reporter_uid TEXT NOT NULL,
+          room_id TEXT NOT NULL,
+          message_id TEXT NOT NULL DEFAULT '',
+          reason TEXT NOT NULL,
+          details TEXT NOT NULL DEFAULT '',
+          status TEXT NOT NULL DEFAULT 'pendiente',
+          created_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )`,
+      ],
+      [
         'citizen_accounts',
         `CREATE TABLE IF NOT EXISTS citizen_accounts (
           uid TEXT PRIMARY KEY,
@@ -911,8 +953,8 @@ export async function ensureDatabaseTables(): Promise<void> {
           guardian_authorized BOOLEAN NOT NULL DEFAULT false,
           accepted_terms_at TEXT NOT NULL DEFAULT '',
           accepted_data_policy_at TEXT NOT NULL DEFAULT '',
-          email_verified BOOLEAN NOT NULL DEFAULT false,
-          status TEXT NOT NULL DEFAULT 'verificando_correo',
+          email_verified BOOLEAN NOT NULL DEFAULT true,
+          status TEXT NOT NULL DEFAULT 'aprobada',
           rejection_reason TEXT NOT NULL DEFAULT '',
           suspension_reason TEXT NOT NULL DEFAULT '',
           reviewed_by_uid TEXT NOT NULL DEFAULT '',
@@ -944,6 +986,7 @@ export async function ensureDatabaseTables(): Promise<void> {
           days_documents INTEGER NOT NULL DEFAULT 10,
           days_consultations INTEGER NOT NULL DEFAULT 30,
           show_seen_to_citizen BOOLEAN NOT NULL DEFAULT true,
+          require_email_verification BOOLEAN NOT NULL DEFAULT false,
           legal_notice_register TEXT NOT NULL,
           legal_notice_mailbox TEXT NOT NULL,
           legal_notice_chat TEXT NOT NULL,
@@ -1026,6 +1069,10 @@ export async function ensureDatabaseTables(): Promise<void> {
           `CREATE INDEX IF NOT EXISTS chat_msg_receipts_recipient_idx ON chat_message_receipts (recipient_uid)`,
         ],
         [
+          'chat_vo_opens_msg_idx',
+          `CREATE INDEX IF NOT EXISTS chat_vo_opens_msg_idx ON chat_view_once_opens (message_id)`,
+        ],
+        [
           'citizen_accounts_status_idx',
           `CREATE INDEX IF NOT EXISTS citizen_accounts_status_idx ON citizen_accounts (status)`,
         ],
@@ -1040,6 +1087,14 @@ export async function ensureDatabaseTables(): Promise<void> {
         [
           'citizen_cases_status_idx',
           `CREATE INDEX IF NOT EXISTS citizen_cases_status_idx ON citizen_cases (status)`,
+        ],
+        [
+          'chat_starred_uid_room_idx',
+          `CREATE INDEX IF NOT EXISTS chat_starred_uid_room_idx ON chat_starred_messages (uid, room_id)`,
+        ],
+        [
+          'chat_reports_status_idx',
+          `CREATE INDEX IF NOT EXISTS chat_reports_status_idx ON chat_reports (status)`,
         ],
       ];
       for (const [idxName, idxSql] of chatIndexes) {
@@ -1101,6 +1156,27 @@ export async function ensureDatabaseTables(): Promise<void> {
         ['chat_rooms.citizen_case_id', `ALTER TABLE chat_rooms ADD COLUMN IF NOT EXISTS citizen_case_id TEXT NOT NULL DEFAULT ''`],
         ['chat_messages.sender_type', `ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS sender_type TEXT NOT NULL DEFAULT 'councilor'`],
         ['chat_messages.sent_at', `ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS sent_at TEXT NOT NULL DEFAULT ''`],
+        ['chat_messages.view_once', `ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS view_once BOOLEAN NOT NULL DEFAULT false`],
+        ['chat_rooms.description', `ALTER TABLE chat_rooms ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT ''`],
+        ['chat_rooms.photo_url', `ALTER TABLE chat_rooms ADD COLUMN IF NOT EXISTS photo_url TEXT NOT NULL DEFAULT ''`],
+        ['chat_rooms.invite_code', `ALTER TABLE chat_rooms ADD COLUMN IF NOT EXISTS invite_code TEXT NOT NULL DEFAULT ''`],
+        ['chat_rooms.created_by_uid', `ALTER TABLE chat_rooms ADD COLUMN IF NOT EXISTS created_by_uid TEXT NOT NULL DEFAULT ''`],
+        ['chat_rooms.disappearing_sec', `ALTER TABLE chat_rooms ADD COLUMN IF NOT EXISTS disappearing_sec INTEGER NOT NULL DEFAULT 0`],
+        ['chat_members.muted_until', `ALTER TABLE chat_members ADD COLUMN IF NOT EXISTS muted_until TEXT NOT NULL DEFAULT ''`],
+        ['chat_members.archived_at', `ALTER TABLE chat_members ADD COLUMN IF NOT EXISTS archived_at TEXT NOT NULL DEFAULT ''`],
+        ['chat_members.pinned_at', `ALTER TABLE chat_members ADD COLUMN IF NOT EXISTS pinned_at TEXT NOT NULL DEFAULT ''`],
+        ['chat_members.marked_unread', `ALTER TABLE chat_members ADD COLUMN IF NOT EXISTS marked_unread BOOLEAN NOT NULL DEFAULT false`],
+        ['chat_members.cleared_at', `ALTER TABLE chat_members ADD COLUMN IF NOT EXISTS cleared_at TEXT NOT NULL DEFAULT ''`],
+        ['chat_members.left_at', `ALTER TABLE chat_members ADD COLUMN IF NOT EXISTS left_at TEXT NOT NULL DEFAULT ''`],
+        ['chat_messages.is_system', `ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS is_system BOOLEAN NOT NULL DEFAULT false`],
+        ['chat_messages.system_meta', `ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS system_meta JSONB DEFAULT NULL`],
+        ['chat_messages.expires_at', `ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS expires_at TEXT NOT NULL DEFAULT ''`],
+        ['chat_messages.poll_data', `ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS poll_data JSONB DEFAULT NULL`],
+        ['chat_messages.location_data', `ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS location_data JSONB DEFAULT NULL`],
+        ['chat_messages.contact_data', `ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS contact_data JSONB DEFAULT NULL`],
+        ['chat_messages.link_preview', `ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS link_preview JSONB DEFAULT NULL`],
+        ['chat_messages.hidden_for_uids', `ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS hidden_for_uids JSONB NOT NULL DEFAULT '[]'::jsonb`],
+        ['citizen_portal_config.require_email_verification', `ALTER TABLE citizen_portal_config ADD COLUMN IF NOT EXISTS require_email_verification BOOLEAN NOT NULL DEFAULT false`],
       ];
 
       for (const [key, alterSql] of columnPatches) {
@@ -1108,6 +1184,15 @@ export async function ensureDatabaseTables(): Promise<void> {
           await pool.query(alterSql);
         }
       }
+
+      // Fase 5: Activar automáticamente cuentas ciudadanas previas que quedaron en espera de aprobación
+      await pool
+        .query(
+          `UPDATE citizen_accounts
+           SET status = 'aprobada', email_verified = true, updated_at = NOW()
+           WHERE status IN ('pendiente', 'verificando_correo') AND deleted_at = ''`
+        )
+        .catch(() => undefined);
     } catch (err) {
       global._schemaReadyPromise = undefined;
       throw err;

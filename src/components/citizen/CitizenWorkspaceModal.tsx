@@ -31,7 +31,6 @@ import type {
   CitizenTargetType,
 } from '../../types/cmj';
 import { useToast } from '../ToastProvider';
-import { CaptchaWidget, type CaptchaSubmissionState } from './CaptchaWidget';
 
 function statusBadge(status: CitizenCase['status']) {
   const map: Record<CitizenCase['status'], { label: string; cls: string }> = {
@@ -102,13 +101,6 @@ export function CitizenWorkspaceModal({
   const [subject, setSubject] = useState('');
   const [newMessageBody, setNewMessageBody] = useState('');
   const [creatingCase, setCreatingCase] = useState(false);
-  const [captchaSignal, setCaptchaSignal] = useState(0);
-  const [captchaState, setCaptchaState] = useState<CaptchaSubmissionState>({
-    captchaToken: '',
-    captchaAnswer: '',
-    turnstileResponse: '',
-    honeypot: '',
-  });
 
   // Edición perfil privado
   const [editName, setEditName] = useState(citizen.fullName);
@@ -242,10 +234,6 @@ export function CitizenWorkspaceModal({
     };
   }, [open, activeCaseId, messages]);
 
-  const handleCaptchaChange = useCallback((state: CaptchaSubmissionState) => {
-    setCaptchaState(state);
-  }, []);
-
   if (!open) return null;
 
   const handleUploadAttachment = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -317,7 +305,7 @@ export function CitizenWorkspaceModal({
     }
     setCreatingCase(true);
     try {
-      const res = await citizenApiRequest<{ radicado: string; case: CitizenCase }>(
+      const res = await citizenApiRequest<{ radicado?: string; case?: CitizenCase }>(
         '/api/citizen/cases',
         {
           method: 'POST',
@@ -327,19 +315,17 @@ export function CitizenWorkspaceModal({
             category,
             subject: subject.trim(),
             message: newMessageBody.trim(),
-            ...captchaState,
           },
         }
       );
-      showToast(`Mensaje radicado: ${res.radicado}`, 'success');
+      const radicado = res.radicado || res.case?.radicado || 'CMJ';
+      showToast(`Mensaje radicado: ${radicado}`, 'success');
       setSubject('');
       setNewMessageBody('');
-      setCaptchaSignal((n) => n + 1);
       await loadCases();
-      setActiveCaseId(res.case.id);
+      if (res.case?.id) setActiveCaseId(res.case.id);
       setTab('mensajes');
     } catch (err) {
-      setCaptchaSignal((n) => n + 1);
       showToast(err instanceof Error ? err.message : 'Error al radicar mensaje', 'error');
     } finally {
       setCreatingCase(false);
@@ -455,7 +441,7 @@ export function CitizenWorkspaceModal({
                   {citizen.fullName}
                 </p>
                 <span className="rounded-md bg-teal-100 dark:bg-teal-950/70 px-2 py-0.5 text-[10px] font-bold text-teal-800 dark:text-teal-300">
-                  Ciudadano verificado
+                  Ciudadano activo
                 </span>
               </div>
               <p className="text-[11px] text-slate-500 truncate">
@@ -853,8 +839,6 @@ export function CitizenWorkspaceModal({
                   className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5 text-sm"
                 />
               </div>
-
-              <CaptchaWidget refreshSignal={captchaSignal} onChange={handleCaptchaChange} />
 
               <button
                 type="submit"

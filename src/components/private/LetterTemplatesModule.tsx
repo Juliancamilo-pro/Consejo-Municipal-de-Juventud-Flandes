@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Edit3, FileText, Plus, Printer, Save, Search, Trash2, X } from 'lucide-react';
+import { Download, Edit3, FileText, Plus, Printer, Save, Search, Trash2, X } from 'lucide-react';
 import { ApiRequestError, apiRequest } from '../../lib/apiClient';
 import type { AccessTier, LetterTemplate } from '../../types/cmj';
 import { useToast } from '../ToastProvider';
@@ -136,6 +136,28 @@ export function LetterTemplatesModule({
       .replace(/\{\{contenido\}\}/g, contenido || '...')
       .replace(/\{\{firmante\}\}/g, actorName);
   }, [selected, destinatario, asunto, contenido, actorName]);
+
+  const handleExportWord = () => {
+    if (!selected) return;
+    const esc = (s: string) =>
+      s
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/\n/g, '<br/>');
+    const header = selected.headerText || 'CONSEJO MUNICIPAL DE JUVENTUDES DE FLANDES – TOLIMA';
+    const html = `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>${esc(selected.title)}</title><style>body{font-family:Calibri,Arial,sans-serif;margin:2.5cm;color:#0f172a;line-height:1.55;}h1{color:#065f46;font-size:15px;margin:0;}p.legal{color:#475569;font-size:11px;margin:2px 0 14px;border-bottom:1px solid #cbd5e1;padding-bottom:8px;}</style></head><body><h1>${esc(header)}</h1><p class="legal">Ley Estatutaria 1622 de 2013 y Ley 1885 de 2018 · ${esc(selected.category || 'Oficio')}</p><div style="font-size:13px;">${esc(renderedLetter)}</div></body></html>`;
+    const blob = new Blob(['\ufeff', html], { type: 'application/msword;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${selected.title.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48) || 'Oficio_CMJ'}.doc`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+    showToast('Oficio descargado en Word (.doc)', 'success');
+  };
 
   return (
     <div className="space-y-6">
@@ -377,13 +399,22 @@ export function LetterTemplatesModule({
                       Ley Estatutaria 1622 de 2013 y Ley 1885 de 2018
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => window.print()}
-                    className="no-print min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3.5 py-1.5 text-xs font-semibold text-white cursor-pointer whitespace-nowrap self-start sm:self-auto"
-                  >
-                    <Printer className="h-3.5 w-3.5" /> Imprimir / PDF
-                  </button>
+                  <div className="no-print flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                    <button
+                      type="button"
+                      onClick={handleExportWord}
+                      className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer whitespace-nowrap"
+                    >
+                      <Download className="h-3.5 w-3.5" /> Word (.doc)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => window.print()}
+                      className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3.5 py-1.5 text-xs font-semibold text-white cursor-pointer whitespace-nowrap"
+                    >
+                      <Printer className="h-3.5 w-3.5" /> Imprimir / PDF
+                    </button>
+                  </div>
                 </div>
                 <pre className="whitespace-pre-wrap font-sans text-sm leading-relaxed">
                   {renderedLetter}

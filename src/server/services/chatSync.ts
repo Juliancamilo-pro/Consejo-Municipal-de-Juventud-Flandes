@@ -292,13 +292,18 @@ export async function getUserChatUnreadTotal(uid: string): Promise<number> {
       .where(eq(chatMembers.uid, uid));
 
     if (memberships.length === 0) return 0;
-    const roomIds = memberships.map((m) => m.roomId);
-    const memberByRoom = new Map(memberships.map((m) => [m.roomId, m]));
+    const activeMemberships = memberships.filter((m) => !m.leftAt && !m.archivedAt);
+    if (activeMemberships.length === 0) return 0;
+
+    const roomIds = activeMemberships.map((m) => m.roomId);
+    const memberByRoom = new Map(activeMemberships.map((m) => [m.roomId, m]));
 
     const msgs = await db
       .select({
         roomId: chatMessages.roomId,
         senderUid: chatMessages.senderUid,
+        expiresAt: chatMessages.expiresAt,
+        hiddenForUids: chatMessages.hiddenForUids,
         createdAt: chatMessages.createdAt,
       })
       .from(chatMessages)
@@ -310,17 +315,38 @@ export async function getUserChatUnreadTotal(uid: string): Promise<number> {
         )
       );
 
+    const nowMs = Date.now();
+    const countedRooms = new Set<string>();
     let total = 0;
+
     for (const msg of msgs) {
       const m = memberByRoom.get(msg.roomId);
       if (!m) continue;
-      if (m.muted) continue;
-      const lastReadMs = m.lastReadAt ? Date.parse(m.lastReadAt) : 0;
+      const effectivelyMuted =
+        m.muted && (!m.mutedUntil || Date.parse(m.mutedUntil) > nowMs);
+      if (effectivelyMuted) continue;
+      if (msg.expiresAt && Date.parse(msg.expiresAt) <= nowMs) continue;
+      if (Array.isArray(msg.hiddenForUids) && msg.hiddenForUids.includes(uid)) continue;
+
       const msgMs = new Date(msg.createdAt).getTime();
+      const clearedMs = m.clearedAt ? Date.parse(m.clearedAt) : 0;
+      if (clearedMs && !Number.isNaN(clearedMs) && msgMs <= clearedMs) continue;
+
+      const lastReadMs = m.lastReadAt ? Date.parse(m.lastReadAt) : 0;
       if (!lastReadMs || Number.isNaN(lastReadMs) || msgMs > lastReadMs) {
+        total += 1;
+        countedRooms.add(msg.roomId);
+      }
+    }
+
+    for (const m of activeMemberships) {
+      const effectivelyMuted =
+        m.muted && (!m.mutedUntil || Date.parse(m.mutedUntil) > nowMs);
+      if (!effectivelyMuted && m.markedUnread && !countedRooms.has(m.roomId)) {
         total += 1;
       }
     }
+
     return total;
   } catch (err) {
     console.error('getUserChatUnreadTotal error:', err);

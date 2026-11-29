@@ -1,13 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Mic, Pause, Play, Send, Trash2 } from 'lucide-react';
+import { formatDurationSec } from '../../../lib/formatters';
 import { useAuthorizedMediaUrl } from './chatMediaCache';
-
-function formatTimer(seconds: number): string {
-  const s = Math.max(0, Math.floor(seconds));
-  const mm = Math.floor(s / 60);
-  const ss = s % 60;
-  return `${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
-}
 
 function pickSupportedAudioMime(): string {
   if (typeof MediaRecorder === 'undefined') return '';
@@ -173,7 +167,7 @@ export function VoiceRecorder({
       <div className="flex items-center gap-2 min-w-0 flex-1">
         <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-600 dark:text-rose-400 shrink-0">
           <Mic className="h-3.5 w-3.5 animate-pulse" />
-          <span className="font-mono-num">{formatTimer(elapsedSec)}</span>
+          <span className="font-mono-num">{formatDurationSec(elapsedSec)}</span>
         </span>
         <div className="flex items-center gap-0.5 h-7 flex-1 overflow-hidden" aria-hidden="true">
           {bars.map((heightRatio, idx) => (
@@ -248,9 +242,34 @@ export function VoicePlayer({
 
   const progressPct = totalSec > 0 ? Math.min(100, (currentSec / totalSec) * 100) : 0;
 
+  // Deterministic organic waveform bars generated from audio url
+  const waveformBars = React.useMemo(() => {
+    const count = 28;
+    let seed = 17;
+    for (let i = 0; i < url.length; i++) {
+      seed = (seed * 31 + url.charCodeAt(i)) % 9973;
+    }
+    const list: number[] = [];
+    for (let i = 0; i < count; i++) {
+      const n = ((seed + i * 7919) % 100) / 100;
+      const env = Math.sin(((i + 1) / (count + 1)) * Math.PI);
+      list.push(Math.max(0.22, Math.min(1, 0.25 + n * 0.55 + env * 0.25)));
+    }
+    return list;
+  }, [url]);
+
+  const handleSeekClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const audio = audioRef.current;
+    if (!audio || !totalSec) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    audio.currentTime = ratio * totalSec;
+    setCurrentSec(audio.currentTime);
+  };
+
   return (
     <div
-      className={`flex items-center gap-2.5 rounded-xl px-2.5 py-2 min-w-[220px] max-w-[300px] ${
+      className={`flex items-center gap-2.5 rounded-xl px-2.5 py-2 min-w-[235px] max-w-[315px] ${
         isOwn
           ? 'bg-white/15 text-white'
           : 'bg-[var(--cmj-surface-muted)] text-[var(--cmj-text)] border border-[var(--cmj-border)]'
@@ -298,27 +317,48 @@ export function VoicePlayer({
           aria-valuemax={Math.round(totalSec)}
           aria-valuenow={Math.round(currentSec)}
           tabIndex={0}
-          onClick={(e) => {
+          onClick={handleSeekClick}
+          onKeyDown={(e) => {
             const audio = audioRef.current;
             if (!audio || !totalSec) return;
-            const rect = e.currentTarget.getBoundingClientRect();
-            const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-            audio.currentTime = ratio * totalSec;
-            setCurrentSec(audio.currentTime);
+            if (e.key === 'ArrowRight') {
+              audio.currentTime = Math.min(totalSec, audio.currentTime + 3);
+              setCurrentSec(audio.currentTime);
+            } else if (e.key === 'ArrowLeft') {
+              audio.currentTime = Math.max(0, audio.currentTime - 3);
+              setCurrentSec(audio.currentTime);
+            }
           }}
-          className={`h-2 w-full rounded-full overflow-hidden cursor-pointer ${
-            isOwn ? 'bg-white/25' : 'bg-slate-300 dark:bg-slate-700'
-          }`}
+          className="h-7 w-full flex items-center gap-[2px] cursor-pointer select-none"
         >
-          <div
-            className={`h-full rounded-full transition-all ${
-              isOwn ? 'bg-white' : 'bg-emerald-600'
-            }`}
-            style={{ width: `${progressPct}%` }}
-          />
+          {waveformBars.map((ratio, idx) => {
+            const barPct = ((idx + 1) / waveformBars.length) * 100;
+            const passed = progressPct >= barPct - 2;
+            return (
+              <span
+                key={idx}
+                className={`flex-1 rounded-full transition-colors ${
+                  passed
+                    ? isOwn
+                      ? 'bg-white'
+                      : 'bg-emerald-600 dark:bg-emerald-400'
+                    : isOwn
+                    ? 'bg-white/35'
+                    : 'bg-slate-300 dark:bg-slate-600'
+                }`}
+                style={{ height: `${Math.round(ratio * 24)}px` }}
+              />
+            );
+          })}
         </div>
         <div className="flex items-center justify-between text-[10px] font-mono-num opacity-85">
-          <span>{error ? 'Error' : loading ? 'Cargando...' : formatTimer(playing ? currentSec : totalSec)}</span>
+          <span>
+            {error
+              ? 'Error'
+              : loading
+              ? 'Cargando...'
+              : `${formatDurationSec(currentSec)} / ${formatDurationSec(totalSec)}`}
+          </span>
           <button
             type="button"
             onClick={() => setRateIdx((i) => (i + 1) % RATES.length)}

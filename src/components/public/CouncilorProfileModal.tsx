@@ -489,7 +489,7 @@ export function CouncilorProfileModal({
                     <span
                       className={`text-xs font-bold uppercase tracking-wider ${
                         activeCouncilor.roleLabel === 'Consejero Departamental'
-                          ? 'text-purple-700 dark:text-purple-400'
+                          ? 'text-amber-700 dark:text-amber-400'
                           : 'text-emerald-700 dark:text-emerald-400'
                       }`}
                     >

@@ -120,6 +120,110 @@
   background: rgba(9, 13, 22, 0.8);
 }
 
+.cmj-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 2.5rem;
+  padding: 0.5rem 1rem;
+  border-radius: var(--cmj-radius-control);
+  background-color: var(--cmj-accent);
+  color: #ffffff;
+  font-size: 0.75rem;
+  font-weight: 600;
+  transition: background-color 150ms ease, transform 150ms ease, box-shadow 150ms ease;
+  cursor: pointer;
+}
+
+.cmj-btn-primary:hover:not(:disabled) {
+  background-color: var(--cmj-accent-strong);
+}
+
+.cmj-btn-primary:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.cmj-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 2.5rem;
+  padding: 0.5rem 1rem;
+  border-radius: var(--cmj-radius-control);
+  border: 1px solid var(--cmj-border);
+  background-color: var(--cmj-surface);
+  color: var(--cmj-text);
+  font-size: 0.75rem;
+  font-weight: 600;
+  transition: background-color 150ms ease, border-color 150ms ease;
+  cursor: pointer;
+}
+
+.cmj-btn-secondary:hover:not(:disabled) {
+  background-color: var(--cmj-surface-muted);
+}
+
+.cmj-input {
+  width: 100%;
+  min-height: 2.5rem;
+  border-radius: var(--cmj-radius-control);
+  border: 1px solid var(--cmj-border);
+  background-color: var(--cmj-surface);
+  color: var(--cmj-text);
+  padding: 0.5rem 0.85rem;
+  font-size: 0.875rem;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.cmj-input:focus {
+  border-color: var(--cmj-accent);
+  outline: none;
+}
+
+.cmj-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  border-radius: 0.5rem;
+  padding: 0.15rem 0.5rem;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.cmj-badge-success {
+  background-color: rgba(16, 185, 129, 0.12);
+  color: #065f46;
+}
+
+.dark .cmj-badge-success {
+  background-color: rgba(16, 185, 129, 0.18);
+  color: #6ee7b7;
+}
+
+.cmj-badge-warning {
+  background-color: rgba(245, 158, 11, 0.14);
+  color: #92400e;
+}
+
+.dark .cmj-badge-warning {
+  background-color: rgba(245, 158, 11, 0.2);
+  color: #fcd34d;
+}
+
+.cmj-badge-danger {
+  background-color: rgba(244, 63, 94, 0.12);
+  color: #9f1239;
+}
+
+.dark .cmj-badge-danger {
+  background-color: rgba(244, 63, 94, 0.2);
+  color: #fda4af;
+}
+
 /* Custom subtle scrollbars */
 ::-webkit-scrollbar {
   width: 7px;

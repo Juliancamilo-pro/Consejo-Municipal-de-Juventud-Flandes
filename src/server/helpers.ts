@@ -172,7 +172,7 @@ export function newId(prefix = 'id'): string {
   return `${prefix}_${crypto.randomBytes(8).toString('hex')}`;
 }
 
-function parseCookies(header?: string): Record<string, string> {
+export function parseCookies(header?: string): Record<string, string> {
   const result: Record<string, string> = {};
   if (!header) return result;
   for (const part of header.split(';')) {

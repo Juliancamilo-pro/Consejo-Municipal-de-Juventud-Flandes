@@ -720,6 +720,7 @@ export interface PortalNotification {
     | 'relevo_cancelado'
     | 'chat_mencion'
     | 'chat_privado'
+    | 'chat_reporte'
     | 'ciudadano_solicitud'
     | 'ciudadano_mensaje'
     | 'ciudadano_estado'
@@ -937,7 +938,7 @@ export interface HeartToggleResponse {
 }
 
 // Chat Interno CMJ y Canal Ciudadano
-export type ChatRoomType = 'general' | 'commission' | 'board' | 'direct' | 'citizen';
+export type ChatRoomType = 'general' | 'commission' | 'board' | 'direct' | 'citizen' | 'group';
 
 export type ChatAttachmentKind =
   | 'image'
@@ -966,7 +967,64 @@ export interface ChatAttachment {
   height?: number;
 }
 
-export type ChatMessageKind = 'text' | 'image' | 'video' | 'audio' | 'voice' | 'file';
+export type ChatMessageKind =
+  | 'text'
+  | 'image'
+  | 'video'
+  | 'audio'
+  | 'voice'
+  | 'file'
+  | 'poll'
+  | 'location'
+  | 'contact'
+  | 'system';
+
+export interface ChatPollOption {
+  id: string;
+  text: string;
+  voterUids: string[];
+}
+
+export interface ChatPollData {
+  question: string;
+  allowMultiple: boolean;
+  options: ChatPollOption[];
+  closed?: boolean;
+}
+
+export interface ChatLocationData {
+  lat: number;
+  lng: number;
+  label: string;
+  address?: string;
+}
+
+export interface ChatContactData {
+  councilorUid: string;
+  fullName: string;
+  roleLabel: RoleLabel;
+  commissionName?: string;
+  phone?: string;
+  email?: string;
+  photoUrl?: string;
+}
+
+export interface ChatLinkPreview {
+  url: string;
+  title: string;
+  description?: string;
+  imageUrl?: string;
+  siteName?: string;
+}
+
+export interface ChatSystemMeta {
+  event: string;
+  actorUid?: string;
+  actorName?: string;
+  targetUid?: string;
+  targetName?: string;
+  detail?: string;
+}
 
 export interface ChatReplyPreview {
   id: string;
@@ -1038,9 +1096,31 @@ export interface ChatMessage {
   reactions: ChatReactionSummary[];
   receiptSummary?: ChatMessageReceiptSummary;
   isPinned?: boolean;
+  isStarred?: boolean;
+  isSystem?: boolean;
+  systemMeta?: ChatSystemMeta | null;
+  expiresAt?: string;
+  pollData?: ChatPollData | null;
+  locationData?: ChatLocationData | null;
+  contactData?: ChatContactData | null;
+  linkPreview?: ChatLinkPreview | null;
+  viewOnce?: boolean;
+  viewOnceOpenedByMe?: boolean;
+  viewOnceOpenedAt?: string;
+  viewOnceOpenedCount?: number;
   editedAt?: string;
   deletedAt?: string;
   createdAt: string;
+  clientStatus?: 'sending' | 'failed';
+  clientLocalId?: string;
+}
+
+export interface ViewOnceOpenResponse {
+  ok: boolean;
+  body: string;
+  attachments: ChatAttachment[];
+  mediaAccessToken?: string;
+  openedAt: string;
 }
 
 export interface ChatRoomMemberSummary {
@@ -1063,6 +1143,11 @@ export interface ChatRoom {
   id: string;
   type: ChatRoomType;
   name: string;
+  description?: string;
+  photoUrl?: string;
+  inviteCode?: string;
+  createdByUid?: string;
+  disappearingSec?: number;
   commissionId: string;
   citizenCaseId?: string;
   citizenCase?: CitizenCase | null;
@@ -1072,6 +1157,12 @@ export interface ChatRoom {
   otherMember?: ChatRoomMemberSummary | null;
   myRole: 'admin' | 'member';
   muted: boolean;
+  mutedUntil?: string;
+  archivedAt?: string;
+  pinnedAt?: string;
+  markedUnread?: boolean;
+  clearedAt?: string;
+  leftAt?: string;
   lastReadAt: string;
   otherLastReadAt: string;
   unreadCount: number;
@@ -1113,11 +1204,20 @@ export interface ChatQuickReply {
   body: string;
 }
 
+export interface ChatSearchHit {
+  message: ChatMessage;
+  roomId: string;
+  roomName: string;
+  roomType: ChatRoomType;
+}
+
 export interface ChatPollResponse {
   serverTime: string;
   messages: ChatMessage[];
   reactionsByMessage: Record<string, ChatReactionSummary[]>;
   receiptUpdates?: Record<string, ChatMessageReceiptSummary>;
+  viewOnceUpdates?: Record<string, { openedByMe: boolean; openedAt?: string; openedCount: number }>;
+  pollUpdates?: Record<string, ChatPollData | null>;
   pins: ChatPinItem[];
   typingUsers: Array<{ uid: string; fullName: string }>;
   otherLastReadAt: string;
@@ -1214,6 +1314,7 @@ export interface CitizenPortalConfig {
   daysDocuments: number;
   daysConsultations: number;
   showSeenToCitizen: boolean;
+  requireEmailVerification: boolean;
   legalNoticeRegister: string;
   legalNoticeMailbox: string;
   legalNoticeChat: string;
