@@ -45,6 +45,7 @@ import type {
 } from '../../types/cmj';
 import { BrandLogo } from '../BrandLogo';
 import { MediaPreviewModal, type PreviewMediaPayload } from '../MediaPreviewModal';
+import { usePortalTheme } from '../theme/ThemeProvider';
 import { useToast } from '../ToastProvider';
 import { EmptyState, SectionReveal } from '../ui/AnimatedPrimitives';
 
@@ -84,6 +85,7 @@ export function PublicMediaAndCivic({
   onOpenCitizenWorkspace?: (tab: 'mensajes' | 'perfil' | 'nuevo') => void;
 }) {
   const { showToast } = useToast();
+  const { resolvedTheme } = usePortalTheme();
   const [previewMedia, setPreviewMedia] = useState<PreviewMediaPayload | null>(null);
   const [lightboxItems, setLightboxItems] = useState<PreviewMediaPayload[] | undefined>(undefined);
   const [selectedNews, setSelectedNews] = useState<NewsEvent | null>(null);
@@ -132,25 +134,34 @@ export function PublicMediaAndCivic({
     return () => window.removeEventListener('keydown', onKey);
   }, [selectedPublicActa, selectedNews, activeSurvey]);
 
-  const publishedNews = useMemo(
-    () => newsEvents.filter((n) => n.status === 'publicado'),
-    [newsEvents]
-  );
+  const publishedNews = useMemo(() => {
+    const list = newsEvents.filter((n) => n.status === 'publicado');
+    if (resolvedTheme.themeId === 'default') return list;
+    return [...list].sort((a, b) => {
+      const aMatch = (a.themeTags || []).includes(resolvedTheme.themeId) ? 1 : 0;
+      const bMatch = (b.themeTags || []).includes(resolvedTheme.themeId) ? 1 : 0;
+      return bMatch - aMatch;
+    });
+  }, [newsEvents, resolvedTheme.themeId]);
 
   const publishedAlbums = useMemo(
     () => galleryAlbums.filter((a) => a.status === 'publicado'),
     [galleryAlbums]
   );
 
-  const publicGallery = useMemo(
-    () =>
-      galleryItems
-        .filter((g) => g.status === 'publicado')
-        .filter((g) => mediaFilter === 'all' || g.mediaType === mediaFilter)
-        .filter((g) => albumFilter === 'todos' || (g.albumId || '') === albumFilter)
-        .filter((g) => galCommFilter === 'todas' || (g.commissionId || '') === galCommFilter),
-    [galleryItems, mediaFilter, albumFilter, galCommFilter]
-  );
+  const publicGallery = useMemo(() => {
+    const list = galleryItems
+      .filter((g) => g.status === 'publicado')
+      .filter((g) => mediaFilter === 'all' || g.mediaType === mediaFilter)
+      .filter((g) => albumFilter === 'todos' || (g.albumId || '') === albumFilter)
+      .filter((g) => galCommFilter === 'todas' || (g.commissionId || '') === galCommFilter);
+    if (resolvedTheme.themeId === 'default') return list;
+    return [...list].sort((a, b) => {
+      const aMatch = (a.themeTags || []).includes(resolvedTheme.themeId) ? 1 : 0;
+      const bMatch = (b.themeTags || []).includes(resolvedTheme.themeId) ? 1 : 0;
+      return bMatch - aMatch;
+    });
+  }, [galleryItems, mediaFilter, albumFilter, galCommFilter, resolvedTheme.themeId]);
 
   const galleryLightboxPayloads = useMemo<PreviewMediaPayload[]>(
     () =>
@@ -376,11 +387,18 @@ export function PublicMediaAndCivic({
               {publishedNews.map((item) => {
                 const commName =
                   commissions.find((c) => c.id === item.commissionId)?.name || 'CMJ Flandes';
+                const isThemeFeatured =
+                  resolvedTheme.themeId !== 'default' &&
+                  (item.themeTags || []).includes(resolvedTheme.themeId);
                 return (
                   <article
                     key={item.id}
                     onClick={() => setSelectedNews(item)}
-                    className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden flex flex-col hover:border-emerald-400 dark:hover:border-emerald-700 transition-colors cursor-pointer"
+                    className={`rounded-3xl border bg-white dark:bg-slate-900 overflow-hidden flex flex-col transition-colors cursor-pointer ${
+                      isThemeFeatured
+                        ? 'border-[var(--cmj-accent)] shadow-sm'
+                        : 'border-slate-200 dark:border-slate-800 hover:border-[var(--cmj-accent)]'
+                    }`}
                   >
                     <div className="aspect-video bg-slate-100 dark:bg-slate-800 overflow-hidden">
                       {item.coverUrl ? (
@@ -392,15 +410,19 @@ export function PublicMediaAndCivic({
                           className="h-full w-full object-cover"
                         />
                       ) : (
-                        <div className="h-full w-full bg-gradient-to-br from-emerald-600/15 to-blue-600/15 flex items-center justify-center text-emerald-700 dark:text-emerald-400">
+                        <div className="h-full w-full bg-gradient-to-br from-emerald-600/15 to-blue-600/15 flex items-center justify-center text-[var(--cmj-accent)]">
                           <Newspaper className="h-8 w-8 opacity-60" />
                         </div>
                       )}
                     </div>
                     <div className="p-5 flex-1 flex flex-col gap-2">
                       <div className="flex items-center justify-between gap-2 text-[11px] font-semibold">
-                        <span className="uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
-                          {item.type === 'evento' ? 'Evento' : 'Noticia'}
+                        <span className="uppercase tracking-wider text-[var(--cmj-accent)]">
+                          {isThemeFeatured
+                            ? `Especial · ${resolvedTheme.name}`
+                            : item.type === 'evento'
+                            ? 'Evento'
+                            : 'Noticia'}
                         </span>
                         {item.eventDate && (
                           <span className="inline-flex items-center gap-1 text-slate-500 font-mono-num">
@@ -416,7 +438,7 @@ export function PublicMediaAndCivic({
                       </p>
                       <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-[11px] text-slate-500">
                         <span className="truncate">{commName}</span>
-                        <span className="font-semibold text-emerald-700 dark:text-emerald-400 shrink-0">
+                        <span className="font-semibold text-[var(--cmj-accent)] shrink-0">
                           Leer más →
                         </span>
                       </div>
@@ -837,14 +859,14 @@ export function PublicMediaAndCivic({
                       <span className="font-mono-num text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
                         {a.consecutive}
                       </span>
-                      <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
-                        <ShieldCheck className="h-3 w-3" /> {a.status}
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                        <ShieldCheck className="h-3.5 w-3.5" /> {a.status}
                       </span>
                     </div>
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-white line-clamp-2">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white line-clamp-2 text-balance">
                       {a.title}
                     </h3>
-                    <p className="text-[11px] text-slate-500">
+                    <p className="font-mono-num text-[11px] text-slate-500 dark:text-slate-400">
                       {a.meetingDate} · {a.location} · {a.signatures.length} firma(s)
                     </p>
                     {a.verificationHash && (
@@ -986,7 +1008,7 @@ export function PublicMediaAndCivic({
                           setActiveSurvey(cs);
                           setSelectedOption(cs.options?.[0] || '');
                         }}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800 cursor-pointer"
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--cmj-accent)] px-4 py-2 text-xs font-semibold text-[var(--cmj-accent-contrast)] hover:bg-[var(--cmj-accent-strong)] cursor-pointer"
                       >
                         <Vote className="h-3.5 w-3.5" />
                         Participar
@@ -1040,7 +1062,7 @@ export function PublicMediaAndCivic({
                     <button
                       type="button"
                       onClick={() => onOpenCitizenWorkspace?.('mensajes')}
-                      className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800 cursor-pointer"
+                      className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-[var(--cmj-accent)] px-3.5 py-2 text-xs font-semibold text-[var(--cmj-accent-contrast)] hover:bg-[var(--cmj-accent-strong)] cursor-pointer"
                     >
                       <Inbox className="h-3.5 w-3.5" />
                       Mis mensajes y radicados
@@ -1064,7 +1086,7 @@ export function PublicMediaAndCivic({
                     <button
                       type="button"
                       onClick={() => onOpenCitizenAuth?.('register')}
-                      className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-800 cursor-pointer shadow-xs"
+                      className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-[var(--cmj-accent)] px-4 py-2 text-xs font-bold text-[var(--cmj-accent-contrast)] hover:bg-[var(--cmj-accent-strong)] cursor-pointer shadow-xs"
                     >
                       <UserPlus className="h-4 w-4" />
                       Crear cuenta de ciudadano
@@ -1258,7 +1280,7 @@ export function PublicMediaAndCivic({
               <button
                 type="submit"
                 disabled={sendingMsg}
-                className="min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-60 cursor-pointer"
+                className="min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-[var(--cmj-accent)] px-5 py-2.5 text-sm font-semibold text-[var(--cmj-accent-contrast)] hover:bg-[var(--cmj-accent-strong)] disabled:opacity-60 cursor-pointer"
               >
                 <Send className="h-4 w-4" />
                 {sendingMsg

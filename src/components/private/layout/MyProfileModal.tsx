@@ -6,8 +6,11 @@ import {
   EyeOff,
   KeyRound,
   Lock,
+  RefreshCw,
+  Sparkles,
   Trash2,
   UserCheck,
+  Volume2,
 } from 'lucide-react';
 import {
   ApiRequestError,
@@ -18,6 +21,7 @@ import {
 } from '../../../lib/apiClient';
 import { deleteStorageFile } from '../../../lib/storageUtils';
 import { useUnsavedChangesGuard } from '../../../lib/unsavedChanges';
+import { useAppUpdate } from '../../../lib/updateManager';
 import type {
   AffiliationType,
   Commission,
@@ -28,6 +32,7 @@ import { MediaUploader, type UploadedFileInfo } from '../../MediaUploader';
 import { useToast } from '../../ToastProvider';
 import { VerifiedBadge } from '../../VerifiedBadge';
 import { AvatarBadge } from '../../public/AvatarBadge';
+import { usePortalTheme } from '../../theme/ThemeProvider';
 import { ResponsiveModal } from '../../ui/DataTableUI';
 
 export function MyProfileModal({
@@ -56,6 +61,16 @@ export function MyProfileModal({
   onClose: () => void;
 }) {
   const { showToast } = useToast();
+  const {
+    festiveEffectsEnabled,
+    setFestiveEffectsEnabled,
+    festiveSoundEnabled,
+    setFestiveSoundEnabled,
+    reducedMotion,
+    saveDataMode,
+  } = usePortalTheme();
+  const { version: currentVersion, lastUpdatedAt: lastCheckedAt, status: updateStatus, checkForUpdates, openChangelog } =
+    useAppUpdate();
   const [editBio, setEditBio] = useState(profile?.bio || '');
   const [editIg, setEditIg] = useState(profile?.instagram || '');
   const [editFb, setEditFb] = useState(profile?.facebook || '');
@@ -578,11 +593,77 @@ export function MyProfileModal({
         <button
           type="submit"
           disabled={changingPassword}
-          className="w-full min-h-[42px] rounded-xl bg-blue-600 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-60 cursor-pointer"
+          className="w-full min-h-[42px] rounded-xl bg-[var(--cmj-accent)] py-2 text-xs font-semibold text-[var(--cmj-accent-contrast)] hover:bg-[var(--cmj-accent-strong)] disabled:opacity-60 cursor-pointer"
         >
           {changingPassword ? 'Actualizando contraseña...' : 'Actualizar contraseña'}
         </button>
       </form>
+
+      <div className="pt-5 border-t border-slate-200 dark:border-slate-800 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+              <Sparkles className="h-4 w-4 text-[var(--cmj-accent)]" />
+              Preferencias visuales y actualizaciones
+            </h3>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Versión instalada: <span className="font-mono-num font-semibold">v{currentVersion}</span>
+              {lastCheckedAt ? ` · Revisado ${new Date(lastCheckedAt).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' })}` : ''}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={openChangelog}
+            className="text-xs font-semibold text-[var(--cmj-accent)] hover:underline cursor-pointer shrink-0"
+          >
+            Ver novedades
+          </button>
+        </div>
+
+        <div className="space-y-2">
+          <label className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-3 py-2.5 text-xs cursor-pointer">
+            <span>
+              <span className="font-semibold text-slate-800 dark:text-slate-200 block">
+                Efectos y animaciones festivas
+              </span>
+              {(reducedMotion || saveDataMode) && (
+                <span className="text-[11px] text-amber-600 dark:text-amber-400">
+                  Desactivado automáticamente por ahorro de datos o preferencia de movimiento reducido.
+                </span>
+              )}
+            </span>
+            <input
+              type="checkbox"
+              checked={festiveEffectsEnabled}
+              onChange={(e) => setFestiveEffectsEnabled(e.target.checked)}
+              className="h-4 w-4 accent-[var(--cmj-accent)] shrink-0"
+            />
+          </label>
+
+          <label className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-3 py-2.5 text-xs cursor-pointer">
+            <span className="inline-flex items-center gap-2 font-semibold text-slate-800 dark:text-slate-200">
+              <Volume2 className="h-3.5 w-3.5 text-slate-500" />
+              Tono festivo ambiental opcional (solo al activar)
+            </span>
+            <input
+              type="checkbox"
+              checked={festiveSoundEnabled}
+              onChange={(e) => setFestiveSoundEnabled(e.target.checked)}
+              className="h-4 w-4 accent-[var(--cmj-accent)] shrink-0"
+            />
+          </label>
+        </div>
+
+        <button
+          type="button"
+          disabled={updateStatus === 'checking'}
+          onClick={() => void checkForUpdates(true)}
+          className="w-full min-h-[40px] inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-4 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60 cursor-pointer"
+        >
+          <RefreshCw className={`h-3.5 w-3.5 ${updateStatus === 'checking' ? 'animate-spin' : ''}`} />
+          {updateStatus === 'checking' ? 'Buscando actualizaciones...' : 'Buscar actualizaciones'}
+        </button>
+      </div>
       </div>
     </ResponsiveModal>
   );

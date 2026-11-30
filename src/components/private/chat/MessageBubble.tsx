@@ -197,6 +197,7 @@ export function MessageBubble({
   onTogglePin,
   onToggleStar,
   onVotePoll,
+  onClosePoll,
   onOpenDirectChat,
   onReportMessage,
   onRetryOffline,
@@ -224,6 +225,7 @@ export function MessageBubble({
   onTogglePin: (msg: ChatMessage) => void;
   onToggleStar?: (msg: ChatMessage) => void;
   onVotePoll?: (messageId: string, optionId: string) => void;
+  onClosePoll?: (messageId: string) => Promise<void>;
   onOpenDirectChat?: (targetUid: string) => void;
   onReportMessage?: (msg: ChatMessage) => void;
   onRetryOffline?: (msg: ChatMessage) => void;
@@ -678,12 +680,16 @@ export function MessageBubble({
                       const voted = Boolean(myUid && voters.includes(myUid));
                       const pct =
                         pollTotalVotes > 0 ? Math.round((voters.length / pollTotalVotes) * 100) : 0;
+                      const isClosed = Boolean(message.pollData?.closed);
                       return (
                         <button
                           key={opt.id}
                           type="button"
-                          onClick={() => onVotePoll?.(message.id, opt.id)}
-                          className={`relative w-full overflow-hidden rounded-xl border px-3 py-2 text-left text-xs transition-colors cursor-pointer ${
+                          disabled={isClosed}
+                          onClick={() => !isClosed && onVotePoll?.(message.id, opt.id)}
+                          className={`relative w-full overflow-hidden rounded-xl border px-3 py-2 text-left text-xs transition-colors ${
+                            isClosed ? 'cursor-default opacity-90' : 'cursor-pointer'
+                          } ${
                             isOwn
                               ? voted
                                 ? 'border-white bg-white/25 text-white'
@@ -726,13 +732,37 @@ export function MessageBubble({
                       );
                     })}
                   </div>
-                  <p
-                    className={`text-[10px] font-mono-num ${
-                      isOwn ? 'text-emerald-100' : 'text-[var(--cmj-text-muted)]'
-                    }`}
-                  >
-                    {pollTotalVotes} {pollTotalVotes === 1 ? 'voto registrado' : 'votos registrados'}
-                  </p>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                    <p
+                      className={`text-[10px] font-mono-num ${
+                        isOwn ? 'text-emerald-100' : 'text-[var(--cmj-text-muted)]'
+                      }`}
+                    >
+                      {pollTotalVotes}{' '}
+                      {pollTotalVotes === 1 ? 'voto registrado' : 'votos registrados'}
+                      {message.pollData.closed && (
+                        <span className="font-sans font-semibold ml-1.5">
+                          · Encuesta cerrada
+                          {message.pollData.closedByName
+                            ? ` por ${message.pollData.closedByName}`
+                            : ''}
+                        </span>
+                      )}
+                    </p>
+                    {!message.pollData.closed && (isOwn || canModerate) && onClosePoll && (
+                      <button
+                        type="button"
+                        onClick={() => void onClosePoll(message.id)}
+                        className={`text-[10px] font-bold underline cursor-pointer ${
+                          isOwn
+                            ? 'text-white/90 hover:text-white'
+                            : 'text-rose-600 dark:text-rose-400 hover:text-rose-700'
+                        }`}
+                      >
+                        Cerrar encuesta
+                      </button>
+                    )}
+                  </div>
                 </div>
               )}
 

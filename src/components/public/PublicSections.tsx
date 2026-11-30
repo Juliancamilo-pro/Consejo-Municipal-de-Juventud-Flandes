@@ -34,6 +34,8 @@ import type {
   PublicSection,
 } from '../../types/cmj';
 import { BrandLogo } from '../BrandLogo';
+import { ThemeSvgPattern } from '../theme/ThemeBackdrop';
+import { usePortalTheme } from '../theme/ThemeProvider';
 import { VerifiedBadge } from '../VerifiedBadge';
 import {
   AnimatedCounter,
@@ -170,14 +172,25 @@ export function HeroBannerSection({
   themeGradient: string;
   onNavigate: (sec: PublicSection) => void;
 }) {
+  const { resolvedTheme } = usePortalTheme();
+  const isSpecialTheme = resolvedTheme.themeId !== 'default';
+
   return (
-    <section id="inicio" className="relative pt-8 pb-16 sm:pt-12 sm:pb-20 overflow-hidden">
+    <section
+      id="inicio"
+      style={isSpecialTheme ? { backgroundColor: 'var(--cmj-hero-bg)' } : undefined}
+      className="relative pt-8 pb-16 sm:pt-12 sm:pb-20 overflow-hidden transition-colors duration-300"
+    >
       <TolimaLandscapeBackdrop />
+      <ThemeSvgPattern
+        patternId={resolvedTheme.patternId}
+        className="text-[var(--cmj-accent)] opacity-60"
+      />
 
       <div className="relative z-10 mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
           <div className="lg:col-span-6 space-y-6">
-            <div className="inline-flex flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
+            <div className="inline-flex flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--cmj-accent)]">
               <span className="inline-flex h-2 w-5 rounded-full cmj-tricolor-hairline" aria-hidden="true" />
               <MapPin className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
               <span>Flandes, Tolima · Colombia</span>
@@ -186,6 +199,13 @@ export function HeroBannerSection({
                 Ley 1622 y Ley 1885
               </span>
             </div>
+
+            {isSpecialTheme && (
+              <p className="inline-flex items-center gap-2 rounded-xl border border-[var(--cmj-accent)]/25 bg-[var(--cmj-surface)]/90 px-3 py-1.5 text-xs font-semibold text-[var(--cmj-accent)]">
+                {resolvedTheme.emoji && <span aria-hidden="true">{resolvedTheme.emoji}</span>}
+                <span>{resolvedTheme.greeting}</span>
+              </p>
+            )}
 
             <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-slate-900 dark:text-white leading-[1.08] text-balance">
               {settings.heroTitle}
@@ -199,7 +219,7 @@ export function HeroBannerSection({
               <button
                 type="button"
                 onClick={() => onNavigate('consejeros')}
-                className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-5 py-3 text-sm font-semibold text-white hover:bg-emerald-800 shadow-sm hover:shadow-md transition-all cursor-pointer"
+                className="inline-flex items-center gap-2 rounded-xl bg-[var(--cmj-accent)] px-5 py-3 text-sm font-semibold text-[var(--cmj-accent-contrast)] hover:bg-[var(--cmj-accent-strong)] shadow-sm hover:shadow-md transition-all cursor-pointer"
               >
                 Conocer a los consejeros
                 <ArrowUpRight className="h-4 w-4" />

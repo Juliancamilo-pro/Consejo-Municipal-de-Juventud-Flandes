@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import express from 'express';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import { db } from '../../../db/index.ts';
 import {
   chatMembers,
@@ -9,6 +9,7 @@ import {
   citizenTokens,
   commissions,
   mediaFiles,
+  notifications,
   publicCouncilors,
 } from '../../../db/schema.ts';
 import {
@@ -807,6 +808,11 @@ export function registerCitizenAuthRoutes(app: express.Express) {
         nextPhotoUrl = `/api/citizen/media/${newMediaId}`;
       }
 
+      const notifyOnReply =
+        typeof body.notifyOnReply === 'boolean' ? body.notifyOnReply : acc.notifyOnReply !== false;
+      const notifyOnStatus =
+        typeof body.notifyOnStatus === 'boolean' ? body.notifyOnStatus : acc.notifyOnStatus !== false;
+
       await db
         .update(citizenAccounts)
         .set({
@@ -817,6 +823,8 @@ export function registerCitizenAuthRoutes(app: express.Express) {
           passwordHash: nextPasswordHash,
           photoUrl: nextPhotoUrl,
           photoMediaId: nextPhotoMediaId,
+          notifyOnReply,
+          notifyOnStatus,
           updatedAt: new Date(),
         })
         .where(eq(citizenAccounts.uid, acc.uid));
@@ -838,6 +846,47 @@ export function registerCitizenAuthRoutes(app: express.Express) {
     } catch (error) {
       console.error('PATCH /api/citizen/profile error:', error);
       res.status(500).json({ error: 'No se pudo actualizar tu perfil ciudadano.' });
+    }
+  });
+
+  app.get('/api/citizen/notifications', requireCitizenAuth, async (req: CitizenAuthedRequest, res) => {
+    try {
+      const acc = req.citizenAccount!;
+      const rows = await db
+        .select()
+        .from(notifications)
+        .where(eq(notifications.userUid, acc.uid))
+        .orderBy(desc(notifications.createdAt))
+        .limit(50);
+
+      res.json({
+        notifications: rows.map((n) => ({
+          id: n.id,
+          type: n.type,
+          title: n.title,
+          message: n.message,
+          relatedId: n.relatedId,
+          read: Boolean(n.read),
+          createdAt: new Date(n.createdAt).toISOString(),
+        })),
+      });
+    } catch (error) {
+      console.error('GET /api/citizen/notifications error:', error);
+      res.status(500).json({ error: 'No fue posible consultar tus notificaciones.' });
+    }
+  });
+
+  app.post('/api/citizen/notifications/read-all', requireCitizenAuth, async (req: CitizenAuthedRequest, res) => {
+    try {
+      const acc = req.citizenAccount!;
+      await db
+        .update(notifications)
+        .set({ read: true })
+        .where(and(eq(notifications.userUid, acc.uid), eq(notifications.read, false)));
+      res.json({ ok: true });
+    } catch (error) {
+      console.error('POST /api/citizen/notifications/read-all error:', error);
+      res.status(500).json({ error: 'No fue posible marcar las notificaciones.' });
     }
   });
 

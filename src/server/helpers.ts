@@ -10,6 +10,7 @@ import {
   commissionTasks,
   commitments,
   contactMessages,
+  customThemes,
   deptOversight,
   deptProposals,
   deptReports,
@@ -29,10 +30,13 @@ import {
   roleTerms,
   sessionAgendaProposals,
   sessions,
+  themeSchedules,
   users,
   votes,
   workPlans,
 } from '../db/schema.ts';
+import { resolveActiveThemeForDate } from '../lib/festiveThemes.ts';
+import type { CustomFestiveTheme, ThemeScheduleEntry } from '../types/cmj.ts';
 import { syncElectionsAndTransitionsIfNeeded } from './services/roleTransitions.ts';
 import {
   ensureDefaultChatRoomsAndBackfill,
@@ -477,7 +481,7 @@ export async function createPortalNotification(input: {
   type: PortalNotification['type'];
   title: string;
   message: string;
-  linkModule?: PrivateModule;
+  linkModule?: PrivateModule | 'ciudadano';
   relatedId?: string;
 }) {
   if (!input.userUid) return;
@@ -763,6 +767,8 @@ export async function buildPrivatePayload(user: AuthedUser) {
     deptOversightRows,
     deptReportRows,
     roleTermRows,
+    themeScheduleRows,
+    customThemeRows,
     chatUnreadTotal,
   ] = await Promise.all([
     db.select().from(portalSettings).where(eq(portalSettings.id, 'site_content')).limit(1),
@@ -814,8 +820,25 @@ export async function buildPrivatePayload(user: AuthedUser) {
       ? db.select().from(deptReports).orderBy(desc(deptReports.createdAt))
       : Promise.resolve([]),
     db.select().from(roleTerms).orderBy(desc(roleTerms.createdAt)),
+    db.select().from(themeSchedules).orderBy(desc(themeSchedules.priority), desc(themeSchedules.createdAt)),
+    db.select().from(customThemes).orderBy(desc(customThemes.createdAt)),
     getUserChatUnreadTotal(user.uid),
   ]);
+
+  const rawSettings = settingsRows[0] || null;
+  const typedSchedules = themeScheduleRows as ThemeScheduleEntry[];
+  const typedCustomThemes = customThemeRows as CustomFestiveTheme[];
+  const resolvedTheme = resolveActiveThemeForDate({
+    settings: rawSettings
+      ? {
+          activeTheme: rawSettings.activeTheme,
+          themeMode: (rawSettings.themeMode as 'manual' | 'auto' | 'programado') || 'manual',
+          showThemeCountdown: rawSettings.showThemeCountdown ?? true,
+        }
+      : null,
+    schedules: typedSchedules,
+    customThemes: typedCustomThemes,
+  });
 
   const sortedGallery = [...galleryRows].sort((a, b) => {
     const orderDiff = (a.sortOrder ?? 0) - (b.sortOrder ?? 0);
@@ -834,7 +857,16 @@ export async function buildPrivatePayload(user: AuthedUser) {
   const visibleSteps = permStepRows.filter((s) => visibleReqIds.has(s.requestId));
 
   return {
-    settings: settingsRows[0] || null,
+    settings: rawSettings
+      ? {
+          ...rawSettings,
+          themeMode: (rawSettings.themeMode as 'manual' | 'auto' | 'programado') || 'manual',
+          showThemeCountdown: rawSettings.showThemeCountdown ?? true,
+          resolvedTheme,
+        }
+      : null,
+    themeSchedules: typedSchedules,
+    customThemes: typedCustomThemes,
     commissions: commRows.sort((a, b) => a.number - b.number),
     commissionTasks: taskRows,
     publicCouncilors: pubRows,

@@ -1026,6 +1026,55 @@ export async function ensureDatabaseTables(): Promise<void> {
           updated_at TIMESTAMP NOT NULL DEFAULT NOW()
         )`,
       ],
+      [
+        'chat_join_requests',
+        `CREATE TABLE IF NOT EXISTS chat_join_requests (
+          id TEXT PRIMARY KEY,
+          room_id TEXT NOT NULL,
+          uid TEXT NOT NULL,
+          message TEXT NOT NULL DEFAULT '',
+          status TEXT NOT NULL DEFAULT 'pendiente',
+          reviewed_by_uid TEXT NOT NULL DEFAULT '',
+          reviewed_at TEXT NOT NULL DEFAULT '',
+          created_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )`,
+      ],
+      [
+        'theme_schedules',
+        `CREATE TABLE IF NOT EXISTS theme_schedules (
+          id TEXT PRIMARY KEY,
+          theme_id TEXT NOT NULL,
+          custom_theme_id TEXT NOT NULL DEFAULT '',
+          start_date TEXT NOT NULL,
+          end_date TEXT NOT NULL,
+          priority INTEGER NOT NULL DEFAULT 100,
+          enabled BOOLEAN NOT NULL DEFAULT true,
+          banner_override TEXT NOT NULL DEFAULT '',
+          greeting_override TEXT NOT NULL DEFAULT '',
+          created_by_uid TEXT NOT NULL DEFAULT '',
+          created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )`,
+      ],
+      [
+        'custom_themes',
+        `CREATE TABLE IF NOT EXISTS custom_themes (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          subtitle TEXT NOT NULL DEFAULT '',
+          greeting TEXT NOT NULL DEFAULT '',
+          ribbon_text TEXT NOT NULL DEFAULT '',
+          primary_color TEXT NOT NULL DEFAULT '#047857',
+          secondary_color TEXT NOT NULL DEFAULT '#d97706',
+          accent_color TEXT NOT NULL DEFAULT '#047857',
+          banner_image_url TEXT NOT NULL DEFAULT '',
+          pattern_id TEXT NOT NULL DEFAULT 'none',
+          ambient_effect TEXT NOT NULL DEFAULT 'none',
+          created_by_uid TEXT NOT NULL DEFAULT '',
+          created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )`,
+      ],
     ];
 
     try {
@@ -1095,6 +1144,10 @@ export async function ensureDatabaseTables(): Promise<void> {
         [
           'chat_reports_status_idx',
           `CREATE INDEX IF NOT EXISTS chat_reports_status_idx ON chat_reports (status)`,
+        ],
+        [
+          'chat_join_requests_room_status_idx',
+          `CREATE INDEX IF NOT EXISTS chat_join_requests_room_status_idx ON chat_join_requests (room_id, status)`,
         ],
       ];
       for (const [idxName, idxSql] of chatIndexes) {
@@ -1177,6 +1230,19 @@ export async function ensureDatabaseTables(): Promise<void> {
         ['chat_messages.link_preview', `ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS link_preview JSONB DEFAULT NULL`],
         ['chat_messages.hidden_for_uids', `ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS hidden_for_uids JSONB NOT NULL DEFAULT '[]'::jsonb`],
         ['citizen_portal_config.require_email_verification', `ALTER TABLE citizen_portal_config ADD COLUMN IF NOT EXISTS require_email_verification BOOLEAN NOT NULL DEFAULT false`],
+        ['chat_rooms.invite_revoked', `ALTER TABLE chat_rooms ADD COLUMN IF NOT EXISTS invite_revoked BOOLEAN NOT NULL DEFAULT false`],
+        ['chat_rooms.group_category', `ALTER TABLE chat_rooms ADD COLUMN IF NOT EXISTS group_category TEXT NOT NULL DEFAULT 'trabajo'`],
+        ['chat_rooms.only_admins_send', `ALTER TABLE chat_rooms ADD COLUMN IF NOT EXISTS only_admins_send BOOLEAN NOT NULL DEFAULT false`],
+        ['chat_rooms.only_admins_edit_info', `ALTER TABLE chat_rooms ADD COLUMN IF NOT EXISTS only_admins_edit_info BOOLEAN NOT NULL DEFAULT true`],
+        ['chat_rooms.require_approval', `ALTER TABLE chat_rooms ADD COLUMN IF NOT EXISTS require_approval BOOLEAN NOT NULL DEFAULT false`],
+        ['chat_rooms.deleted_at', `ALTER TABLE chat_rooms ADD COLUMN IF NOT EXISTS deleted_at TEXT NOT NULL DEFAULT ''`],
+        ['citizen_accounts.notify_on_reply', `ALTER TABLE citizen_accounts ADD COLUMN IF NOT EXISTS notify_on_reply BOOLEAN NOT NULL DEFAULT true`],
+        ['citizen_accounts.notify_on_status', `ALTER TABLE citizen_accounts ADD COLUMN IF NOT EXISTS notify_on_status BOOLEAN NOT NULL DEFAULT true`],
+        ['portal_settings.theme_mode', `ALTER TABLE portal_settings ADD COLUMN IF NOT EXISTS theme_mode TEXT NOT NULL DEFAULT 'manual'`],
+        ['portal_settings.show_theme_countdown', `ALTER TABLE portal_settings ADD COLUMN IF NOT EXISTS show_theme_countdown BOOLEAN NOT NULL DEFAULT true`],
+        ['news_events.theme_tags', `ALTER TABLE news_events ADD COLUMN IF NOT EXISTS theme_tags JSONB NOT NULL DEFAULT '[]'::jsonb`],
+        ['gallery_albums.theme_tags', `ALTER TABLE gallery_albums ADD COLUMN IF NOT EXISTS theme_tags JSONB NOT NULL DEFAULT '[]'::jsonb`],
+        ['gallery_items.theme_tags', `ALTER TABLE gallery_items ADD COLUMN IF NOT EXISTS theme_tags JSONB NOT NULL DEFAULT '[]'::jsonb`],
       ];
 
       for (const [key, alterSql] of columnPatches) {

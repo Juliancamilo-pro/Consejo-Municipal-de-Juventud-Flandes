@@ -87,32 +87,28 @@ function categoryLabel(cat: AchievementCategory): string {
 
 function attendanceStatusMeta(status: AttendanceStatus): {
   label: string;
-  badgeClass: string;
+  textClass: string;
 } {
   switch (status) {
     case 'presente':
       return {
         label: 'Presente',
-        badgeClass:
-          'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800',
+        textClass: 'text-emerald-700 dark:text-emerald-400',
       };
     case 'tarde':
       return {
         label: 'Tarde',
-        badgeClass:
-          'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800',
+        textClass: 'text-amber-700 dark:text-amber-400',
       };
     case 'excusa':
       return {
         label: 'Excusa',
-        badgeClass:
-          'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800',
+        textClass: 'text-sky-700 dark:text-sky-400',
       };
     default:
       return {
         label: 'Ausente',
-        badgeClass:
-          'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800',
+        textClass: 'text-rose-700 dark:text-rose-400',
       };
   }
 }
@@ -528,21 +524,21 @@ export function CouncilorProfileModal({
                   )}
 
                   {profileData?.roleHistory && profileData.roleHistory.length > 0 && (
-                    <div className="pt-1 flex flex-wrap items-center gap-1.5">
+                    <div className="pt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
                       {profileData.roleHistory.map((item) => (
                         <span
                           key={item.id}
-                          className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-semibold ${
+                          className={`inline-flex items-center gap-1 text-[11px] font-semibold ${
                             item.status === 'vigente'
-                              ? 'border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300'
-                              : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                              ? 'text-emerald-700 dark:text-emerald-400'
+                              : 'text-slate-600 dark:text-slate-400'
                           }`}
                         >
                           <Award className="h-3 w-3 shrink-0" />
                           <span>
                             {item.roleLabel}
                             {item.commissionName ? ` (${item.commissionName})` : ''} ·{' '}
-                            {item.periodLabel}
+                            <span className="font-mono-num">{item.periodLabel}</span>
                           </span>
                         </span>
                       ))}
@@ -1055,20 +1051,20 @@ export function CouncilorProfileModal({
                             g.status === 'hecha'
                               ? {
                                   label: 'Hecha',
-                                  cls: 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800',
+                                  cls: 'text-emerald-700 dark:text-emerald-400',
                                   barCls: 'bg-emerald-600 dark:bg-emerald-400',
                                   Icon: CheckCircle2,
                                 }
                               : g.status === 'en_curso'
                                 ? {
                                     label: 'En curso',
-                                    cls: 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800',
+                                    cls: 'text-amber-700 dark:text-amber-400',
                                     barCls: 'bg-amber-500',
                                     Icon: Clock,
                                   }
                                 : {
                                     label: 'Pendiente',
-                                    cls: 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700',
+                                    cls: 'text-slate-600 dark:text-slate-400',
                                     barCls: 'bg-slate-400',
                                     Icon: Target,
                                   };
@@ -1105,9 +1101,9 @@ export function CouncilorProfileModal({
 
                                 <div className="flex items-center gap-2 shrink-0">
                                   <span
-                                    className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-[11px] font-bold ${statusInfo.cls}`}
+                                    className={`inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider ${statusInfo.cls}`}
                                   >
-                                    <StatusIcon className="h-3 w-3" />
+                                    <StatusIcon className="h-3.5 w-3.5" />
                                     {statusInfo.label}
                                   </span>
                                   {profileData.canManageOwnContent && g.source === 'meta' && (
@@ -1237,7 +1233,7 @@ export function CouncilorProfileModal({
                                   </p>
                                 </div>
                                 <span
-                                  className={`rounded-xl border px-2.5 py-1 text-[11px] font-bold shrink-0 ${meta.badgeClass}`}
+                                  className={`text-[11px] font-bold uppercase tracking-wider shrink-0 ${meta.textClass}`}
                                 >
                                   {meta.label}
                                 </span>
@@ -1321,20 +1317,20 @@ export function CouncilorProfileModal({
 
                               <div className="shrink-0">
                                 {!v.participated ? (
-                                  <span className="inline-flex items-center rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 px-3 py-1 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                                     No participó
                                   </span>
                                 ) : isSecret ? (
-                                  <span className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/60 px-3 py-1 text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
                                     <Lock className="h-3 w-3" />
                                     Participó (voto reservado)
                                   </span>
                                 ) : v.choice ? (
-                                  <span className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/60 px-3 py-1 text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
                                     Votó: {v.choice}
                                   </span>
                                 ) : (
-                                  <span className="inline-flex items-center rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/60 px-3 py-1 text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                                  <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
                                     Participó
                                   </span>
                                 )}

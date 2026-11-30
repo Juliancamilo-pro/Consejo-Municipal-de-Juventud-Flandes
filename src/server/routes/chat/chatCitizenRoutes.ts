@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import { db } from '../../../db/index.ts';
 import {
   chatMembers,
+  citizenAccounts,
   citizenCases,
   commissions,
   contactMessages,
@@ -79,6 +80,30 @@ export function registerChatCitizenRoutes(app: express.Express) {
             .set({ status: legacyStatus })
             .where(eq(contactMessages.radicado, cCase.radicado))
             .catch(() => undefined);
+        }
+
+        if (cCase.citizenUid && nextStatus !== cCase.status) {
+          const [citAcc] = await db
+            .select({ notifyOnStatus: citizenAccounts.notifyOnStatus })
+            .from(citizenAccounts)
+            .where(eq(citizenAccounts.uid, cCase.citizenUid))
+            .limit(1);
+          if (!citAcc || citAcc.notifyOnStatus !== false) {
+            const statusLabels: Record<CitizenCaseStatus, string> = {
+              recibido: 'Recibido',
+              en_tramite: 'En trámite',
+              respondido: 'Respondido',
+              cerrado: 'Cerrado',
+            };
+            await createPortalNotification({
+              userUid: cCase.citizenUid,
+              type: 'ciudadano_estado',
+              title: `Actualización en ${cCase.radicado}`,
+              message: `Tu solicitud "${cCase.subject}" pasó a estado: ${statusLabels[nextStatus]}.`,
+              linkModule: 'ciudadano',
+              relatedId: cCase.id,
+            });
+          }
         }
 
         await logServerAudit(

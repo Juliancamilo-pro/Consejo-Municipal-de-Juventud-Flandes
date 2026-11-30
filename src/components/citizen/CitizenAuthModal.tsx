@@ -79,6 +79,10 @@ export function CitizenAuthModal({
   const [resetConfirmPwd, setResetConfirmPwd] = useState('');
   const [previewResetCode, setPreviewResetCode] = useState('');
 
+  const isRegEmailValid = !regEmail.trim() || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(regEmail.trim());
+  const doRegPasswordsMatch = !regConfirmPassword || regPassword === regConfirmPassword;
+  const doResetPasswordsMatch = !resetConfirmPwd || resetNewPwd === resetConfirmPwd;
+
   React.useEffect(() => {
     if (open) {
       setMode(initialMode);
@@ -333,7 +337,7 @@ export function CitizenAuthModal({
             <div className="flex items-center gap-3">
               <BrandLogo size="sm" />
               <div>
-                <p className="text-[11px] font-bold uppercase tracking-wider text-teal-700 dark:text-teal-400">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--cmj-accent)]">
                   Canal Ciudadano CMJ Flandes
                 </p>
                 <h3 className="text-lg font-extrabold text-slate-900 dark:text-white">
@@ -448,7 +452,7 @@ export function CitizenAuthModal({
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-teal-700 hover:bg-teal-800 px-5 py-2.5 text-sm font-bold text-white disabled:opacity-60 cursor-pointer"
+                className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--cmj-accent)] hover:bg-[var(--cmj-accent-strong)] px-5 py-2.5 text-sm font-bold text-[var(--cmj-accent-contrast)] disabled:opacity-60 cursor-pointer"
               >
                 <Lock className="h-4 w-4" />
                 {submitting ? 'Verificando...' : 'Ingresar a mi cuenta ciudadana'}
@@ -511,8 +515,17 @@ export function CitizenAuthModal({
                     value={regEmail}
                     onChange={(e) => setRegEmail(e.target.value)}
                     placeholder="nombre@correo.com"
-                    className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm"
+                    className={`w-full min-h-[42px] rounded-xl border bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm ${
+                      !isRegEmailValid
+                        ? 'border-rose-400 dark:border-rose-700'
+                        : 'border-slate-200 dark:border-slate-700'
+                    }`}
                   />
+                  {!isRegEmailValid && (
+                    <p className="mt-1 text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                      Ingresa un formato de correo electrónico válido.
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -630,6 +643,16 @@ export function CitizenAuthModal({
                     ariaLabel="Confirmar contraseña"
                     autoComplete="new-password"
                   />
+                  {!doRegPasswordsMatch && (
+                    <p className="mt-1 text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                      Las contraseñas no coinciden.
+                    </p>
+                  )}
+                  {regConfirmPassword && doRegPasswordsMatch && (
+                    <p className="mt-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                      Las contraseñas coinciden.
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -691,7 +714,7 @@ export function CitizenAuthModal({
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-teal-700 hover:bg-teal-800 px-5 py-2.5 text-sm font-bold text-white disabled:opacity-60 cursor-pointer"
+                className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--cmj-accent)] hover:bg-[var(--cmj-accent-strong)] px-5 py-2.5 text-sm font-bold text-[var(--cmj-accent-contrast)] disabled:opacity-60 cursor-pointer"
               >
                 <UserPlus className="h-4 w-4" />
                 {submitting ? 'Registrando...' : 'Crear cuenta de ciudadano'}
@@ -798,7 +821,7 @@ export function CitizenAuthModal({
                   <button
                     type="submit"
                     disabled={submitting}
-                    className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-teal-700 hover:bg-teal-800 px-5 py-2.5 text-sm font-bold text-white disabled:opacity-60 cursor-pointer"
+                    className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--cmj-accent)] hover:bg-[var(--cmj-accent-strong)] px-5 py-2.5 text-sm font-bold text-[var(--cmj-accent-contrast)] disabled:opacity-60 cursor-pointer"
                   >
                     <KeyRound className="h-4 w-4" />
                     {submitting ? 'Enviando...' : 'Enviar código de recuperación'}
@@ -839,10 +862,15 @@ export function CitizenAuthModal({
                     ariaLabel="Confirmar nueva contraseña"
                     autoComplete="new-password"
                   />
+                  {!doResetPasswordsMatch && (
+                    <p className="text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                      Las contraseñas no coinciden.
+                    </p>
+                  )}
                   <button
                     type="submit"
                     disabled={submitting}
-                    className="w-full min-h-[44px] rounded-xl bg-teal-700 hover:bg-teal-800 px-5 py-2.5 text-sm font-bold text-white disabled:opacity-60 cursor-pointer"
+                    className="w-full min-h-[44px] rounded-xl bg-[var(--cmj-accent)] hover:bg-[var(--cmj-accent-strong)] px-5 py-2.5 text-sm font-bold text-[var(--cmj-accent-contrast)] disabled:opacity-60 cursor-pointer"
                   >
                     {submitting ? 'Guardando...' : 'Actualizar contraseña'}
                   </button>

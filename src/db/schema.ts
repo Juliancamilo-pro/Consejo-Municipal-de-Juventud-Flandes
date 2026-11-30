@@ -79,6 +79,8 @@ export const portalSettings = pgTable('portal_settings', {
   contactEmail: text('contact_email').notNull().default(''),
   contactAddress: text('contact_address').notNull().default(''),
   activeTheme: text('active_theme').notNull().default('default'),
+  themeMode: text('theme_mode').notNull().default('manual'),
+  showThemeCountdown: boolean('show_theme_countdown').notNull().default(true),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
@@ -153,6 +155,7 @@ export const newsEvents = pgTable('news_events', {
   authorUid: text('author_uid').notNull(),
   authorName: text('author_name').notNull(),
   status: text('status').notNull().default('publicado'),
+  themeTags: jsonb('theme_tags').$type<string[]>().notNull().default([]),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
@@ -167,6 +170,7 @@ export const galleryAlbums = pgTable('gallery_albums', {
   authorUid: text('author_uid').notNull(),
   status: text('status').notNull().default('publicado'),
   sortOrder: integer('sort_order').notNull().default(0),
+  themeTags: jsonb('theme_tags').$type<string[]>().notNull().default([]),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
@@ -189,6 +193,7 @@ export const galleryItems = pgTable('gallery_items', {
   authorUid: text('author_uid').notNull(),
   authorName: text('author_name').notNull(),
   status: text('status').notNull().default('publicado'),
+  themeTags: jsonb('theme_tags').$type<string[]>().notNull().default([]),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
@@ -721,6 +726,12 @@ export const chatRooms = pgTable(
     description: text('description').notNull().default(''),
     photoUrl: text('photo_url').notNull().default(''),
     inviteCode: text('invite_code').notNull().default(''),
+    inviteRevoked: boolean('invite_revoked').notNull().default(false),
+    groupCategory: text('group_category').notNull().default('trabajo'),
+    onlyAdminsSend: boolean('only_admins_send').notNull().default(false),
+    onlyAdminsEditInfo: boolean('only_admins_edit_info').notNull().default(true),
+    requireApproval: boolean('require_approval').notNull().default(false),
+    deletedAt: text('deleted_at').notNull().default(''),
     createdByUid: text('created_by_uid').notNull().default(''),
     disappearingSec: integer('disappearing_sec').notNull().default(0),
     commissionId: text('commission_id').notNull().default(''),
@@ -732,6 +743,22 @@ export const chatRooms = pgTable(
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (table) => [uniqueIndex('chat_rooms_direct_key_idx').on(table.directKey)]
+);
+
+// Solicitudes de ingreso a grupos con aprobación obligatoria
+export const chatJoinRequests = pgTable(
+  'chat_join_requests',
+  {
+    id: text('id').primaryKey(),
+    roomId: text('room_id').notNull(),
+    uid: text('uid').notNull(),
+    message: text('message').notNull().default(''),
+    status: text('status').notNull().default('pendiente'), // 'pendiente' | 'aprobada' | 'rechazada'
+    reviewedByUid: text('reviewed_by_uid').notNull().default(''),
+    reviewedAt: text('reviewed_at').notNull().default(''),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [index('chat_join_requests_room_status_idx').on(table.roomId, table.status)]
 );
 
 // Membresías de salas de chat (con rol admin/member, lectura, silencio y organización)
@@ -935,6 +962,8 @@ export const citizenAccounts = pgTable(
     reviewedByUid: text('reviewed_by_uid').notNull().default(''),
     reviewedByName: text('reviewed_by_name').notNull().default(''),
     reviewedAt: text('reviewed_at').notNull().default(''),
+    notifyOnReply: boolean('notify_on_reply').notNull().default(true),
+    notifyOnStatus: boolean('notify_on_status').notNull().default(true),
     deletedAt: text('deleted_at').notNull().default(''),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
@@ -1010,5 +1039,39 @@ export const citizenCases = pgTable(
     index('citizen_cases_status_idx').on(table.status),
   ]
 );
+
+// Programación de fechas para temas festivos y conmemorativos
+export const themeSchedules = pgTable('theme_schedules', {
+  id: text('id').primaryKey(),
+  themeId: text('theme_id').notNull(),
+  customThemeId: text('custom_theme_id').notNull().default(''),
+  startDate: text('start_date').notNull(),
+  endDate: text('end_date').notNull(),
+  priority: integer('priority').notNull().default(100),
+  enabled: boolean('enabled').notNull().default(true),
+  bannerOverride: text('banner_override').notNull().default(''),
+  greetingOverride: text('greeting_override').notNull().default(''),
+  createdByUid: text('created_by_uid').notNull().default(''),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// Temas festivos/institucionales personalizados creados desde el Editor del Portal
+export const customThemes = pgTable('custom_themes', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  subtitle: text('subtitle').notNull().default(''),
+  greeting: text('greeting').notNull().default(''),
+  ribbonText: text('ribbon_text').notNull().default(''),
+  primaryColor: text('primary_color').notNull().default('#047857'),
+  secondaryColor: text('secondary_color').notNull().default('#d97706'),
+  accentColor: text('accent_color').notNull().default('#047857'),
+  bannerImageUrl: text('banner_image_url').notNull().default(''),
+  patternId: text('pattern_id').notNull().default('none'),
+  ambientEffect: text('ambient_effect').notNull().default('none'),
+  createdByUid: text('created_by_uid').notNull().default(''),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
 
 

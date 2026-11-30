@@ -9,6 +9,7 @@ import {
   commissions,
   contactMessages,
   councilorHearts,
+  customThemes,
   deptOversight,
   deptProposals,
   deptReports,
@@ -19,8 +20,21 @@ import {
   portalSettings,
   publicCouncilors,
   surveyResponses,
+  themeSchedules,
   users,
 } from '../../db/schema.ts';
+import {
+  APP_DEFAULT_URGENCY,
+  APP_RELEASE_DATE,
+  APP_VERSION,
+  CHANGELOG_RELEASES,
+} from '../../lib/changelog.ts';
+import {
+  FESTIVE_THEMES,
+  getBogotaDateParts,
+  getUpcomingFestiveEvents,
+  resolveActiveThemeForDate,
+} from '../../lib/festiveThemes.ts';
 import { resolveHeartContext } from './councilorPublicProfiles.ts';
 import {
   hashEmail,
@@ -55,7 +69,12 @@ import {
 } from '../services/captchaAndRateLimit.ts';
 import { syncElectionsAndTransitionsIfNeeded } from '../services/roleTransitions.ts';
 import { syncUserChatMemberships } from '../services/chatSync.ts';
-import type { RoleLabel } from '../../types/cmj.ts';
+import type {
+  CustomFestiveTheme,
+  RoleLabel,
+  ThemeScheduleEntry,
+  UpdateUrgency,
+} from '../../types/cmj.ts';
 
 function sanitizePlainText(input: unknown, maxLen: number): string {
   return String(input || '')
@@ -101,8 +120,33 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
     res.json({ ok: true, dbConfigured });
   });
 
+  app.get('/api/version', (_req, res) => {
+    const rawUrgency = String(process.env.CMJ_UPDATE_URGENCY || APP_DEFAULT_URGENCY).trim();
+    const urgency: UpdateUrgency =
+      rawUrgency === 'critical' || rawUrgency === 'recommended' ? rawUrgency : 'normal';
+    const commitSha = String(
+      process.env.VERCEL_GIT_COMMIT_SHA || process.env.BUILD_ID || APP_VERSION
+    ).slice(0, 12);
+
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.json({
+      version: APP_VERSION,
+      buildId: `${APP_VERSION}-${commitSha}`,
+      releaseDate: APP_RELEASE_DATE,
+      minSupportedVersion: process.env.CMJ_MIN_SUPPORTED_VERSION || undefined,
+      urgency,
+      criticalMessage: process.env.CMJ_CRITICAL_UPDATE_MESSAGE || undefined,
+      changelog: CHANGELOG_RELEASES,
+    });
+  });
+
   app.use('/api', async (req, res, next) => {
-    if (req.path === '/health' || req.path === '/auth/logout' || req.path === '/citizen/logout') {
+    if (
+      req.path === '/health' ||
+      req.path === '/version' ||
+      req.path === '/auth/logout' ||
+      req.path === '/citizen/logout'
+    ) {
       next();
       return;
     }
@@ -893,6 +937,51 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
     res.json({ ok: true });
   });
 
+  app.get('/api/themes', async (_req, res) => {
+    try {
+      await ensureMinimalStructure();
+      const [settingsRows, scheduleRows, customRows] = await Promise.all([
+        db.select().from(portalSettings).where(eq(portalSettings.id, 'site_content')).limit(1),
+        db
+          .select()
+          .from(themeSchedules)
+          .orderBy(desc(themeSchedules.priority), desc(themeSchedules.createdAt)),
+        db.select().from(customThemes).orderBy(desc(customThemes.createdAt)),
+      ]);
+      const rawSettings = settingsRows[0] || null;
+      const typedSchedules = scheduleRows as ThemeScheduleEntry[];
+      const typedCustom = customRows as CustomFestiveTheme[];
+      const resolvedTheme = resolveActiveThemeForDate({
+        settings: rawSettings
+          ? {
+              activeTheme: rawSettings.activeTheme,
+              themeMode: (rawSettings.themeMode as 'manual' | 'auto' | 'programado') || 'manual',
+              showThemeCountdown: rawSettings.showThemeCountdown ?? true,
+            }
+          : null,
+        schedules: typedSchedules,
+        customThemes: typedCustom,
+      });
+      const { isoDate: todayIso } = getBogotaDateParts();
+      res.json({
+        todayBogota: todayIso,
+        resolvedTheme,
+        settings: {
+          activeTheme: rawSettings?.activeTheme || 'default',
+          themeMode: rawSettings?.themeMode || 'manual',
+          showThemeCountdown: rawSettings?.showThemeCountdown ?? true,
+        },
+        builtinThemes: FESTIVE_THEMES,
+        customThemes: typedCustom,
+        schedules: typedSchedules.filter((s) => s.enabled),
+        upcomingEvents: getUpcomingFestiveEvents(todayIso, 10),
+      });
+    } catch (error) {
+      console.error('Themes endpoint failed:', error);
+      res.status(500).json({ error: 'No fue posible consultar los temas del portal.' });
+    }
+  });
+
   app.get('/api/public/state', async (req, res) => {
     try {
       await ensureMinimalStructure();
@@ -913,6 +1002,8 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
         publicDeptReports,
         heartCountRows,
         myHeartRows,
+        themeScheduleRows,
+        customThemeRows,
       ] = await Promise.all([
         db.select().from(portalSettings).where(eq(portalSettings.id, 'site_content')).limit(1),
         db.select().from(commissions),
@@ -969,6 +1060,12 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
           .select({ councilorUid: councilorHearts.councilorUid })
           .from(councilorHearts)
           .where(eq(councilorHearts.voterKey, voterKey)),
+        db
+          .select()
+          .from(themeSchedules)
+          .where(eq(themeSchedules.enabled, true))
+          .orderBy(desc(themeSchedules.priority)),
+        db.select().from(customThemes).orderBy(desc(customThemes.createdAt)),
       ]);
 
       const heartCounts: Record<string, number> = {};
@@ -989,8 +1086,32 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
         history: [],
       }));
 
+      const rawSettings = settingsRows[0] || null;
+      const typedSchedules = themeScheduleRows as ThemeScheduleEntry[];
+      const typedCustom = customThemeRows as CustomFestiveTheme[];
+      const resolvedTheme = resolveActiveThemeForDate({
+        settings: rawSettings
+          ? {
+              activeTheme: rawSettings.activeTheme,
+              themeMode: (rawSettings.themeMode as 'manual' | 'auto' | 'programado') || 'manual',
+              showThemeCountdown: rawSettings.showThemeCountdown ?? true,
+            }
+          : null,
+        schedules: typedSchedules,
+        customThemes: typedCustom,
+      });
+
       res.json({
-        settings: settingsRows[0] || null,
+        settings: rawSettings
+          ? {
+              ...rawSettings,
+              themeMode: (rawSettings.themeMode as 'manual' | 'auto' | 'programado') || 'manual',
+              showThemeCountdown: rawSettings.showThemeCountdown ?? true,
+              resolvedTheme,
+            }
+          : null,
+        customThemes: typedCustom,
+        themeSchedules: typedSchedules,
         commissions: commRows.sort((a, b) => a.number - b.number),
         publicCouncilors: pubRows,
         newsEvents: newsRows,

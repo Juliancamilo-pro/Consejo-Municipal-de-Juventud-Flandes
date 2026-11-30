@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { CheckCircle2, Edit3, Newspaper, Plus, Save, Trash2 } from 'lucide-react';
 import { ApiRequestError, apiRequest } from '../../../lib/apiClient';
+import { FESTIVE_THEMES } from '../../../lib/festiveThemes';
 import { deleteStorageFile } from '../../../lib/storageUtils';
 import { useUnsavedChangesGuard } from '../../../lib/unsavedChanges';
 import type { Commission, NewsEvent, RoleLabel } from '../../../types/cmj';
@@ -42,6 +43,7 @@ export function NewsEventsTab({
   const [newsLocation, setNewsLocation] = useState('');
   const [newsCoverUrl, setNewsCoverUrl] = useState('');
   const [newsStoragePath, setNewsStoragePath] = useState('');
+  const [newsThemeTags, setNewsThemeTags] = useState<string[]>([]);
 
   // Filtros y paginación
   const [search, setSearch] = useState('');
@@ -63,6 +65,15 @@ export function NewsEventsTab({
   );
   const [editNewsCoverUrl, setEditNewsCoverUrl] = useState('');
   const [editNewsStoragePath, setEditNewsStoragePath] = useState('');
+  const [editNewsThemeTags, setEditNewsThemeTags] = useState<string[]>([]);
+
+  const selectableThemes = useMemo(
+    () => FESTIVE_THEMES.filter((t) => t.id !== 'default'),
+    []
+  );
+
+  const toggleThemeTag = (list: string[], id: string) =>
+    list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
 
   // Eliminar
   const [deleteTarget, setDeleteTarget] = useState<NewsEvent | null>(null);
@@ -109,6 +120,7 @@ export function NewsEventsTab({
           commissionId: newsComm,
           eventDate: newsDate,
           location: newsLocation.trim(),
+          themeTags: newsThemeTags,
           status: canPublishNews ? 'publicado' : 'pendiente',
         },
       });
@@ -127,6 +139,7 @@ export function NewsEventsTab({
       setNewsLocation('');
       setNewsCoverUrl('');
       setNewsStoragePath('');
+      setNewsThemeTags([]);
       setShowCreateForm(false);
       showToast(
         canPublishNews
@@ -153,6 +166,7 @@ export function NewsEventsTab({
     setEditNewsStatus(n.status);
     setEditNewsCoverUrl(n.coverUrl || '');
     setEditNewsStoragePath(n.storagePath || '');
+    setEditNewsThemeTags(Array.isArray(n.themeTags) ? n.themeTags : []);
   };
 
   const handleSaveEditNews = async (n: NewsEvent) => {
@@ -170,6 +184,7 @@ export function NewsEventsTab({
           location: editNewsLocation.trim(),
           coverUrl: editNewsCoverUrl,
           storagePath: editNewsStoragePath,
+          themeTags: editNewsThemeTags,
           ...(canPublishNews ? { status: editNewsStatus } : {}),
         },
       });
@@ -308,6 +323,30 @@ export function NewsEventsTab({
             placeholder="Desarrollo completo de la noticia o evento..."
             className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs"
           />
+          <div className="space-y-1.5">
+            <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+              Destacar en fechas / temas festivos (opcional):
+            </p>
+            <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
+              {selectableThemes.map((t) => {
+                const selected = newsThemeTags.includes(t.id);
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setNewsThemeTags((prev) => toggleThemeTag(prev, t.id))}
+                    className={`rounded-lg border px-2 py-1 text-[11px] font-medium cursor-pointer transition-colors ${
+                      selected
+                        ? 'border-[var(--cmj-accent)] bg-[var(--cmj-accent)] text-[var(--cmj-accent-contrast)]'
+                        : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {t.emoji} {t.name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
           <MediaUploader
             storageFolder="public/news"
             imagePreset="cover"
@@ -321,7 +360,7 @@ export function NewsEventsTab({
           />
           <button
             type="submit"
-            className="min-h-[40px] rounded-xl bg-emerald-700 px-5 py-2.5 text-xs font-semibold text-white hover:bg-emerald-800 cursor-pointer whitespace-nowrap"
+            className="min-h-[40px] rounded-xl bg-[var(--cmj-accent)] px-5 py-2.5 text-xs font-semibold text-[var(--cmj-accent-contrast)] hover:bg-[var(--cmj-accent-strong)] cursor-pointer whitespace-nowrap"
           >
             {canPublishNews ? 'Publicar ahora' : 'Enviar para aprobación'}
           </button>
@@ -424,6 +463,32 @@ export function NewsEventsTab({
                       placeholder="Contenido completo"
                       className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs"
                     />
+                    <div className="space-y-1">
+                      <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                        Temas relacionados:
+                      </p>
+                      <div className="flex flex-wrap gap-1 max-h-24 overflow-y-auto">
+                        {selectableThemes.map((t) => {
+                          const selected = editNewsThemeTags.includes(t.id);
+                          return (
+                            <button
+                              key={t.id}
+                              type="button"
+                              onClick={() =>
+                                setEditNewsThemeTags((prev) => toggleThemeTag(prev, t.id))
+                              }
+                              className={`rounded-lg border px-2 py-0.5 text-[11px] font-medium cursor-pointer ${
+                                selected
+                                  ? 'border-[var(--cmj-accent)] bg-[var(--cmj-accent)] text-[var(--cmj-accent-contrast)]'
+                                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                              }`}
+                            >
+                              {t.emoji} {t.name}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         {canPublishNews && (

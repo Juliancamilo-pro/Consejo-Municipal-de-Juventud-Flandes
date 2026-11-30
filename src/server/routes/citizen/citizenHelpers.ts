@@ -88,6 +88,8 @@ export function serializeCitizenAccount(row: typeof citizenAccounts.$inferSelect
     suspensionReason: row.suspensionReason,
     reviewedByName: row.reviewedByName || undefined,
     reviewedAt: row.reviewedAt || undefined,
+    notifyOnReply: row.notifyOnReply !== false,
+    notifyOnStatus: row.notifyOnStatus !== false,
     createdAt: new Date(row.createdAt).toISOString(),
     updatedAt: row.updatedAt ? new Date(row.updatedAt).toISOString() : undefined,
   };

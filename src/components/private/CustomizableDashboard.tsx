@@ -1,33 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import {
-  ArrowDown,
-  ArrowUp,
-  Bell,
-  Building2,
-  CalendarClock,
-  CheckCircle2,
-  ClipboardCheck,
-  Download,
-  Eye,
-  EyeOff,
-  FileCheck2,
-  FileSpreadsheet,
-  FolderKanban,
-  Lightbulb,
-  Plus,
-  RotateCcw,
-  SlidersHorizontal,
-  Sparkles,
-  Upload,
-  Users,
-  Vote,
-  X,
-} from 'lucide-react';
+import { Download, Eye, EyeOff, RotateCcw, SlidersHorizontal, X } from 'lucide-react';
 import { ApiRequestError, apiRequest } from '../../lib/apiClient';
 import { exportStyledWorkbook } from '../../lib/excelExport';
+import { getBogotaDayKey } from '../../lib/formatters';
 import type {
   AffiliationType,
+  AuditLog,
   Commission,
   CommissionTask,
   Commitment,
@@ -46,133 +25,57 @@ import type {
 import { useToast } from '../ToastProvider';
 import { AnimatedCounter } from '../ui/AnimatedPrimitives';
 import { usePermissions } from './PermissionGate';
+import {
+  ChatUnreadWidget,
+  CitizenCasesWidget,
+  CommissionsActivityWidget,
+  CommitmentsWidget,
+  DashboardWidgetCard,
+  NotificationsWidget,
+  RecentActivityWidget,
+  RoleQuickActionsWidget,
+  SessionsWidget,
+  WIDGET_META,
+} from './dashboard/DashboardWidgets';
 
 const DEFAULT_PREFS: DashboardPreferences = {
-  order: ['role_panel', 'commitments', 'sessions', 'notifications', 'commissions_activity'],
+  order: [
+    'role_panel',
+    'chat_unread',
+    'commitments',
+    'sessions',
+    'citizen_cases',
+    'notifications',
+    'commissions_activity',
+    'recent_activity',
+  ],
   hidden: [],
   density: 'comodo',
 };
 
-const WIDGET_META: Record<
-  DashboardWidgetId,
-  { title: string; subtitle: string; icon: React.ReactNode }
-> = {
-  role_panel: {
-    title: 'Panel de Gestión según tu Cargo',
-    subtitle: 'Acciones rápidas y atribuciones de tu rol en el CMJ Flandes',
-    icon: <Sparkles className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />,
-  },
-  commitments: {
-    title: 'Mis Compromisos',
-    subtitle: 'Seguimiento de tareas asignadas y cumplimiento',
-    icon: <ClipboardCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />,
-  },
-  sessions: {
-    title: 'Próximas Sesiones',
-    subtitle: 'Plenarias, comisiones y mesa directiva programadas',
-    icon: <CalendarClock className="h-4 w-4 text-blue-600 dark:text-cyan-400" />,
-  },
-  notifications: {
-    title: 'Alertas y Pendientes',
-    subtitle: 'Votaciones abiertas, aprobaciones y avisos de tu cuenta',
-    icon: <Bell className="h-4 w-4 text-amber-600 dark:text-amber-400" />,
-  },
-  commissions_activity: {
-    title: 'Actividad en Comisiones',
-    subtitle: 'Avance real de tareas, plan de trabajo y evidencias',
-    icon: <FolderKanban className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />,
-  },
-};
-
-function DashboardWidgetCard({
-  widgetId,
-  density,
-  customizing,
-  canMoveUp,
-  canMoveDown,
-  onMove,
-  onHide,
-  children,
-  actionSlot,
-}: {
-  widgetId: DashboardWidgetId;
-  density: 'comodo' | 'compacto';
-  customizing: boolean;
-  canMoveUp: boolean;
-  canMoveDown: boolean;
-  onMove: (dir: -1 | 1) => void;
-  onHide: () => void;
-  children: React.ReactNode;
-  actionSlot?: React.ReactNode;
-}) {
-  const meta = WIDGET_META[widgetId];
-  return (
-    <motion.div
-      layout
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, scale: 0.98 }}
-      transition={{ duration: 0.2 }}
-      className={`rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm ${
-        density === 'compacto' ? 'p-4' : 'p-6'
-      }`}
-    >
-      <div className="flex items-start justify-between gap-3 mb-4">
-        <div className="flex items-start gap-3 min-w-0">
-          <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-100 dark:bg-slate-800">
-            {meta.icon}
-          </div>
-          <div className="min-w-0">
-            <h3 className="text-base font-bold text-slate-900 dark:text-white truncate">
-              {meta.title}
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-              {meta.subtitle}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-1.5 shrink-0">
-          {actionSlot}
-          {customizing && (
-            <div className="flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-1">
-              <button
-                type="button"
-                disabled={!canMoveUp}
-                onClick={() => onMove(-1)}
-                title="Subir bloque"
-                aria-label="Subir bloque"
-                className="rounded-lg p-1.5 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700 disabled:opacity-30 cursor-pointer"
-              >
-                <ArrowUp className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                disabled={!canMoveDown}
-                onClick={() => onMove(1)}
-                title="Bajar bloque"
-                aria-label="Bajar bloque"
-                className="rounded-lg p-1.5 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700 disabled:opacity-30 cursor-pointer"
-              >
-                <ArrowDown className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={onHide}
-                title="Ocultar bloque"
-                aria-label="Ocultar bloque"
-                className="rounded-lg p-1.5 text-rose-500 hover:bg-white dark:hover:bg-slate-700 cursor-pointer"
-              >
-                <EyeOff className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {children}
-    </motion.div>
-  );
+function mergeSavedPrefs(raw: string | null): DashboardPreferences {
+  if (!raw) return DEFAULT_PREFS;
+  try {
+    const parsed = JSON.parse(raw) as Partial<DashboardPreferences>;
+    if (!Array.isArray(parsed.order)) return DEFAULT_PREFS;
+    const validSet = new Set(Object.keys(WIDGET_META) as DashboardWidgetId[]);
+    const normalizedOrder = parsed.order.filter((id): id is DashboardWidgetId =>
+      validSet.has(id as DashboardWidgetId)
+    );
+    const missing = DEFAULT_PREFS.order.filter((id) => !normalizedOrder.includes(id));
+    const hidden = Array.isArray(parsed.hidden)
+      ? parsed.hidden.filter((id): id is DashboardWidgetId =>
+          validSet.has(id as DashboardWidgetId)
+        )
+      : [];
+    return {
+      order: [...normalizedOrder, ...missing],
+      hidden,
+      density: parsed.density === 'compacto' ? 'compacto' : 'comodo',
+    };
+  } catch {
+    return DEFAULT_PREFS;
+  }
 }
 
 export function CustomizableDashboard({
@@ -193,6 +96,8 @@ export function CustomizableDashboard({
   galleryItems,
   workPlans,
   contactMessages,
+  chatUnreadCount = 0,
+  auditLogs = [],
   onNavigate,
   onOpenPasswordChange,
 }: {
@@ -213,6 +118,8 @@ export function CustomizableDashboard({
   galleryItems: GalleryItem[];
   workPlans: WorkPlanItem[];
   contactMessages: ContactMessage[];
+  chatUnreadCount?: number;
+  auditLogs?: AuditLog[];
   onNavigate: (mod: PrivateModule) => void;
   onOpenPasswordChange: () => void;
 }) {
@@ -222,15 +129,10 @@ export function CustomizableDashboard({
 
   const [prefs, setPrefs] = useState<DashboardPreferences>(() => {
     try {
-      const raw = localStorage.getItem(storageKey);
-      if (raw) {
-        const parsed = JSON.parse(raw) as DashboardPreferences;
-        if (Array.isArray(parsed.order)) return parsed;
-      }
+      return mergeSavedPrefs(localStorage.getItem(storageKey));
     } catch {
-      // ignore
+      return DEFAULT_PREFS;
     }
-    return DEFAULT_PREFS;
   });
 
   const [customizing, setCustomizing] = useState(false);
@@ -247,6 +149,8 @@ export function CustomizableDashboard({
   const canEditAllCommitments = can('compromisos.editar_todos');
   const canUpdateOwnCommitment = can('compromisos.actualizar_propio');
   const canExportSummary = can('planillas.exportar') || can('comision.reportes_exportar');
+  const canUseChat = can('chat.usar');
+  const canViewAudit = can('auditoria.ver');
   const myCommission = commissions.find((c) => c.id === commissionId);
   const visibleWidgets = prefs.order.filter((id) => !prefs.hidden.includes(id));
 
@@ -446,7 +350,7 @@ export function CustomizableDashboard({
   const handleExportExecutiveSummary = async () => {
     setExporting(true);
     try {
-      const dateTag = new Date().toISOString().slice(0, 10);
+      const dateTag = getBogotaDayKey(new Date()) || new Date().toISOString().slice(0, 10);
       await exportStyledWorkbook({
         fileName: `CMJ_Flandes_Resumen_Ejecutivo_${dateTag}.xlsx`,
         reportTitle: 'Resumen Ejecutivo de Gestión CMJ',
@@ -549,7 +453,7 @@ export function CustomizableDashboard({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-sm">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
         <div className="min-w-0">
           <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
             {roleLabel} · {myCommission ? myCommission.name : 'Sin comisión asignada'}
@@ -685,9 +589,8 @@ export function CustomizableDashboard({
         )}
       </AnimatePresence>
 
-      {/* KPIs reales calculados de la base de datos */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
             Compromisos activos
           </p>
@@ -695,7 +598,7 @@ export function CustomizableDashboard({
             <AnimatedCounter value={myCommitments.filter((c) => c.status !== 'cumplido').length} />
           </p>
         </div>
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
             Sesiones activas / próx.
           </p>
@@ -703,7 +606,7 @@ export function CustomizableDashboard({
             <AnimatedCounter value={upcomingSessions.length} />
           </p>
         </div>
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
             Votaciones abiertas
           </p>
@@ -711,7 +614,7 @@ export function CustomizableDashboard({
             <AnimatedCounter value={votes.filter((v) => v.status === 'abierta').length} />
           </p>
         </div>
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
             Mi asistencia registrada
           </p>
@@ -723,308 +626,63 @@ export function CustomizableDashboard({
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {visibleWidgets.map((widgetId) => {
+          const idx = prefs.order.indexOf(widgetId);
+          const commonProps = {
+            widgetId,
+            density: prefs.density,
+            customizing,
+            canMoveUp: idx > 0,
+            canMoveDown: idx < prefs.order.length - 1,
+            onMove: (d: -1 | 1) => moveWidget(widgetId, d),
+            onHide: () => toggleVisibility(widgetId),
+          };
+
           if (widgetId === 'role_panel') {
             return (
               <div key={widgetId} className="lg:col-span-2">
-                <DashboardWidgetCard
-                  widgetId={widgetId}
-                  density={prefs.density}
-                  customizing={customizing}
-                  canMoveUp={prefs.order.indexOf(widgetId) > 0}
-                  canMoveDown={prefs.order.indexOf(widgetId) < prefs.order.length - 1}
-                  onMove={(d) => moveWidget(widgetId, d)}
-                  onHide={() => toggleVisibility(widgetId)}
-                >
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                    {roleLabel === 'Presidente' && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => onNavigate('sesiones')}
-                          className="flex items-center gap-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 p-4 text-left transition-colors cursor-pointer"
-                        >
-                          <CalendarClock className="h-5 w-5 text-blue-600 shrink-0" />
-                          <div className="min-w-0">
-                            <p className="text-sm font-bold text-slate-900 dark:text-white">
-                              Convocar sesión
-                            </p>
-                            <p className="text-xs text-slate-500 truncate">Presidir y fijar agenda</p>
-                          </div>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onNavigate('documentos')}
-                          className="flex items-center gap-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 p-4 text-left transition-colors cursor-pointer"
-                        >
-                          <FileCheck2 className="h-5 w-5 text-emerald-600 shrink-0" />
-                          <div className="min-w-0">
-                            <p className="text-sm font-bold text-slate-900 dark:text-white">
-                              Aprobar oficios y actas
-                            </p>
-                            <p className="text-xs text-slate-500 font-mono-num">
-                              {documents.filter((d) => !d.approvedByPresidente).length} pendientes
-                            </p>
-                          </div>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onNavigate('portal_editor')}
-                          className="flex items-center gap-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 p-4 text-left transition-colors cursor-pointer"
-                        >
-                          <Sparkles className="h-5 w-5 text-pink-600 shrink-0" />
-                          <div className="min-w-0">
-                            <p className="text-sm font-bold text-slate-900 dark:text-white">
-                              Aprobar publicaciones
-                            </p>
-                            <p className="text-xs text-slate-500 truncate">Noticias y temas del portal</p>
-                          </div>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onNavigate('planillas')}
-                          className="flex items-center gap-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 p-4 text-left transition-colors cursor-pointer"
-                        >
-                          <FileSpreadsheet className="h-5 w-5 text-amber-600 shrink-0" />
-                          <div className="min-w-0">
-                            <p className="text-sm font-bold text-slate-900 dark:text-white">
-                              Planillas y Excel
-                            </p>
-                            <p className="text-xs text-slate-500 truncate">Asistencia, votos y matriz</p>
-                          </div>
-                        </button>
-                      </>
-                    )}
-
-                    {roleLabel === 'Vicepresidente' && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => onNavigate('comisiones')}
-                          className="flex items-center gap-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 p-4 text-left transition-colors cursor-pointer"
-                        >
-                          <FolderKanban className="h-5 w-5 text-blue-600 shrink-0" />
-                          <div className="min-w-0">
-                            <p className="text-sm font-bold text-slate-900 dark:text-white">
-                              Supervisar comisiones
-                            </p>
-                            <p className="text-xs text-slate-500 truncate">Avance de Comisiones 1 a 5</p>
-                          </div>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onNavigate('votaciones')}
-                          className="flex items-center gap-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 p-4 text-left transition-colors cursor-pointer"
-                        >
-                          <ClipboardCheck className="h-5 w-5 text-emerald-600 shrink-0" />
-                          <div className="min-w-0">
-                            <p className="text-sm font-bold text-slate-900 dark:text-white">
-                              Control de compromisos
-                            </p>
-                            <p className="text-xs text-slate-500 truncate">Seguimiento por responsable</p>
-                          </div>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onNavigate('planillas')}
-                          className="flex items-center gap-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 p-4 text-left transition-colors cursor-pointer"
-                        >
-                          <FileSpreadsheet className="h-5 w-5 text-indigo-600 shrink-0" />
-                          <div className="min-w-0">
-                            <p className="text-sm font-bold text-slate-900 dark:text-white">
-                              Planillas consolidadas
-                            </p>
-                            <p className="text-xs text-slate-500 truncate">Exportar reportes XLSX/PDF</p>
-                          </div>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onNavigate('sesiones')}
-                          className="flex items-center gap-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 p-4 text-left transition-colors cursor-pointer"
-                        >
-                          <CalendarClock className="h-5 w-5 text-pink-600 shrink-0" />
-                          <div className="min-w-0">
-                            <p className="text-sm font-bold text-slate-900 dark:text-white">
-                              Apoyar sesiones
-                            </p>
-                            <p className="text-xs text-slate-500 truncate">Asistencia y reemplazo</p>
-                          </div>
-                        </button>
-                      </>
-                    )}
-
-                    {roleLabel === 'Secretario' && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => onNavigate('usuarios')}
-                          className="flex items-center gap-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 p-4 text-left transition-colors cursor-pointer"
-                        >
-                          <Users className="h-5 w-5 text-blue-600 shrink-0" />
-                          <div className="min-w-0">
-                            <p className="text-sm font-bold text-slate-900 dark:text-white">
-                              Usuarios y Mesa
-                            </p>
-                            <p className="text-xs text-slate-500 truncate">Directorio y claves</p>
-                          </div>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onNavigate('actas')}
-                          className="flex items-center gap-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 p-4 text-left transition-colors cursor-pointer"
-                        >
-                          <ClipboardCheck className="h-5 w-5 text-emerald-600 shrink-0" />
-                          <div className="min-w-0">
-                            <p className="text-sm font-bold text-slate-900 dark:text-white">
-                              Actas y asistencia
-                            </p>
-                            <p className="text-xs text-slate-500 truncate">Quórum y firma digital</p>
-                          </div>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onNavigate('planillas')}
-                          className="flex items-center gap-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 p-4 text-left transition-colors cursor-pointer"
-                        >
-                          <FileSpreadsheet className="h-5 w-5 text-amber-600 shrink-0" />
-                          <div className="min-w-0">
-                            <p className="text-sm font-bold text-slate-900 dark:text-white">
-                              Planillas e Importar
-                            </p>
-                            <p className="text-xs text-slate-500 truncate">Matrices Excel y CSV</p>
-                          </div>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onNavigate('portal_editor')}
-                          className="flex items-center gap-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 p-4 text-left transition-colors cursor-pointer"
-                        >
-                          <Plus className="h-5 w-5 text-pink-600 shrink-0" />
-                          <div className="min-w-0">
-                            <p className="text-sm font-bold text-slate-900 dark:text-white">
-                              Editor del Portal
-                            </p>
-                            <p className="text-xs text-slate-500 truncate">Noticias, galería y temas</p>
-                          </div>
-                        </button>
-                      </>
-                    )}
-
-                    {roleLabel === 'Consejero Departamental' && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => onNavigate('departamental')}
-                          className="flex items-center gap-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 hover:bg-purple-50 dark:hover:bg-purple-950/30 p-4 text-left transition-colors cursor-pointer"
-                        >
-                          <Building2 className="h-5 w-5 text-purple-600 shrink-0" />
-                          <div className="min-w-0">
-                            <p className="text-sm font-bold text-slate-900 dark:text-white">
-                              Gestión Departamental
-                            </p>
-                            <p className="text-xs text-slate-500 truncate">Propuestas, veeduría e informes</p>
-                          </div>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onNavigate('sesiones')}
-                          className="flex items-center gap-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 p-4 text-left transition-colors cursor-pointer"
-                        >
-                          <CalendarClock className="h-5 w-5 text-blue-600 shrink-0" />
-                          <div className="min-w-0">
-                            <p className="text-sm font-bold text-slate-900 dark:text-white">
-                              Proponer punto en sesión
-                            </p>
-                            <p className="text-xs text-slate-500 truncate">Orden del día y asistencia</p>
-                          </div>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onNavigate('votaciones')}
-                          className="flex items-center gap-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 p-4 text-left transition-colors cursor-pointer"
-                        >
-                          <Vote className="h-5 w-5 text-emerald-600 shrink-0" />
-                          <div className="min-w-0">
-                            <p className="text-sm font-bold text-slate-900 dark:text-white">
-                              Votaciones
-                            </p>
-                            <p className="text-xs text-slate-500 truncate">Participa en decisiones</p>
-                          </div>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onNavigate('buzon')}
-                          className="flex items-center gap-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 p-4 text-left transition-colors cursor-pointer"
-                        >
-                          <Lightbulb className="h-5 w-5 text-amber-600 shrink-0" />
-                          <div className="min-w-0">
-                            <p className="text-sm font-bold text-slate-900 dark:text-white">
-                              Banco de ideas
-                            </p>
-                            <p className="text-xs text-slate-500 truncate">Iniciativas y estrategias</p>
-                          </div>
-                        </button>
-                      </>
-                    )}
-
-                    {roleLabel === 'Consejero' && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => onNavigate('comisiones')}
-                          className="flex items-center gap-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 p-4 text-left transition-colors cursor-pointer"
-                        >
-                          <Upload className="h-5 w-5 text-blue-600 shrink-0" />
-                          <div className="min-w-0">
-                            <p className="text-sm font-bold text-slate-900 dark:text-white">
-                              Mi comisión y tareas
-                            </p>
-                            <p className="text-xs text-slate-500 truncate">Evidencias y entregas</p>
-                          </div>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onNavigate('votaciones')}
-                          className="flex items-center gap-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 p-4 text-left transition-colors cursor-pointer"
-                        >
-                          <Vote className="h-5 w-5 text-emerald-600 shrink-0" />
-                          <div className="min-w-0">
-                            <p className="text-sm font-bold text-slate-900 dark:text-white">
-                              Votaciones
-                            </p>
-                            <p className="text-xs text-slate-500 truncate">Participa en decisiones</p>
-                          </div>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onNavigate('buzon')}
-                          className="flex items-center gap-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 p-4 text-left transition-colors cursor-pointer"
-                        >
-                          <Lightbulb className="h-5 w-5 text-amber-600 shrink-0" />
-                          <div className="min-w-0">
-                            <p className="text-sm font-bold text-slate-900 dark:text-white">
-                              Banco de ideas
-                            </p>
-                            <p className="text-xs text-slate-500 truncate">Propón iniciativas nuevas</p>
-                          </div>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onNavigate('sesiones')}
-                          className="flex items-center gap-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 p-4 text-left transition-colors cursor-pointer"
-                        >
-                          <CalendarClock className="h-5 w-5 text-pink-600 shrink-0" />
-                          <div className="min-w-0">
-                            <p className="text-sm font-bold text-slate-900 dark:text-white">
-                              Sesiones y asistencia
-                            </p>
-                            <p className="text-xs text-slate-500 truncate">Registrar ingreso QR</p>
-                          </div>
-                        </button>
-                      </>
-                    )}
-                  </div>
+                <DashboardWidgetCard {...commonProps}>
+                  <RoleQuickActionsWidget
+                    roleLabel={roleLabel}
+                    documents={documents}
+                    onNavigate={onNavigate}
+                  />
                 </DashboardWidgetCard>
               </div>
+            );
+          }
+
+          if (widgetId === 'chat_unread') {
+            return (
+              <DashboardWidgetCard key={widgetId} {...commonProps}>
+                <ChatUnreadWidget
+                  unreadCount={chatUnreadCount}
+                  canUseChat={canUseChat}
+                  onNavigate={onNavigate}
+                />
+              </DashboardWidgetCard>
+            );
+          }
+
+          if (widgetId === 'citizen_cases') {
+            return (
+              <DashboardWidgetCard key={widgetId} {...commonProps}>
+                <CitizenCasesWidget
+                  contactMessages={contactMessages}
+                  onNavigate={onNavigate}
+                />
+              </DashboardWidgetCard>
+            );
+          }
+
+          if (widgetId === 'recent_activity') {
+            return (
+              <DashboardWidgetCard key={widgetId} {...commonProps}>
+                <RecentActivityWidget
+                  auditLogs={auditLogs}
+                  canViewAudit={canViewAudit}
+                  onNavigate={onNavigate}
+                />
+              </DashboardWidgetCard>
             );
           }
 
@@ -1032,13 +690,7 @@ export function CustomizableDashboard({
             return (
               <DashboardWidgetCard
                 key={widgetId}
-                widgetId={widgetId}
-                density={prefs.density}
-                customizing={customizing}
-                canMoveUp={prefs.order.indexOf(widgetId) > 0}
-                canMoveDown={prefs.order.indexOf(widgetId) < prefs.order.length - 1}
-                onMove={(d) => moveWidget(widgetId, d)}
-                onHide={() => toggleVisibility(widgetId)}
+                {...commonProps}
                 actionSlot={
                   <button
                     type="button"
@@ -1049,68 +701,13 @@ export function CustomizableDashboard({
                   </button>
                 }
               >
-                {myCommitments.length === 0 ? (
-                  <p className="text-sm text-slate-500 py-6 text-center">
-                    No tienes compromisos asignados por ahora.
-                  </p>
-                ) : (
-                  <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {myCommitments.map((c) => {
-                      const canToggle =
-                        canEditAllCommitments ||
-                        (c.responsibleUid === uid && canUpdateOwnCommitment);
-                      return (
-                        <div
-                          key={c.id}
-                          className="py-3 first:pt-0 last:pb-0 flex items-start justify-between gap-3"
-                        >
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-2">
-                              <button
-                                type="button"
-                                disabled={!canToggle}
-                                onClick={() => handleToggleCommitmentDone(c)}
-                                title={canToggle ? 'Cambiar estado' : 'Solo lectura'}
-                                aria-label={`Marcar compromiso ${c.title}`}
-                                className={`shrink-0 rounded-full p-0.5 transition-colors ${
-                                  canToggle ? 'cursor-pointer' : 'cursor-not-allowed opacity-50'
-                                } ${
-                                  c.status === 'cumplido'
-                                    ? 'text-emerald-600 dark:text-emerald-400'
-                                    : 'text-slate-300 dark:text-slate-600 hover:text-emerald-600'
-                                }`}
-                              >
-                                <CheckCircle2 className="h-5 w-5" />
-                              </button>
-                              <p
-                                className={`text-sm font-semibold truncate ${
-                                  c.status === 'cumplido'
-                                    ? 'line-through text-slate-400'
-                                    : 'text-slate-900 dark:text-white'
-                                }`}
-                              >
-                                {c.title}
-                              </p>
-                            </div>
-                          <div className="mt-1 pl-7 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
-                            <span>{c.responsibleName}</span>
-                            {c.dueDate && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span className="font-mono-num">Límite: {c.dueDate}</span>
-                              </>
-                            )}
-                            <span aria-hidden="true">·</span>
-                            <span className="font-mono-num font-semibold text-emerald-700 dark:text-emerald-400">
-                              {c.progress}%
-                            </span>
-                          </div>
-                        </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
+                <CommitmentsWidget
+                  uid={uid}
+                  commitments={myCommitments}
+                  canEditAll={canEditAllCommitments}
+                  canUpdateOwn={canUpdateOwnCommitment}
+                  onToggleDone={handleToggleCommitmentDone}
+                />
               </DashboardWidgetCard>
             );
           }
@@ -1119,13 +716,7 @@ export function CustomizableDashboard({
             return (
               <DashboardWidgetCard
                 key={widgetId}
-                widgetId={widgetId}
-                density={prefs.density}
-                customizing={customizing}
-                canMoveUp={prefs.order.indexOf(widgetId) > 0}
-                canMoveDown={prefs.order.indexOf(widgetId) < prefs.order.length - 1}
-                onMove={(d) => moveWidget(widgetId, d)}
-                onHide={() => toggleVisibility(widgetId)}
+                {...commonProps}
                 actionSlot={
                   <button
                     type="button"
@@ -1136,80 +727,15 @@ export function CustomizableDashboard({
                   </button>
                 }
               >
-                {upcomingSessions.length === 0 ? (
-                  <p className="text-sm text-slate-500 py-6 text-center">
-                    No hay sesiones próximas programadas.
-                  </p>
-                ) : (
-                  <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {upcomingSessions.map((ses) => (
-                      <div
-                        key={ses.id}
-                        className="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-3"
-                      >
-                        <div className="min-w-0">
-                          <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
-                            {ses.sessionType} · <span className="font-mono-num">{ses.dateIso}</span>
-                          </p>
-                          <p className="mt-0.5 text-sm font-bold text-slate-900 dark:text-white truncate">
-                            {ses.title}
-                          </p>
-                          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 truncate">
-                            {ses.timeRange ? `${ses.timeRange} · ` : ''}
-                            {ses.location}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => onNavigate('sesiones')}
-                          className="shrink-0 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap"
-                        >
-                          Detalle
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
+                <SessionsWidget sessions={upcomingSessions} onNavigate={onNavigate} />
               </DashboardWidgetCard>
             );
           }
 
           if (widgetId === 'notifications') {
             return (
-              <DashboardWidgetCard
-                key={widgetId}
-                widgetId={widgetId}
-                density={prefs.density}
-                customizing={customizing}
-                canMoveUp={prefs.order.indexOf(widgetId) > 0}
-                canMoveDown={prefs.order.indexOf(widgetId) < prefs.order.length - 1}
-                onMove={(d) => moveWidget(widgetId, d)}
-                onHide={() => toggleVisibility(widgetId)}
-              >
-                <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {notifications.map((n) => (
-                    <div
-                      key={n.id}
-                      className="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-3"
-                    >
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-slate-900 dark:text-white">
-                          {n.title}
-                        </p>
-                        <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                          {n.detail}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={n.onClick}
-                        className="shrink-0 rounded-xl bg-slate-900 dark:bg-slate-100 px-3 py-1.5 text-xs font-semibold text-white dark:text-slate-900 hover:opacity-90 cursor-pointer whitespace-nowrap"
-                      >
-                        {n.actionLabel}
-                      </button>
-                    </div>
-                  ))}
-                </div>
+              <DashboardWidgetCard key={widgetId} {...commonProps}>
+                <NotificationsWidget items={notifications} />
               </DashboardWidgetCard>
             );
           }
@@ -1217,13 +743,7 @@ export function CustomizableDashboard({
           return (
             <DashboardWidgetCard
               key={widgetId}
-              widgetId={widgetId}
-              density={prefs.density}
-              customizing={customizing}
-              canMoveUp={prefs.order.indexOf(widgetId) > 0}
-              canMoveDown={prefs.order.indexOf(widgetId) < prefs.order.length - 1}
-              onMove={(d) => moveWidget(widgetId, d)}
-              onHide={() => toggleVisibility(widgetId)}
+              {...commonProps}
               actionSlot={
                 <button
                   type="button"
@@ -1234,37 +754,10 @@ export function CustomizableDashboard({
                 </button>
               }
             >
-              <div className="space-y-3.5">
-                {commissionMetrics.map(({ comm, tasksCount, evidCount, avgProgress }) => {
-                  const isMine = comm.id === commissionId;
-                  return (
-                    <div key={comm.id} className="space-y-1.5">
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="font-semibold text-slate-800 dark:text-slate-100 truncate">
-                          {comm.name}
-                          {isMine && (
-                            <span className="ml-1.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
-                              (Tu comisión)
-                            </span>
-                          )}
-                        </span>
-                        <span className="font-mono-num text-slate-500 shrink-0">
-                          {avgProgress}% · {tasksCount} tareas · {evidCount} evid.
-                        </span>
-                      </div>
-                      <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                        <div
-                          className="h-full rounded-full transition-all duration-500"
-                          style={{
-                            width: `${avgProgress}%`,
-                            backgroundColor: comm.accentColor || '#047857',
-                          }}
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+              <CommissionsActivityWidget
+                commissionId={commissionId}
+                metrics={commissionMetrics}
+              />
             </DashboardWidgetCard>
           );
         })}

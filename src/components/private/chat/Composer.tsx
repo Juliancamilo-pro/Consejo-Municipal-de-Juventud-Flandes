@@ -26,6 +26,7 @@ import {
   processImageWithPreset,
   validateFileMagicBytes,
 } from '../../../lib/mediaProcessor';
+import { registerDraftFlusher, useBusyActivityGuard } from '../../../lib/unsavedChanges';
 import type {
   ChatAttachment,
   ChatContactData,
@@ -101,6 +102,8 @@ export function Composer({
   roomLeft = false,
   blockedByMe = false,
   blockedMe = false,
+  onlyAdminsSend = false,
+  isAdminInGroup = false,
   onUnblock,
   disappearingSec = 0,
   onDraftChange,
@@ -119,6 +122,7 @@ export function Composer({
     attachments: ChatAttachment[];
     replyToId?: string;
     mentions: string[];
+    mentionAll?: boolean;
     viewOnce?: boolean;
     pollData?: { question: string; options: string[]; allowMultiple: boolean };
     locationData?: ChatLocationData;
@@ -134,6 +138,8 @@ export function Composer({
   roomLeft?: boolean;
   blockedByMe?: boolean;
   blockedMe?: boolean;
+  onlyAdminsSend?: boolean;
+  isAdminInGroup?: boolean;
   onUnblock?: () => Promise<void>;
   disappearingSec?: number;
   onDraftChange?: (roomId: string, text: string) => void;
@@ -141,6 +147,7 @@ export function Composer({
   const [text, setText] = useState(() => readChatDraft(myUid, roomId));
   const [pendingUploads, setPendingUploads] = useState<PendingUploadItem[]>([]);
   const [selectedMentions, setSelectedMentions] = useState<Record<string, string>>({});
+  const [mentionAllSelected, setMentionAllSelected] = useState(false);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
   const [quickRepliesOpen, setQuickRepliesOpen] = useState(false);
@@ -171,6 +178,9 @@ export function Composer({
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const lastTypingPingRef = useRef<number>(0);
 
+  const onDraftChangeRef = useRef(onDraftChange);
+  onDraftChangeRef.current = onDraftChange;
+
   // Al cambiar de sala: restaurar borrador local y limpiar colas temporales
   useEffect(() => {
     setPendingUploads((prev) => {
@@ -188,18 +198,35 @@ export function Composer({
     setRecordingVoice(false);
     setViewOnce(false);
     setMentionQuery(null);
+    setMentionAllSelected(false);
     setStagedFiles(null);
     setLinkPreview(null);
     lastFetchedUrlRef.current = '';
     dismissedUrlsRef.current.clear();
   }, [roomId, myUid]);
 
+  const textRef = useRef(text);
+  textRef.current = text;
+
+  const hasActiveUpload = pendingUploads.some(
+    (p) => p.status === 'uploading' || p.status === 'processing'
+  );
+  useBusyActivityGuard('chat-composer-busy', recordingVoice || hasActiveUpload);
+
+  useEffect(() => {
+    return registerDraftFlusher('chat-composer-draft', () => {
+      if (!editingMessage) {
+        writeChatDraft(myUid, roomId, textRef.current);
+      }
+    });
+  }, [myUid, roomId, editingMessage]);
+
   // Persistir borrador cuando no estamos editando
   useEffect(() => {
     if (editingMessage) return;
     writeChatDraft(myUid, roomId, text);
-    onDraftChange?.(roomId, text);
-  }, [text, editingMessage, myUid, roomId, onDraftChange]);
+    onDraftChangeRef.current?.(roomId, text);
+  }, [text, editingMessage, myUid, roomId]);
 
   // Cargar texto al editar
   useEffect(() => {
@@ -550,6 +577,26 @@ export function Composer({
     }, 0);
   };
 
+  const insertMentionAll = () => {
+    const el = textareaRef.current;
+    const cursorPos = el?.selectionStart ?? text.length;
+    const before = text.slice(0, cursorPos);
+    const after = text.slice(cursorPos);
+    const updatedBefore = before.replace(
+      /(?:^|\s)@([A-Za-zÁÉÍÓÚáéíóúÑñ0-9_.-]{0,24})$/,
+      (full) => {
+        const leadingSpace = full.startsWith(' ') ? ' ' : full.startsWith('\n') ? '\n' : '';
+        return `${leadingSpace}@todos `;
+      }
+    );
+    setText(`${updatedBefore}${after}`);
+    setMentionAllSelected(true);
+    setMentionQuery(null);
+    window.setTimeout(() => {
+      el?.focus();
+    }, 0);
+  };
+
   const insertEmoji = (emojiKey: string) => {
     const el = textareaRef.current;
     const start = el?.selectionStart ?? text.length;
@@ -599,6 +646,7 @@ export function Composer({
     const activeMentionUids = Object.entries(selectedMentions)
       .filter(([, name]) => trimmed.includes(`@${name}`))
       .map(([uid]) => uid);
+    const hasMentionAll = mentionAllSelected || /(?:^|\s)@todos\b/i.test(trimmed);
 
     setSending(true);
     try {
@@ -607,16 +655,18 @@ export function Composer({
         attachments: readyAttachments,
         replyToId: replyingTo?.id,
         mentions: activeMentionUids,
+        mentionAll: hasMentionAll,
         viewOnce: allowViewOnce ? viewOnce : false,
         linkPreview: linkPreview || undefined,
       });
       setText('');
       writeChatDraft(myUid, roomId, '');
-      onDraftChange?.(roomId, '');
+      onDraftChangeRef.current?.(roomId, '');
       setViewOnce(false);
       setLinkPreview(null);
       lastFetchedUrlRef.current = '';
       setSelectedMentions({});
+      setMentionAllSelected(false);
       setMentionQuery(null);
       pendingUploads.forEach((p) => {
         if (p.previewUrl) URL.revokeObjectURL(p.previewUrl);
@@ -629,6 +679,11 @@ export function Composer({
       setSending(false);
     }
   };
+
+  const showMentionAllOption =
+    mentionQuery !== null &&
+    members.length > 1 &&
+    (mentionQuery === '' || 'todos'.includes(mentionQuery));
 
   const filteredMentions =
     mentionQuery === null
@@ -678,6 +733,14 @@ export function Composer({
     return (
       <div className="border-t border-[var(--cmj-border)] bg-[var(--cmj-surface)] px-4 py-3 text-center text-xs text-[var(--cmj-text-muted)]">
         No es posible enviar mensajes en esta conversación en este momento.
+      </div>
+    );
+  }
+
+  if (onlyAdminsSend && !isAdminInGroup) {
+    return (
+      <div className="border-t border-[var(--cmj-border)] bg-[var(--cmj-surface)] px-4 py-3 text-center text-xs font-medium text-[var(--cmj-text-muted)]">
+        En este grupo solo administradores y el propietario pueden enviar mensajes.
       </div>
     );
   }
@@ -844,11 +907,23 @@ export function Composer({
       />
 
       {/* @Mención Autocomplete Popover */}
-      {filteredMentions.length > 0 && (
+      {(showMentionAllOption || filteredMentions.length > 0) && (
         <div className="absolute bottom-full left-3 mb-2 z-40 w-72 max-w-[calc(100%-1.5rem)] rounded-2xl border border-[var(--cmj-border)] bg-[var(--cmj-surface)] shadow-xl p-1.5 space-y-0.5">
           <p className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-[var(--cmj-text-muted)]">
-            Mencionar consejero
+            Mencionar en el chat
           </p>
+          {showMentionAllOption && (
+            <button
+              type="button"
+              onClick={insertMentionAll}
+              className="w-full flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-xs bg-emerald-50/70 dark:bg-emerald-950/35 hover:bg-emerald-100 dark:hover:bg-emerald-950/60 cursor-pointer"
+            >
+              <span className="font-bold text-emerald-800 dark:text-emerald-300">@todos</span>
+              <span className="text-[10px] text-emerald-700 dark:text-emerald-400 shrink-0">
+                Notificar a toda la sala
+              </span>
+            </button>
+          )}
           {filteredMentions.map((m) => (
             <button
               key={m.uid}

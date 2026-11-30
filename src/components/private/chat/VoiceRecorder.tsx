@@ -36,13 +36,20 @@ export function VoiceRecorder({
   const audioCtxRef = useRef<AudioContext | null>(null);
   const rafRef = useRef<number | null>(null);
 
+  const onRecordedRef = useRef(onRecorded);
+  onRecordedRef.current = onRecorded;
+  const onCancelRef = useRef(onCancel);
+  onCancelRef.current = onCancel;
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
+
   useEffect(() => {
     let active = true;
 
     async function start() {
       if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-        onError('Tu navegador no admite grabación de notas de voz.');
-        onCancel();
+        onErrorRef.current('Tu navegador no admite grabación de notas de voz.');
+        onCancelRef.current();
         return;
       }
       try {
@@ -77,11 +84,11 @@ export function VoiceRecorder({
           const blob = new Blob(chunksRef.current, { type: outMime });
           const durationSec = Math.max(1, Math.round((Date.now() - startMsRef.current) / 1000));
           if (blob.size < 200) {
-            onError('La nota de voz fue demasiado corta.');
-            onCancel();
+            onErrorRef.current('La nota de voz fue demasiado corta.');
+            onCancelRef.current();
             return;
           }
-          onRecorded({
+          onRecordedRef.current({
             blob,
             mimeType: outMime,
             fileName: `nota_voz_${Date.now()}.${ext}`,
@@ -117,8 +124,8 @@ export function VoiceRecorder({
           rafRef.current = requestAnimationFrame(tick);
         }
       } catch {
-        onError('No se concedió permiso al micrófono para grabar nota de voz.');
-        onCancel();
+        onErrorRef.current('No se concedió permiso al micrófono para grabar nota de voz.');
+        onCancelRef.current();
       }
     }
 
@@ -135,14 +142,14 @@ export function VoiceRecorder({
       audioCtxRef.current?.close().catch(() => undefined);
       streamRef.current?.getTracks().forEach((t) => t.stop());
     };
-  }, [onCancel, onError, onRecorded]);
+  }, []);
 
   const handleCancel = () => {
     cancelledRef.current = true;
     if (recorderRef.current && recorderRef.current.state !== 'inactive') {
       recorderRef.current.stop();
     }
-    onCancel();
+    onCancelRef.current();
   };
 
   const handleSend = () => {

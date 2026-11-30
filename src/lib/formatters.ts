@@ -33,18 +33,34 @@ export function formatMessageTime(iso?: string): string {
   }
 }
 
+export const formatTimeBogota = formatMessageTime;
+
+const bogotaDayKeyFmt = new Intl.DateTimeFormat('en-CA', {
+  timeZone: BOGOTA_TZ,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+export function getBogotaDayKey(isoOrDate: string | Date): string {
+  const date = typeof isoOrDate === 'string' ? new Date(isoOrDate) : isoOrDate;
+  if (Number.isNaN(date.getTime())) return '';
+  return bogotaDayKeyFmt.format(date);
+}
+
 export function formatRelativeTime(iso?: string): string {
   if (!iso) return '';
   const ms = Date.parse(iso);
   if (Number.isNaN(ms)) return '';
   const date = new Date(ms);
   const now = new Date();
-  if (date.toDateString() === now.toDateString()) {
+  const dateKey = getBogotaDayKey(date);
+  const todayKey = getBogotaDayKey(now);
+  if (dateKey && dateKey === todayKey) {
     return formatMessageTime(iso);
   }
-  const yesterday = new Date(now);
-  yesterday.setDate(now.getDate() - 1);
-  if (date.toDateString() === yesterday.toDateString()) return 'Ayer';
+  const yesterdayKey = getBogotaDayKey(new Date(now.getTime() - 86_400_000));
+  if (dateKey && dateKey === yesterdayKey) return 'Ayer';
   return new Intl.DateTimeFormat('es-CO', {
     timeZone: BOGOTA_TZ,
     day: '2-digit',
@@ -56,15 +72,18 @@ export function formatDayLabel(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '';
   const now = new Date();
-  if (date.toDateString() === now.toDateString()) return 'Hoy';
-  const yesterday = new Date(now);
-  yesterday.setDate(now.getDate() - 1);
-  if (date.toDateString() === yesterday.toDateString()) return 'Ayer';
+  const dateKey = getBogotaDayKey(date);
+  const todayKey = getBogotaDayKey(now);
+  if (dateKey && dateKey === todayKey) return 'Hoy';
+  const yesterdayKey = getBogotaDayKey(new Date(now.getTime() - 86_400_000));
+  if (dateKey && dateKey === yesterdayKey) return 'Ayer';
+  const dateYear = dateKey.slice(0, 4);
+  const nowYear = todayKey.slice(0, 4);
   return new Intl.DateTimeFormat('es-CO', {
     timeZone: BOGOTA_TZ,
     day: 'numeric',
     month: 'long',
-    year: date.getFullYear() === now.getFullYear() ? undefined : 'numeric',
+    year: dateYear === nowYear ? undefined : 'numeric',
   }).format(date);
 }
 

@@ -1,6 +1,7 @@
 import { and, eq, inArray, ne, or, sql } from 'drizzle-orm';
 import { db } from '../../../db/index.ts';
 import {
+  chatJoinRequests,
   chatMediaAccess,
   chatMembers,
   chatMessageReceipts,
@@ -24,6 +25,7 @@ import { isLeadershipTier } from '../../security.ts';
 import { ensureDefaultChatRoomsAndBackfill } from '../../services/chatSync.ts';
 import type {
   ChatAttachment,
+  ChatGroupCategory,
   ChatMessage,
   ChatMessageDeliveryStatus,
   ChatMessageKind,
@@ -658,10 +660,14 @@ export async function buildRoomsForUser(myUid: string, myAccessTier = ''): Promi
   const roomIds = myMemberships.map((m) => m.roomId);
   const myMemberMap = new Map(myMemberships.map((m) => [m.roomId, m]));
 
-  const [roomRows, allMembersRows, pinRows, msgRows, dir, caseRows] = await Promise.all([
+  const [roomRows, allMembersRows, pinRows, pendingReqRows, msgRows, dir, caseRows] = await Promise.all([
     db.select().from(chatRooms).where(inArray(chatRooms.id, roomIds)),
     db.select().from(chatMembers).where(inArray(chatMembers.roomId, roomIds)),
     db.select({ roomId: chatPins.roomId }).from(chatPins).where(inArray(chatPins.roomId, roomIds)),
+    db
+      .select({ roomId: chatJoinRequests.roomId })
+      .from(chatJoinRequests)
+      .where(and(inArray(chatJoinRequests.roomId, roomIds), eq(chatJoinRequests.status, 'pendiente'))),
     db
       .select({
         id: chatMessages.id,
@@ -709,6 +715,11 @@ export async function buildRoomsForUser(myUid: string, myAccessTier = ''): Promi
     pinCountByRoom.set(p.roomId, (pinCountByRoom.get(p.roomId) || 0) + 1);
   }
 
+  const pendingReqCountByRoom = new Map<string, number>();
+  for (const reqRow of pendingReqRows) {
+    pendingReqCountByRoom.set(reqRow.roomId, (pendingReqCountByRoom.get(reqRow.roomId) || 0) + 1);
+  }
+
   const unreadByRoom = new Map<string, number>();
   for (const msg of msgRows) {
     const myMem = myMemberMap.get(msg.roomId);
@@ -725,6 +736,7 @@ export async function buildRoomsForUser(myUid: string, myAccessTier = ''): Promi
   const rooms: ChatRoom[] = [];
 
   for (const r of roomRows) {
+    if (r.deletedAt) continue;
     const myMem = myMemberMap.get(r.id);
     if (!myMem) continue;
     const roomMembers = membersByRoom.get(r.id) || [];
@@ -827,13 +839,31 @@ export async function buildRoomsForUser(myUid: string, myAccessTier = ''): Promi
     const lastMsgMs = r.lastMessageAt ? Date.parse(r.lastMessageAt) : 0;
     const hideClearedPreview = Boolean(clearedMs && lastMsgMs && lastMsgMs <= clearedMs);
 
+    const resolvedMyRole: 'owner' | 'admin' | 'member' =
+      r.type === 'group' && (r.createdByUid === myUid || myMem.role === 'owner')
+        ? 'owner'
+        : myMem.role === 'admin'
+        ? 'admin'
+        : 'member';
+    const isAdminOrOwner = resolvedMyRole === 'owner' || resolvedMyRole === 'admin';
+
     rooms.push({
       id: r.id,
       type: r.type as ChatRoomType,
       name: resolvedName,
       description: r.description || undefined,
       photoUrl: r.photoUrl || undefined,
-      inviteCode: r.type === 'group' ? r.inviteCode || undefined : undefined,
+      inviteCode: r.type === 'group' && !r.inviteRevoked ? r.inviteCode || undefined : undefined,
+      inviteRevoked: r.type === 'group' ? Boolean(r.inviteRevoked) : undefined,
+      groupCategory:
+        r.type === 'group'
+          ? ((r.groupCategory as ChatGroupCategory) || 'trabajo')
+          : undefined,
+      onlyAdminsSend: r.type === 'group' ? Boolean(r.onlyAdminsSend) : undefined,
+      onlyAdminsEditInfo: r.type === 'group' ? r.onlyAdminsEditInfo !== false : undefined,
+      requireApproval: r.type === 'group' ? Boolean(r.requireApproval) : undefined,
+      pendingJoinCount:
+        r.type === 'group' && isAdminOrOwner ? pendingReqCountByRoom.get(r.id) || 0 : 0,
       createdByUid: r.createdByUid || undefined,
       disappearingSec: r.disappearingSec || 0,
       commissionId: r.commissionId,
@@ -843,7 +873,7 @@ export async function buildRoomsForUser(myUid: string, myAccessTier = ''): Promi
       accentColor,
       directKey: r.directKey,
       otherMember: otherSummary,
-      myRole: myMem.role === 'admin' ? 'admin' : 'member',
+      myRole: resolvedMyRole,
       muted: mutedNow,
       mutedUntil: mutedNow && myMem.mutedUntil ? myMem.mutedUntil : undefined,
       archivedAt: myMem.archivedAt || undefined,

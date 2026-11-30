@@ -3,12 +3,14 @@ import express from 'express';
 import { and, desc, eq, ilike, inArray, ne, or } from 'drizzle-orm';
 import { db } from '../../../db/index.ts';
 import {
+  chatJoinRequests,
   chatMembers,
   chatMessageReceipts,
   chatMessages,
   chatPins,
   chatReports,
   chatRooms,
+  chatStarredMessages,
   chatUserBlocks,
   users,
 } from '../../../db/schema.ts';
@@ -28,6 +30,8 @@ import { buildDirectKey, getUserChatUnreadTotal } from '../../services/chatSync.
 import type {
   ChatAttachment,
   ChatCouncilorItem,
+  ChatGroupCategory,
+  ChatJoinRequest,
   ChatLinkPreview,
   ChatRoomMemberSummary,
   ChatSearchHit,
@@ -46,6 +50,15 @@ import {
 } from './chatHelpers.ts';
 
 const ALLOWED_DISAPPEARING_SEC = new Set([0, 86400, 604800, 2592000]);
+const ALLOWED_GROUP_CATEGORIES = new Set<ChatGroupCategory>(['comision', 'mesa', 'trabajo', 'temporal']);
+
+function isRoomAdminOrOwner(
+  member: { role: string },
+  roomRow: { createdByUid?: string | null },
+  uid: string
+): boolean {
+  return member.role === 'owner' || member.role === 'admin' || roomRow.createdByUid === uid;
+}
 
 function generateInviteCode(): string {
   return crypto.randomBytes(5).toString('hex').toUpperCase();
@@ -192,6 +205,15 @@ export function registerChatRoomsRoutes(app: express.Express) {
       const rawDisappearing = Number(req.body?.disappearingSec || 0);
       const disappearingSec = ALLOWED_DISAPPEARING_SEC.has(rawDisappearing) ? rawDisappearing : 0;
 
+      const rawCategory = String(req.body?.groupCategory || 'trabajo').trim() as ChatGroupCategory;
+      const groupCategory: ChatGroupCategory = ALLOWED_GROUP_CATEGORIES.has(rawCategory)
+        ? rawCategory
+        : 'trabajo';
+      const onlyAdminsSend = Boolean(req.body?.onlyAdminsSend);
+      const onlyAdminsEditInfo =
+        req.body?.onlyAdminsEditInfo === undefined ? true : Boolean(req.body.onlyAdminsEditInfo);
+      const requireApproval = Boolean(req.body?.requireApproval);
+
       if (!name || name.length < 2) {
         res.status(400).json({ error: 'Escribe un nombre de al menos 2 caracteres para el grupo.' });
         return;
@@ -226,6 +248,12 @@ export function registerChatRoomsRoutes(app: express.Express) {
         description,
         photoUrl,
         inviteCode,
+        inviteRevoked: false,
+        groupCategory,
+        onlyAdminsSend,
+        onlyAdminsEditInfo,
+        requireApproval,
+        deletedAt: '',
         createdByUid: me.uid,
         disappearingSec,
         commissionId: '',
@@ -236,7 +264,7 @@ export function registerChatRoomsRoutes(app: express.Express) {
       });
 
       const memberInserts = [
-        { roomId, uid: me.uid, role: 'admin' },
+        { roomId, uid: me.uid, role: 'owner' },
         ...validMemberUids.map((uid) => ({ roomId, uid, role: 'member' })),
       ];
       await db.insert(chatMembers).values(memberInserts).onConflictDoNothing();
@@ -271,24 +299,26 @@ export function registerChatRoomsRoutes(app: express.Express) {
       }
 
       const [roomRow] = await db.select().from(chatRooms).where(eq(chatRooms.id, roomId)).limit(1);
-      if (!roomRow) {
+      if (!roomRow || roomRow.deletedAt) {
         res.status(404).json({ error: 'Sala no encontrada.' });
         return;
       }
 
-      const canEditGroup =
-        roomRow.type === 'group' && (member.role === 'admin' || userHasPermission(me, 'chat.moderar'));
+      const isAdmin = isRoomAdminOrOwner(member, roomRow, me.uid) || userHasPermission(me, 'chat.moderar');
+      const canEditGroupSettings = roomRow.type === 'group' && isAdmin;
+      const canEditGroupInfo =
+        roomRow.type === 'group' && (isAdmin || roomRow.onlyAdminsEditInfo === false);
       const canEditDisappearing =
-        canEditGroup ||
+        canEditGroupSettings ||
         roomRow.type === 'direct' ||
         ((roomRow.type === 'general' || roomRow.type === 'commission' || roomRow.type === 'board') &&
-          (member.role === 'admin' || userHasPermission(me, 'chat.moderar')));
+          isAdmin);
 
       const patch: Partial<typeof chatRooms.$inferInsert> = {};
       const systemChanges: string[] = [];
 
       if (typeof req.body?.name === 'string') {
-        if (!canEditGroup) {
+        if (!canEditGroupInfo) {
           res.status(403).json({ error: 'Solo administradores del grupo pueden cambiar el nombre.' });
           return;
         }
@@ -304,7 +334,7 @@ export function registerChatRoomsRoutes(app: express.Express) {
       }
 
       if (typeof req.body?.description === 'string') {
-        if (!canEditGroup) {
+        if (!canEditGroupInfo) {
           res.status(403).json({ error: 'Solo administradores del grupo pueden editar la descripción.' });
           return;
         }
@@ -316,7 +346,7 @@ export function registerChatRoomsRoutes(app: express.Express) {
       }
 
       if (typeof req.body?.photoUrl === 'string') {
-        if (!canEditGroup) {
+        if (!canEditGroupInfo) {
           res.status(403).json({ error: 'Solo administradores del grupo pueden cambiar la foto.' });
           return;
         }
@@ -325,7 +355,59 @@ export function registerChatRoomsRoutes(app: express.Express) {
           !rawPhoto || rawPhoto.startsWith('https://') || rawPhoto.startsWith('/')
             ? rawPhoto.slice(0, 500)
             : roomRow.photoUrl;
-        patch.photoUrl = nextPhoto;
+        if (nextPhoto !== roomRow.photoUrl) {
+          patch.photoUrl = nextPhoto;
+          systemChanges.push('actualizó la imagen del grupo');
+        }
+      }
+
+      if (typeof req.body?.groupCategory === 'string') {
+        if (!canEditGroupSettings) {
+          res.status(403).json({ error: 'Solo administradores pueden cambiar la categoría del grupo.' });
+          return;
+        }
+        const cat = req.body.groupCategory.trim() as ChatGroupCategory;
+        if (ALLOWED_GROUP_CATEGORIES.has(cat) && cat !== roomRow.groupCategory) {
+          patch.groupCategory = cat;
+        }
+      }
+
+      if (typeof req.body?.onlyAdminsSend === 'boolean') {
+        if (!canEditGroupSettings) {
+          res.status(403).json({ error: 'Solo administradores pueden cambiar quién envía mensajes.' });
+          return;
+        }
+        if (req.body.onlyAdminsSend !== roomRow.onlyAdminsSend) {
+          patch.onlyAdminsSend = req.body.onlyAdminsSend;
+          systemChanges.push(
+            req.body.onlyAdminsSend
+              ? 'configuró el grupo para que solo administradores envíen mensajes'
+              : 'permitió que todos los integrantes envíen mensajes'
+          );
+        }
+      }
+
+      if (typeof req.body?.onlyAdminsEditInfo === 'boolean') {
+        if (!canEditGroupSettings) {
+          res.status(403).json({ error: 'Solo administradores pueden cambiar este ajuste.' });
+          return;
+        }
+        patch.onlyAdminsEditInfo = req.body.onlyAdminsEditInfo;
+      }
+
+      if (typeof req.body?.requireApproval === 'boolean') {
+        if (!canEditGroupSettings) {
+          res.status(403).json({ error: 'Solo administradores pueden cambiar la aprobación de ingreso.' });
+          return;
+        }
+        if (req.body.requireApproval !== roomRow.requireApproval) {
+          patch.requireApproval = req.body.requireApproval;
+          systemChanges.push(
+            req.body.requireApproval
+              ? 'activó la aprobación de ingreso por enlace'
+              : 'permitió el ingreso directo mediante código'
+          );
+        }
       }
 
       if (req.body?.disappearingSec !== undefined) {
@@ -387,7 +469,7 @@ export function registerChatRoomsRoutes(app: express.Express) {
         res.status(400).json({ error: 'Solo los grupos personalizados admiten gestión manual de miembros.' });
         return;
       }
-      if (member.role !== 'admin' && !userHasPermission(me, 'chat.moderar')) {
+      if (!isRoomAdminOrOwner(member, roomRow, me.uid) && !userHasPermission(me, 'chat.moderar')) {
         res.status(403).json({ error: 'Solo administradores del grupo pueden agregar integrantes.' });
         return;
       }
@@ -459,12 +541,23 @@ export function registerChatRoomsRoutes(app: express.Express) {
           return;
         }
         const [roomRow] = await db.select().from(chatRooms).where(eq(chatRooms.id, roomId)).limit(1);
-        if (!roomRow || roomRow.type !== 'group') {
+        if (!roomRow || roomRow.type !== 'group' || roomRow.deletedAt) {
           res.status(400).json({ error: 'Solo los grupos personalizados tienen roles administrables.' });
           return;
         }
-        if (member.role !== 'admin' && !userHasPermission(me, 'chat.moderar')) {
+        if (!isRoomAdminOrOwner(member, roomRow, me.uid) && !userHasPermission(me, 'chat.moderar')) {
           res.status(403).json({ error: 'Solo administradores del grupo pueden cambiar roles.' });
+          return;
+        }
+        const targetMem = await getMemberOrNull(roomId, targetUid);
+        if (!targetMem || targetMem.leftAt) {
+          res.status(404).json({ error: 'El integrante no pertenece al grupo.' });
+          return;
+        }
+        if (roomRow.createdByUid === targetUid || targetMem.role === 'owner') {
+          res.status(400).json({
+            error: 'El propietario del grupo no puede ser degradado directamente. Transfiere la propiedad primero.',
+          });
           return;
         }
 
@@ -514,12 +607,17 @@ export function registerChatRoomsRoutes(app: express.Express) {
           return;
         }
         const [roomRow] = await db.select().from(chatRooms).where(eq(chatRooms.id, roomId)).limit(1);
-        if (!roomRow || roomRow.type !== 'group') {
+        if (!roomRow || roomRow.type !== 'group' || roomRow.deletedAt) {
           res.status(400).json({ error: 'No se pueden retirar integrantes de salas institucionales fijas.' });
           return;
         }
-        if (member.role !== 'admin' && !userHasPermission(me, 'chat.moderar')) {
+        if (!isRoomAdminOrOwner(member, roomRow, me.uid) && !userHasPermission(me, 'chat.moderar')) {
           res.status(403).json({ error: 'Solo administradores del grupo pueden retirar integrantes.' });
+          return;
+        }
+        const targetMem = await getMemberOrNull(roomId, targetUid);
+        if (targetMem && (roomRow.createdByUid === targetUid || targetMem.role === 'owner')) {
+          res.status(400).json({ error: 'No puedes retirar al propietario del grupo.' });
           return;
         }
 
@@ -558,7 +656,7 @@ export function registerChatRoomsRoutes(app: express.Express) {
         return;
       }
       const [roomRow] = await db.select().from(chatRooms).where(eq(chatRooms.id, roomId)).limit(1);
-      if (!roomRow || roomRow.type !== 'group') {
+      if (!roomRow || roomRow.type !== 'group' || roomRow.deletedAt) {
         res.status(400).json({ error: 'No es posible abandonar salas institucionales obligatorias del CMJ.' });
         return;
       }
@@ -566,12 +664,28 @@ export function registerChatRoomsRoutes(app: express.Express) {
       const nowIso = new Date().toISOString();
       const allMembers = await db.select().from(chatMembers).where(eq(chatMembers.roomId, roomId));
       const remainingActive = allMembers.filter((m) => m.uid !== me.uid && !m.leftAt);
-      const hasOtherAdmin = remainingActive.some((m) => m.role === 'admin');
-      if (!hasOtherAdmin && remainingActive.length > 0) {
-        await db
-          .update(chatMembers)
-          .set({ role: 'admin' })
-          .where(and(eq(chatMembers.roomId, roomId), eq(chatMembers.uid, remainingActive[0].uid)));
+      const isCurrentOwner = roomRow.createdByUid === me.uid || member.role === 'owner';
+
+      if (isCurrentOwner && remainingActive.length > 0) {
+        const nextOwner = remainingActive.find((m) => m.role === 'admin') || remainingActive[0];
+        await Promise.all([
+          db
+            .update(chatMembers)
+            .set({ role: 'owner' })
+            .where(and(eq(chatMembers.roomId, roomId), eq(chatMembers.uid, nextOwner.uid))),
+          db
+            .update(chatRooms)
+            .set({ createdByUid: nextOwner.uid })
+            .where(eq(chatRooms.id, roomId)),
+        ]);
+      } else {
+        const hasOtherAdmin = remainingActive.some((m) => m.role === 'admin' || m.role === 'owner');
+        if (!hasOtherAdmin && remainingActive.length > 0) {
+          await db
+            .update(chatMembers)
+            .set({ role: 'admin' })
+            .where(and(eq(chatMembers.roomId, roomId), eq(chatMembers.uid, remainingActive[0].uid)));
+        }
       }
 
       await db
@@ -604,24 +718,59 @@ export function registerChatRoomsRoutes(app: express.Express) {
         return;
       }
       const [roomRow] = await db.select().from(chatRooms).where(eq(chatRooms.id, roomId)).limit(1);
-      if (!roomRow || roomRow.type !== 'group') {
+      if (!roomRow || roomRow.type !== 'group' || roomRow.deletedAt) {
         res.status(400).json({ error: 'Solo los grupos personalizados tienen código de invitación.' });
         return;
       }
-      if (member.role !== 'admin' && !userHasPermission(me, 'chat.moderar')) {
+      if (!isRoomAdminOrOwner(member, roomRow, me.uid) && !userHasPermission(me, 'chat.moderar')) {
         res.status(403).json({ error: 'Solo administradores del grupo pueden regenerar el código.' });
         return;
       }
       const nextCode = generateInviteCode();
-      await db.update(chatRooms).set({ inviteCode: nextCode }).where(eq(chatRooms.id, roomId));
-      res.json({ ok: true, inviteCode: nextCode });
+      await db
+        .update(chatRooms)
+        .set({ inviteCode: nextCode, inviteRevoked: false })
+        .where(eq(chatRooms.id, roomId));
+      res.json({ ok: true, inviteCode: nextCode, inviteRevoked: false });
     } catch (error) {
       console.error('POST /api/chat/rooms/:id/invite-code error:', error);
       res.status(500).json({ error: 'No fue posible regenerar el código.' });
     }
   });
 
-  // Unirse a grupo por código de invitación
+  // Revocar o reactivar invitación de grupo
+  app.post('/api/chat/rooms/:id/invite-revoke', requireAuth, requirePermission('chat.usar'), async (req: AuthedRequest, res) => {
+    try {
+      const me = req.authUser!;
+      const roomId = String(req.params.id || '').trim();
+      const member = await getMemberOrNull(roomId, me.uid);
+      if (!member || member.leftAt) {
+        res.status(403).json({ error: 'No perteneces a esta conversación.' });
+        return;
+      }
+      const [roomRow] = await db.select().from(chatRooms).where(eq(chatRooms.id, roomId)).limit(1);
+      if (!roomRow || roomRow.type !== 'group' || roomRow.deletedAt) {
+        res.status(400).json({ error: 'Solo aplica para grupos personalizados.' });
+        return;
+      }
+      if (!isRoomAdminOrOwner(member, roomRow, me.uid) && !userHasPermission(me, 'chat.moderar')) {
+        res.status(403).json({ error: 'Solo administradores pueden revocar el código.' });
+        return;
+      }
+      const revoked = req.body?.revoked === undefined ? !roomRow.inviteRevoked : Boolean(req.body.revoked);
+      const nextCode = roomRow.inviteCode || (!revoked ? generateInviteCode() : '');
+      await db
+        .update(chatRooms)
+        .set({ inviteRevoked: revoked, inviteCode: nextCode })
+        .where(eq(chatRooms.id, roomId));
+      res.json({ ok: true, inviteRevoked: revoked, inviteCode: revoked ? undefined : nextCode });
+    } catch (error) {
+      console.error('POST /api/chat/rooms/:id/invite-revoke error:', error);
+      res.status(500).json({ error: 'No fue posible actualizar el estado del enlace.' });
+    }
+  });
+
+  // Unirse a grupo por código de invitación (con soporte de aprobación si requireApproval está activo)
   app.post('/api/chat/join/:code', requireAuth, requirePermission('chat.usar'), async (req: AuthedRequest, res) => {
     try {
       const me = req.authUser!;
@@ -636,13 +785,61 @@ export function registerChatRoomsRoutes(app: express.Express) {
         .from(chatRooms)
         .where(and(eq(chatRooms.type, 'group'), eq(chatRooms.inviteCode, code)))
         .limit(1);
-      if (!roomRow) {
-        res.status(404).json({ error: 'No se encontró ningún grupo con ese código de invitación.' });
+      if (!roomRow || roomRow.deletedAt || roomRow.inviteRevoked) {
+        res.status(404).json({ error: 'El código de invitación no existe o fue revocado.' });
         return;
       }
 
       const existing = await getMemberOrNull(roomRow.id, me.uid);
       const alreadyActive = Boolean(existing && !existing.leftAt);
+
+      if (roomRow.requireApproval && !alreadyActive) {
+        const [pending] = await db
+          .select()
+          .from(chatJoinRequests)
+          .where(
+            and(
+              eq(chatJoinRequests.roomId, roomRow.id),
+              eq(chatJoinRequests.uid, me.uid),
+              eq(chatJoinRequests.status, 'pendiente')
+            )
+          )
+          .limit(1);
+
+        if (!pending) {
+          await db.insert(chatJoinRequests).values({
+            id: newId('cjreq'),
+            roomId: roomRow.id,
+            uid: me.uid,
+            message: sanitizeMessageBody(req.body?.message).slice(0, 240),
+            status: 'pendiente',
+          });
+
+          const allMembers = await db
+            .select()
+            .from(chatMembers)
+            .where(eq(chatMembers.roomId, roomRow.id));
+          for (const adm of allMembers) {
+            if (!adm.leftAt && (adm.role === 'owner' || adm.role === 'admin' || roomRow.createdByUid === adm.uid)) {
+              await createPortalNotification({
+                userUid: adm.uid,
+                type: 'chat_solicitud',
+                title: `Solicitud de ingreso a ${roomRow.name}`,
+                message: `${me.fullName} solicitó unirse al grupo mediante código.`,
+                linkModule: 'chat',
+                relatedId: roomRow.id,
+              });
+            }
+          }
+        }
+
+        res.json({
+          ok: true,
+          pendingApproval: true,
+          roomName: roomRow.name,
+        });
+        return;
+      }
 
       await db
         .insert(chatMembers)
@@ -661,10 +858,237 @@ export function registerChatRoomsRoutes(app: express.Express) {
       }
 
       const { rooms } = await buildRoomsForUser(me.uid, me.accessTier);
-      res.json({ ok: true, room: rooms.find((r) => r.id === roomRow.id) || null });
+      res.json({ ok: true, pendingApproval: false, room: rooms.find((r) => r.id === roomRow.id) || null });
     } catch (error) {
       console.error('POST /api/chat/join/:code error:', error);
       res.status(500).json({ error: 'No fue posible unirse al grupo.' });
+    }
+  });
+
+  // Listar solicitudes pendientes de ingreso a un grupo
+  app.get('/api/chat/rooms/:id/join-requests', requireAuth, requirePermission('chat.usar'), async (req: AuthedRequest, res) => {
+    try {
+      const me = req.authUser!;
+      const roomId = String(req.params.id || '').trim();
+      const member = await getMemberOrNull(roomId, me.uid);
+      const [roomRow] = await db.select().from(chatRooms).where(eq(chatRooms.id, roomId)).limit(1);
+      if (!member || member.leftAt || !roomRow || roomRow.deletedAt) {
+        res.status(404).json({ error: 'Grupo no encontrado.' });
+        return;
+      }
+      if (!isRoomAdminOrOwner(member, roomRow, me.uid) && !userHasPermission(me, 'chat.moderar')) {
+        res.status(403).json({ error: 'Solo administradores pueden ver solicitudes de ingreso.' });
+        return;
+      }
+
+      const [reqRows, dir] = await Promise.all([
+        db
+          .select()
+          .from(chatJoinRequests)
+          .where(and(eq(chatJoinRequests.roomId, roomId), eq(chatJoinRequests.status, 'pendiente')))
+          .orderBy(desc(chatJoinRequests.createdAt)),
+        loadUsersDirectoryMap(),
+      ]);
+
+      const requests: ChatJoinRequest[] = reqRows.map((r) => {
+        const u = dir.userMap.get(r.uid);
+        return {
+          id: r.id,
+          roomId: r.roomId,
+          uid: r.uid,
+          fullName: u?.fullName || 'Consejero CMJ',
+          roleLabel: u?.roleLabel || 'Consejero',
+          commissionName: u?.commissionName || 'Sin comisión',
+          photoUrl: u?.thumbUrl || u?.photoUrl,
+          message: r.message || undefined,
+          status: 'pendiente',
+          createdAt: new Date(r.createdAt).toISOString(),
+        };
+      });
+
+      res.json({ requests });
+    } catch (error) {
+      console.error('GET /api/chat/rooms/:id/join-requests error:', error);
+      res.status(500).json({ error: 'Error al consultar solicitudes de ingreso.' });
+    }
+  });
+
+  // Aprobar o rechazar solicitud de ingreso
+  app.patch('/api/chat/join-requests/:reqId', requireAuth, requirePermission('chat.usar'), async (req: AuthedRequest, res) => {
+    try {
+      const me = req.authUser!;
+      const reqId = String(req.params.reqId || '').trim();
+      const action = req.body?.action === 'approve' ? 'approve' : 'reject';
+
+      const [reqRow] = await db
+        .select()
+        .from(chatJoinRequests)
+        .where(eq(chatJoinRequests.id, reqId))
+        .limit(1);
+      if (!reqRow || reqRow.status !== 'pendiente') {
+        res.status(404).json({ error: 'Solicitud no encontrada o ya atendida.' });
+        return;
+      }
+
+      const [roomRow] = await db.select().from(chatRooms).where(eq(chatRooms.id, reqRow.roomId)).limit(1);
+      const member = await getMemberOrNull(reqRow.roomId, me.uid);
+      if (!roomRow || roomRow.deletedAt || !member || member.leftAt) {
+        res.status(403).json({ error: 'No tienes acceso a este grupo.' });
+        return;
+      }
+      if (!isRoomAdminOrOwner(member, roomRow, me.uid) && !userHasPermission(me, 'chat.moderar')) {
+        res.status(403).json({ error: 'Solo administradores pueden resolver solicitudes.' });
+        return;
+      }
+
+      const nowIso = new Date().toISOString();
+      const nextStatus = action === 'approve' ? 'aprobada' : 'rechazada';
+      await db
+        .update(chatJoinRequests)
+        .set({ status: nextStatus, reviewedByUid: me.uid, reviewedAt: nowIso })
+        .where(eq(chatJoinRequests.id, reqId));
+
+      const dir = await loadUsersDirectoryMap();
+      const applicantName = dir.userMap.get(reqRow.uid)?.fullName || 'Consejero';
+
+      if (action === 'approve') {
+        await db
+          .insert(chatMembers)
+          .values({ roomId: roomRow.id, uid: reqRow.uid, role: 'member', leftAt: '', archivedAt: '' })
+          .onConflictDoUpdate({
+            target: [chatMembers.roomId, chatMembers.uid],
+            set: { leftAt: '', archivedAt: '' },
+          });
+
+        await createSystemMessage(
+          roomRow.id,
+          me.uid,
+          `${me.fullName} aprobó el ingreso de ${applicantName}`,
+          {
+            event: 'member_approved',
+            actorUid: me.uid,
+            actorName: me.fullName,
+            targetUid: reqRow.uid,
+            targetName: applicantName,
+          }
+        );
+
+        await createPortalNotification({
+          userUid: reqRow.uid,
+          type: 'chat_solicitud',
+          title: `Solicitud aprobada en ${roomRow.name}`,
+          message: `Ya haces parte del grupo "${roomRow.name}".`,
+          linkModule: 'chat',
+          relatedId: roomRow.id,
+        });
+      }
+
+      res.json({ ok: true, status: nextStatus });
+    } catch (error) {
+      console.error('PATCH /api/chat/join-requests/:reqId error:', error);
+      res.status(500).json({ error: 'No fue posible procesar la solicitud.' });
+    }
+  });
+
+  // Transferir propiedad del grupo
+  app.post('/api/chat/rooms/:id/transfer-owner', requireAuth, requirePermission('chat.usar'), async (req: AuthedRequest, res) => {
+    try {
+      const me = req.authUser!;
+      const roomId = String(req.params.id || '').trim();
+      const targetUid = String(req.body?.targetUid || '').trim();
+      const [roomRow] = await db.select().from(chatRooms).where(eq(chatRooms.id, roomId)).limit(1);
+      const member = await getMemberOrNull(roomId, me.uid);
+      if (!roomRow || roomRow.type !== 'group' || roomRow.deletedAt || !member || member.leftAt) {
+        res.status(404).json({ error: 'Grupo no encontrado.' });
+        return;
+      }
+      const isOwner = roomRow.createdByUid === me.uid || member.role === 'owner' || userHasPermission(me, 'chat.moderar');
+      if (!isOwner) {
+        res.status(403).json({ error: 'Solo el propietario del grupo puede transferir la propiedad.' });
+        return;
+      }
+      if (!targetUid || targetUid === me.uid) {
+        res.status(400).json({ error: 'Selecciona otro integrante activo del grupo.' });
+        return;
+      }
+      const targetMem = await getMemberOrNull(roomId, targetUid);
+      if (!targetMem || targetMem.leftAt) {
+        res.status(400).json({ error: 'El nuevo propietario debe ser miembro activo del grupo.' });
+        return;
+      }
+
+      await Promise.all([
+        db.update(chatRooms).set({ createdByUid: targetUid }).where(eq(chatRooms.id, roomId)),
+        db
+          .update(chatMembers)
+          .set({ role: 'admin' })
+          .where(and(eq(chatMembers.roomId, roomId), eq(chatMembers.uid, roomRow.createdByUid))),
+        db
+          .update(chatMembers)
+          .set({ role: 'owner' })
+          .where(and(eq(chatMembers.roomId, roomId), eq(chatMembers.uid, targetUid))),
+      ]);
+
+      const dir = await loadUsersDirectoryMap();
+      const targetName = dir.userMap.get(targetUid)?.fullName || 'Consejero';
+      await createSystemMessage(
+        roomId,
+        me.uid,
+        `${me.fullName} transfirió la propiedad del grupo a ${targetName}`,
+        {
+          event: 'owner_transferred',
+          actorUid: me.uid,
+          actorName: me.fullName,
+          targetUid,
+          targetName,
+        }
+      );
+
+      res.json({ ok: true, newOwnerUid: targetUid });
+    } catch (error) {
+      console.error('POST /api/chat/rooms/:id/transfer-owner error:', error);
+      res.status(500).json({ error: 'No fue posible transferir la propiedad del grupo.' });
+    }
+  });
+
+  // Eliminar grupo personalizado (solo propietario o moderador CMJ)
+  app.delete('/api/chat/rooms/:id', requireAuth, requirePermission('chat.usar'), async (req: AuthedRequest, res) => {
+    try {
+      const me = req.authUser!;
+      const roomId = String(req.params.id || '').trim();
+      const [roomRow] = await db.select().from(chatRooms).where(eq(chatRooms.id, roomId)).limit(1);
+      if (!roomRow || roomRow.deletedAt) {
+        res.status(404).json({ error: 'Sala no encontrada.' });
+        return;
+      }
+      if (roomRow.type !== 'group') {
+        res.status(400).json({ error: 'Solo se pueden eliminar grupos creados por los consejeros.' });
+        return;
+      }
+      const member = await getMemberOrNull(roomId, me.uid);
+      const isOwner = Boolean(member && !member.leftAt && (roomRow.createdByUid === me.uid || member.role === 'owner'));
+      if (!isOwner && !userHasPermission(me, 'chat.moderar')) {
+        res.status(403).json({ error: 'Solo el propietario o un moderador CMJ puede eliminar este grupo.' });
+        return;
+      }
+
+      const nowIso = new Date().toISOString();
+      await Promise.all([
+        db
+          .update(chatRooms)
+          .set({ deletedAt: nowIso, inviteRevoked: true, inviteCode: '' })
+          .where(eq(chatRooms.id, roomId)),
+        db.delete(chatPins).where(eq(chatPins.roomId, roomId)),
+        db.delete(chatStarredMessages).where(eq(chatStarredMessages.roomId, roomId)),
+        db.delete(chatJoinRequests).where(eq(chatJoinRequests.roomId, roomId)),
+      ]);
+
+      await logServerAudit(me, `Eliminó grupo de chat "${roomRow.name}"`, 'Chat Interno', `Sala ${roomId}`);
+      const unreadTotal = await getUserChatUnreadTotal(me.uid);
+      res.json({ ok: true, unreadTotal });
+    } catch (error) {
+      console.error('DELETE /api/chat/rooms/:id error:', error);
+      res.status(500).json({ error: 'No fue posible eliminar el grupo.' });
     }
   });
 
@@ -678,7 +1102,8 @@ export function registerChatRoomsRoutes(app: express.Express) {
         return;
       }
 
-      const [memberRows, dir] = await Promise.all([
+      const [[roomRow], memberRows, dir] = await Promise.all([
+        db.select().from(chatRooms).where(eq(chatRooms.id, roomId)).limit(1),
         db.select().from(chatMembers).where(eq(chatMembers.roomId, roomId)),
         loadUsersDirectoryMap(),
       ]);
@@ -688,6 +1113,12 @@ export function registerChatRoomsRoutes(app: express.Express) {
         if (m.leftAt) continue;
         const u = dir.userMap.get(m.uid);
         if (!u || !u.active) continue;
+        const roomRole: 'owner' | 'admin' | 'member' =
+          roomRow?.type === 'group' && (roomRow.createdByUid === m.uid || m.role === 'owner')
+            ? 'owner'
+            : m.role === 'admin'
+            ? 'admin'
+            : 'member';
         members.push({
           uid: u.uid,
           fullName: u.fullName,
@@ -698,15 +1129,17 @@ export function registerChatRoomsRoutes(app: express.Express) {
           thumbUrl: u.thumbUrl,
           accentColor: u.accentColor,
           verificado: u.verificado,
-          roomRole: m.role === 'admin' ? 'admin' : 'member',
+          roomRole,
           online: u.online,
           lastSeenAt: u.lastSeenAt,
           lastReadAt: m.lastReadAt,
         });
       }
 
+      const roleWeight = { owner: 0, admin: 1, member: 2 };
       members.sort((a, b) => {
-        if (a.roomRole !== b.roomRole) return a.roomRole === 'admin' ? -1 : 1;
+        const wDiff = roleWeight[a.roomRole] - roleWeight[b.roomRole];
+        if (wDiff !== 0) return wDiff;
         if (a.online !== b.online) return a.online ? -1 : 1;
         return a.fullName.localeCompare(b.fullName, 'es');
       });
@@ -728,7 +1161,8 @@ export function registerChatRoomsRoutes(app: express.Express) {
         res.status(403).json({ error: 'No perteneces a esta conversación.' });
         return;
       }
-      if (member.role !== 'admin' && !userHasPermission(me, 'chat.moderar')) {
+      const [roomRow] = await db.select().from(chatRooms).where(eq(chatRooms.id, roomId)).limit(1);
+      if (!isRoomAdminOrOwner(member, roomRow || {}, me.uid) && !userHasPermission(me, 'chat.moderar')) {
         sendPermissionDenied(res, 'chat.moderar', undefined, 'Solo coordinadores o Mesa Directiva pueden fijar mensajes.');
         return;
       }
@@ -774,7 +1208,8 @@ export function registerChatRoomsRoutes(app: express.Express) {
         res.status(403).json({ error: 'No perteneces a esta conversación.' });
         return;
       }
-      if (member.role !== 'admin' && !userHasPermission(me, 'chat.moderar')) {
+      const [roomRow] = await db.select().from(chatRooms).where(eq(chatRooms.id, roomId)).limit(1);
+      if (!isRoomAdminOrOwner(member, roomRow || {}, me.uid) && !userHasPermission(me, 'chat.moderar')) {
         sendPermissionDenied(res, 'chat.moderar', undefined, 'Solo coordinadores o Mesa Directiva pueden desfijar mensajes.');
         return;
       }

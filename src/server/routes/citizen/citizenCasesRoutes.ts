@@ -248,8 +248,53 @@ export function registerCitizenCasesRoutes(app: express.Express) {
         }
       }
 
+      let initialAttachments: ChatAttachment[] = [];
+      if (Array.isArray(body.attachments) && body.attachments.length > 0) {
+        const reqMediaIds = body.attachments
+          .slice(0, 4)
+          .map((a: { mediaId?: string }) => String(a?.mediaId || '').trim())
+          .filter(Boolean);
+        const uploadedRows =
+          reqMediaIds.length > 0
+            ? await db
+                .select({
+                  id: mediaFiles.id,
+                  fileName: mediaFiles.fileName,
+                  mimeType: mediaFiles.mimeType,
+                  fileSize: mediaFiles.fileSize,
+                })
+                .from(mediaFiles)
+                .where(
+                  and(
+                    inArray(mediaFiles.id, reqMediaIds),
+                    eq(mediaFiles.uploadedByUid, citizen.uid)
+                  )
+                )
+            : [];
+        const fileMap = new Map(uploadedRows.map((f) => [f.id, f]));
+        for (const mId of reqMediaIds) {
+          const f = fileMap.get(mId);
+          if (!f) continue;
+          initialAttachments.push({
+            id: newId('att'),
+            mediaId: f.id,
+            url: `/api/chat/media/${f.id}`,
+            fileName: f.fileName,
+            mimeType: f.mimeType,
+            fileSize: f.fileSize,
+            kind: classifyCitizenAttachmentKind(f.mimeType, f.fileName),
+          });
+        }
+      }
+
       const initialBody = `[${category}] ${subject}\n\n${message}`;
       const preview = `${radicado}: ${subject}`.slice(0, 110);
+      const firstKind: ChatMessageKind =
+        initialAttachments.length > 0
+          ? initialAttachments[0].kind === 'image'
+            ? 'image'
+            : 'file'
+          : 'text';
 
       await db.insert(chatRooms).values({
         id: roomId,
@@ -275,16 +320,29 @@ export function registerCitizenCasesRoutes(app: express.Express) {
         await db.insert(chatMembers).values(memberValues).onConflictDoNothing();
       }
 
+      if (initialAttachments.length > 0) {
+        await db
+          .insert(chatMediaAccess)
+          .values(
+            initialAttachments.map((att) => ({
+              mediaId: att.mediaId,
+              roomId,
+              uploadedByUid: citizen.uid,
+            }))
+          )
+          .onConflictDoNothing();
+      }
+
       await db.insert(chatMessages).values({
         id: firstMsgId,
         roomId,
         senderUid: citizen.uid,
         senderType: 'citizen',
-        kind: 'text',
+        kind: firstKind,
         body: initialBody,
         replyToId: '',
         forwardedFrom: null,
-        attachments: [],
+        attachments: initialAttachments,
         mentions: [],
         sentAt: nowIso,
         createdAt: now,
@@ -731,6 +789,67 @@ export function registerCitizenCasesRoutes(app: express.Express) {
     } catch (error) {
       console.error('POST /api/citizen/cases/:id/messages error:', error);
       res.status(500).json({ error: 'No fue posible enviar tu mensaje.' });
+    }
+  });
+
+  app.post('/api/citizen/media/upload', requireCitizenAuth, async (req: CitizenAuthedRequest, res) => {
+    try {
+      const citizen = req.citizenAccount!;
+      const fileNameRaw = String(req.body?.fileName || 'archivo');
+      const safeFileName =
+        fileNameRaw.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 180) || 'archivo';
+      const dotIdx = safeFileName.lastIndexOf('.');
+      const ext = dotIdx >= 0 ? safeFileName.slice(dotIdx).toLowerCase() : '';
+      if (DANGEROUS_EXTS.has(ext)) {
+        res.status(400).json({ error: 'Tipo de archivo no permitido por seguridad.' });
+        return;
+      }
+
+      const mimeType = String(req.body?.mimeType || '').split(';')[0].trim().toLowerCase();
+      if (!ALLOWED_CITIZEN_ATTACHMENT_MIMES.has(mimeType)) {
+        res.status(400).json({
+          error: 'Solo se permiten imágenes (JPG, PNG, WebP, GIF), PDF, Word o texto plano.',
+        });
+        return;
+      }
+
+      let b64 = String(req.body?.base64Data || '').trim();
+      const match = b64.match(/^data:[^;]+;base64,(.+)$/i);
+      if (match) b64 = match[1];
+      const buffer = Buffer.from(b64, 'base64');
+      if (buffer.length === 0 || buffer.length > 8 * 1024 * 1024) {
+        res.status(400).json({ error: 'El archivo debe pesar máximo 8 MB.' });
+        return;
+      }
+
+      const magic = inspectMediaMagic(buffer, mimeType);
+      if (!magic.ok) {
+        res.status(400).json({ error: magic.reason || 'Archivo inválido.' });
+        return;
+      }
+
+      const mediaId = newId('cmedia');
+      await db.insert(mediaFiles).values({
+        id: mediaId,
+        fileName: safeFileName,
+        mimeType,
+        fileSize: buffer.length,
+        contentBase64: buffer.toString('base64'),
+        uploadedByUid: citizen.uid,
+      });
+
+      res.json({
+        id: mediaId,
+        mediaId,
+        url: `/api/citizen/media/${mediaId}`,
+        fileName: safeFileName,
+        mimeType,
+        fileSize: buffer.length,
+        kind: classifyCitizenAttachmentKind(mimeType, safeFileName),
+      });
+    } catch (error) {
+      console.error('POST /api/citizen/media/upload error:', error);
+      res.status(500).json({ error: 'No se pudo subir el archivo.' });
     }
   });
 

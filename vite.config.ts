@@ -1,8 +1,15 @@
+import fs from 'fs';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
 import { defineConfig, type Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
+
+const pkgJson = JSON.parse(
+  fs.readFileSync(path.resolve(import.meta.dirname, 'package.json'), 'utf8')
+) as { version?: string };
+const APP_VERSION = pkgJson.version || '1.5.0';
+const BUILD_ID = (process.env.VERCEL_GIT_COMMIT_SHA || '').slice(0, 7) || APP_VERSION;
 
 function disableViteClientWsPlugin(): Plugin {
   let isWsDisabled = false;
@@ -44,6 +51,10 @@ function disableViteClientWsPlugin(): Plugin {
 export default defineConfig(() => {
   const enableHmr = process.env.ENABLE_HMR === 'true';
   return {
+    define: {
+      __APP_VERSION__: JSON.stringify(APP_VERSION),
+      __BUILD_ID__: JSON.stringify(BUILD_ID),
+    },
     envPrefix: ['VITE_', 'NEXT_PUBLIC_'],
     plugins: [
       disableViteClientWsPlugin(),
@@ -90,6 +101,24 @@ export default defineConfig(() => {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,woff,woff2}'],
           navigateFallbackDenylist: [/^\/api\//],
           runtimeCaching: [
+            {
+              urlPattern: /^\/api\/version$/,
+              handler: 'NetworkOnly',
+            },
+            {
+              urlPattern: /^\/api\/themes$/,
+              handler: 'NetworkFirst',
+              options: {
+                cacheName: 'cmj-themes-cache',
+                expiration: {
+                  maxEntries: 3,
+                  maxAgeSeconds: 60 * 60 * 24,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
             {
               urlPattern: /^\/api\/public\/state$/,
               handler: 'NetworkFirst',

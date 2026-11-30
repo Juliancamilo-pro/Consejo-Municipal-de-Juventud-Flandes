@@ -1,19 +1,10 @@
-import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import {
-  Bell,
-  ChevronDown,
-  Globe,
-  KeyRound,
-  LogOut,
-  Menu,
-  Moon,
-  Search,
-  Sun,
-  X,
-} from 'lucide-react';
 import { apiRequest, triggerPortalRefresh } from '../../lib/apiClient';
+import { getBogotaDayKey } from '../../lib/formatters';
 import { hasPermission, isGrantActive } from '../../lib/permissions';
+import { formatBogotaDateTime, requiresCommissionForRole } from '../../lib/roleTerms';
+import { useBusyActivityGuard } from '../../lib/unsavedChanges';
 import type {
   AuditLog,
   CallOrSurvey,
@@ -24,6 +15,7 @@ import type {
   CouncilSession,
   CouncilVote,
   CouncilorPrivate,
+  CustomFestiveTheme,
   DeptInterlocutionReport,
   DeptOversightRecord,
   DeptProposal,
@@ -44,20 +36,20 @@ import type {
   PublicCouncilor,
   RoleTerm,
   SessionAgendaProposal,
+  ThemeScheduleEntry,
   WorkPlanItem,
 } from '../../types/cmj';
-import { formatBogotaDateTime, requiresCommissionForRole } from '../../lib/roleTerms';
-import { BrandLogo } from '../BrandLogo';
-import { VerifiedBadge } from '../VerifiedBadge';
 import { ModuleErrorBoundary } from '../ErrorBoundary';
-import { OfflineIndicator, PWAInstallButton } from '../PWAInstallButton';
-import { AvatarBadge } from '../public/AvatarBadge';
+import { OfflineIndicator } from '../PWAInstallButton';
 import { SkeletonBlock } from '../ui/AnimatedPrimitives';
 import { CustomizableDashboard } from './CustomizableDashboard';
+import { PermissionProvider, type PermissionRequestPrefill } from './PermissionGate';
 import { GlobalSearchModal, type GlobalSearchHit } from './layout/GlobalSearchModal';
 import { MyProfileModal } from './layout/MyProfileModal';
+import { PrivateHeader, type HeaderNotification } from './layout/PrivateHeader';
+import { PrivateMobileNav } from './layout/PrivateMobileNav';
 import { MOBILE_QUICK_MODULES, NAV_GROUPS } from './layout/PrivateNavConfig';
-import { PermissionProvider, type PermissionRequestPrefill } from './PermissionGate';
+import { PrivateSidebar } from './layout/PrivateSidebar';
 
 const UsersAndBoardModule = lazy(() =>
   import('./UsersAndBoardModule').then((m) => ({ default: m.UsersAndBoardModule }))
@@ -126,17 +118,6 @@ function ModuleLoadingFallback() {
   );
 }
 
-interface HeaderNotification {
-  id: string;
-  dbId?: string;
-  read?: boolean;
-  title: string;
-  detail: string;
-  module?: PrivateModule;
-  relatedId?: string;
-  action?: () => void;
-}
-
 export function PrivatePortal({
   uid,
   email,
@@ -173,6 +154,8 @@ export function PrivatePortal({
   effectivePermissions = [],
   chatUnreadTotal = 0,
   settings,
+  customThemes = [],
+  themeSchedules = [],
   darkMode,
   onToggleDarkMode,
   onGoPublic,
@@ -214,6 +197,8 @@ export function PrivatePortal({
   effectivePermissions?: PermissionKey[];
   chatUnreadTotal?: number;
   settings: PortalSettings;
+  customThemes?: CustomFestiveTheme[];
+  themeSchedules?: ThemeScheduleEntry[];
   darkMode: boolean;
   onToggleDarkMode: () => void;
   onGoPublic: () => void;
@@ -241,6 +226,13 @@ export function PrivatePortal({
   const commissionId = profile?.commissionId ?? privateRecord?.commissionId ?? '';
   const fullName = profile?.fullName || email.split('@')[0] || 'Consejero CMJ';
   const inSession = sessions.some((s) => s.status === 'en_curso');
+  const hasOpenVote = votes.some((v) => v.status === 'abierta');
+  useBusyActivityGuard('session-live', inSession);
+  useBusyActivityGuard('open-vote', hasOpenVote);
+  const commissionAccentColor = useMemo(
+    () => commissions.find((c) => c.id === commissionId)?.accentColor,
+    [commissions, commissionId]
+  );
 
   const computedCoordinatorIds = useMemo(() => {
     const fromComms = commissions
@@ -254,7 +246,7 @@ export function PrivatePortal({
     [grantedPermissions, uid]
   );
 
-  const can = React.useCallback(
+  const can = useCallback(
     (permission: PermissionKey, targetCommissionId?: string) =>
       hasPermission(
         {
@@ -288,9 +280,72 @@ export function PrivatePortal({
     }).length;
   }, [can, permissionRequests, permissionApprovalSteps, uid]);
 
-  const handleOpenRequestPermission = React.useCallback((prefill?: PermissionRequestPrefill) => {
+  const handleOpenRequestPermission = useCallback((prefill?: PermissionRequestPrefill) => {
     setPermissionPrefill(prefill || null);
     setActiveModule('permisos');
+  }, []);
+
+  const handleOpenActasFromSession = useCallback((sessionId: string) => {
+    setPreselectedSessionForActa(sessionId);
+    setActiveModule('actas');
+  }, []);
+
+  const handleClearPreselectedSession = useCallback(() => {
+    setPreselectedSessionForActa(null);
+  }, []);
+
+  const handleClearPrefill = useCallback(() => {
+    setPermissionPrefill(null);
+  }, []);
+
+  const handleClearInitialRoom = useCallback(() => {
+    setChatTargetRoomId(null);
+  }, []);
+
+  const handleChatUnreadChange = useCallback((unread: number) => {
+    setLiveChatUnread(unread);
+  }, []);
+
+  const handleToggleGroup = useCallback((groupId: string) => {
+    setCollapsedGroups((prev) => ({ ...prev, [groupId]: !prev[groupId] }));
+  }, []);
+
+  const handleCloseMobileSidebar = useCallback(() => setMobileSidebarOpen(false), []);
+  const handleOpenMobileSidebar = useCallback(() => setMobileSidebarOpen(true), []);
+  const handleOpenSearch = useCallback(() => setSearchOpen(true), []);
+  const handleCloseSearch = useCallback(() => {
+    setSearchOpen(false);
+    setSearchQuery('');
+  }, []);
+  const handleToggleNotifications = useCallback(() => setNotificationsOpen((v) => !v), []);
+  const handleCloseNotifications = useCallback(() => setNotificationsOpen(false), []);
+  const handleOpenProfile = useCallback(() => setProfileModalOpen(true), []);
+  const handleCloseProfile = useCallback(() => setProfileModalOpen(false), []);
+
+  const handleMarkAllNotificationsRead = useCallback(async () => {
+    try {
+      await apiRequest('/api/notifications/read-all', { method: 'POST' });
+      triggerPortalRefresh();
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handleNotificationClick = useCallback((n: HeaderNotification) => {
+    setNotificationsOpen(false);
+    if (n.dbId) {
+      apiRequest(`/api/notifications/${n.dbId}/read`, { method: 'PATCH' })
+        .then(() => triggerPortalRefresh())
+        .catch(() => undefined);
+    }
+    if (n.action) {
+      n.action();
+    } else if (n.module) {
+      if (n.module === 'chat' && n.relatedId) {
+        setChatTargetRoomId(n.relatedId);
+      }
+      setActiveModule(n.module);
+    }
   }, []);
 
   useEffect(() => {
@@ -333,9 +388,14 @@ export function PrivatePortal({
     [visibleNav]
   );
 
+  const activeModuleLabel = useMemo(
+    () => visibleNav.find((n) => n.id === activeModule)?.label || 'Mi Tablero',
+    [visibleNav, activeModule]
+  );
+
   const notifications = useMemo<HeaderNotification[]>(() => {
     const list: HeaderNotification[] = [];
-    const todayIso = new Date().toISOString().slice(0, 10);
+    const todayIso = getBogotaDayKey(new Date()) || new Date().toISOString().slice(0, 10);
 
     portalNotifications
       .filter((n) => !n.read)
@@ -347,7 +407,12 @@ export function PrivatePortal({
           read: n.read,
           title: n.title,
           detail: n.message,
-          module: (n.linkModule as PrivateModule) || 'permisos',
+          module:
+            n.linkModule && n.linkModule !== 'ciudadano'
+              ? (n.linkModule as PrivateModule)
+              : n.linkModule === 'ciudadano'
+              ? 'chat'
+              : 'permisos',
           relatedId: n.relatedId,
         });
       });
@@ -705,90 +770,6 @@ export function PrivatePortal({
     can,
   ]);
 
-  const toggleGroup = (groupId: string) => {
-    setCollapsedGroups((prev) => ({ ...prev, [groupId]: !prev[groupId] }));
-  };
-
-  const renderGroupedNavigation = (onPick?: () => void) => (
-    <div className="space-y-4">
-      {visibleGroups.map((group) => {
-        const isCollapsed = Boolean(collapsedGroups[group.id]);
-        return (
-          <div key={group.id} className="space-y-1">
-            <button
-              type="button"
-              onClick={() => toggleGroup(group.id)}
-              className="w-full flex items-center justify-between px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 cursor-pointer"
-            >
-              <span>{group.label}</span>
-              <ChevronDown
-                className={`h-3 w-3 transition-transform ${isCollapsed ? '-rotate-90' : ''}`}
-              />
-            </button>
-            {!isCollapsed && (
-              <div className="space-y-0.5">
-                {group.items.map((item) => {
-                  const active = activeModule === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => {
-                        setActiveModule(item.id);
-                        onPick?.();
-                      }}
-                      className={`relative w-full min-h-[38px] flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
-                        active
-                          ? 'text-white'
-                          : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70'
-                      }`}
-                    >
-                      {active && (
-                        <motion.span
-                          layoutId={onPick ? 'mobile-nav-active' : 'private-nav-active'}
-                          transition={{ type: 'spring', stiffness: 380, damping: 32 }}
-                          className="absolute inset-0 rounded-xl bg-emerald-700 shadow-sm"
-                        />
-                      )}
-                      <span className="relative z-10 flex items-center justify-between gap-2 w-full min-w-0">
-                        <span className="flex items-center gap-2.5 min-w-0">
-                          {item.icon}
-                          <span className="truncate">{item.label}</span>
-                        </span>
-                        {item.id === 'permisos' && pendingApprovalsForMe > 0 && (
-                          <span
-                            className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold font-mono-num ${
-                              active
-                                ? 'bg-white text-emerald-800'
-                                : 'bg-amber-500 text-white'
-                            }`}
-                          >
-                            {pendingApprovalsForMe}
-                          </span>
-                        )}
-                        {item.id === 'chat' && liveChatUnread > 0 && (
-                          <span
-                            className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold font-mono-num ${
-                              active
-                                ? 'bg-white text-emerald-800'
-                                : 'bg-emerald-700 text-white'
-                            }`}
-                          >
-                            {liveChatUnread > 99 ? '99+' : liveChatUnread}
-                          </span>
-                        )}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        );
-      })}
-    </div>
-  );
-
   return (
     <PermissionProvider
       uid={uid}
@@ -798,612 +779,339 @@ export function PrivatePortal({
       effectivePermissions={effectivePermissions}
       onRequestPermission={handleOpenRequestPermission}
     >
-      <div className="min-h-screen overflow-x-clip bg-slate-50 dark:bg-[#070B14] text-slate-900 dark:text-slate-100 flex">
-        {/* Sidebar Desktop */}
-        <aside className="hidden lg:flex w-64 shrink-0 flex-col border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-4 no-print sticky top-0 h-screen">
-          <div className="flex items-center gap-3 px-2 pb-4 border-b border-slate-100 dark:border-slate-800">
-            <BrandLogo size="sm" />
-            <div className="min-w-0">
-              <p className="text-sm font-extrabold truncate">CMJ Flandes</p>
-              <p
-                className={`text-[11px] font-semibold truncate ${
-                  roleLabel === 'Consejero Departamental'
-                    ? 'text-amber-700 dark:text-amber-400'
-                    : 'text-emerald-700 dark:text-emerald-400'
-                }`}
-              >
-                {roleLabel}
-              </p>
-            </div>
-          </div>
+      <div className="min-h-screen overflow-x-clip bg-[var(--cmj-bg)] text-[var(--cmj-text)] flex transition-colors duration-300">
+        <PrivateSidebar
+          visibleGroups={visibleGroups}
+          activeModule={activeModule}
+          collapsedGroups={collapsedGroups}
+          pendingApprovalsForMe={pendingApprovalsForMe}
+          liveChatUnread={liveChatUnread}
+          roleLabel={roleLabel}
+          mobileOpen={mobileSidebarOpen}
+          onSelectModule={setActiveModule}
+          onToggleGroup={handleToggleGroup}
+          onCloseMobile={handleCloseMobileSidebar}
+          onGoPublic={onGoPublic}
+          onOpenPasswordChange={onOpenPasswordChange}
+          onSignOut={onSignOut}
+        />
 
-        <nav
-          aria-label="Menú principal del portal privado"
-          className="flex-1 overflow-y-auto py-3 pr-1"
-        >
-          {renderGroupedNavigation()}
-        </nav>
+        <div className="flex-1 flex flex-col min-w-0">
+          <PrivateHeader
+            activeModuleLabel={activeModuleLabel}
+            fullName={fullName}
+            roleLabel={roleLabel}
+            commissionAccentColor={commissionAccentColor}
+            inSession={inSession}
+            photoUrl={profile?.photoUrl}
+            photoThumbUrl={profile?.photoThumbUrl}
+            photoMediumUrl={profile?.photoMediumUrl}
+            verificado={profile?.verificado}
+            darkMode={darkMode}
+            notifications={notifications}
+            hasUnreadDbNotifications={portalNotifications.some((n) => !n.read)}
+            notificationsOpen={notificationsOpen}
+            onOpenMobileSidebar={handleOpenMobileSidebar}
+            onOpenSearch={handleOpenSearch}
+            onToggleNotifications={handleToggleNotifications}
+            onCloseNotifications={handleCloseNotifications}
+            onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
+            onNotificationClick={handleNotificationClick}
+            onToggleDarkMode={onToggleDarkMode}
+            onOpenPasswordChange={onOpenPasswordChange}
+            onOpenProfile={handleOpenProfile}
+          />
 
-        <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-1">
-          <button
-            type="button"
-            onClick={onGoPublic}
-            className="w-full min-h-[38px] flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+          <main
+            className={`flex-1 min-w-0 overflow-x-clip max-w-7xl w-full mx-auto ${
+              activeModule === 'chat'
+                ? 'p-2 sm:p-4 lg:p-5 pb-20 lg:pb-5'
+                : 'p-4 sm:p-6 lg:p-8 pb-24 lg:pb-8'
+            }`}
           >
-            <Globe className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
-            Ver portal público
-          </button>
-          <button
-            type="button"
-            onClick={onSignOut}
-            className="w-full min-h-[38px] flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer"
-          >
-            <LogOut className="h-4 w-4" />
-            Cerrar sesión
-          </button>
-        </div>
-      </aside>
-
-      {/* Main Content */}
-      <div className="flex-1 flex flex-col min-w-0">
-        <header className="sticky top-0 z-30 h-16 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-950/95 backdrop-blur-md px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-3 no-print">
-          <div className="flex items-center gap-2 min-w-0">
-            <button
-              type="button"
-              onClick={() => setMobileSidebarOpen(true)}
-              aria-label="Abrir menú lateral"
-              className="lg:hidden min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
-            >
-              <Menu className="h-5 w-5" />
-            </button>
-            <div className="min-w-0">
-              <p className="text-sm font-bold truncate text-slate-900 dark:text-white">
-                {visibleNav.find((n) => n.id === activeModule)?.label || 'Mi Tablero'}
-              </p>
-              <p className="hidden sm:block text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                Consejo Municipal de Juventudes · Flandes, Tolima
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1 sm:gap-2 relative shrink-0">
-            <button
-              type="button"
-              onClick={() => setSearchOpen(true)}
-              title="Búsqueda global (Ctrl+K)"
-              aria-label="Búsqueda global"
-              className="min-h-[44px] min-w-[44px] sm:min-h-[40px] sm:min-w-0 inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-500 hover:border-emerald-600 cursor-pointer"
-            >
-              <Search className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
-              <span className="hidden md:inline">Buscar...</span>
-              <kbd className="hidden lg:inline rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-1.5 py-0.5 text-[10px] font-mono-num">
-                Ctrl+K
-              </kbd>
-            </button>
-
-            <PWAInstallButton compact />
-
-            {/* Notificaciones */}
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setNotificationsOpen((v) => !v)}
-                aria-label="Abrir notificaciones"
-                className="relative min-h-[44px] min-w-[44px] sm:min-h-[40px] sm:min-w-[40px] flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-              >
-                <Bell className="h-4 w-4" />
-                {notifications.length > 0 && (
-                  <span className="absolute top-1 right-1 h-4 min-w-[16px] rounded-full bg-rose-600 px-1 text-[10px] font-bold text-white flex items-center justify-center font-mono-num">
-                    {notifications.length}
-                  </span>
-                )}
-              </button>
-
-              {notificationsOpen && (
-                <div className="absolute right-0 mt-2 w-[min(20rem,calc(100vw-1.5rem))] rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl p-3 space-y-2 z-50">
-                  <div className="flex items-center justify-between gap-2 px-1 pb-1 border-b border-slate-100 dark:border-slate-800">
-                    <span className="text-xs font-bold">
-                      Notificaciones ({notifications.length})
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                      {portalNotifications.some((n) => !n.read) && (
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            try {
-                              await apiRequest('/api/notifications/read-all', { method: 'POST' });
-                              triggerPortalRefresh();
-                            } catch {
-                              // ignore
-                            }
-                          }}
-                          className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
-                        >
-                          Marcar todo leído
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => setNotificationsOpen(false)}
-                        aria-label="Cerrar notificaciones"
-                        className="text-slate-400 hover:text-slate-700 cursor-pointer p-1"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                  {notifications.length === 0 ? (
-                    <p className="text-xs text-slate-500 py-4 text-center">
-                      Todo al día. No tienes alertas pendientes.
-                    </p>
-                  ) : (
-                    <div className="max-h-72 overflow-y-auto space-y-1.5">
-                      {notifications.map((n) => (
-                        <button
-                          key={n.id}
-                          type="button"
-                          onClick={async () => {
-                            setNotificationsOpen(false);
-                            if (n.dbId) {
-                              apiRequest(`/api/notifications/${n.dbId}/read`, { method: 'PATCH' })
-                                .then(() => triggerPortalRefresh())
-                                .catch(() => undefined);
-                            }
-                            if (n.action) n.action();
-                            else if (n.module) {
-                              if (n.module === 'chat' && n.relatedId) {
-                                setChatTargetRoomId(n.relatedId);
-                              }
-                              setActiveModule(n.module);
-                            }
-                          }}
-                          className="w-full text-left rounded-xl border border-slate-100 dark:border-slate-800 p-2.5 hover:bg-slate-50 dark:hover:bg-slate-800/70 cursor-pointer space-y-0.5"
-                        >
-                          <p className="text-xs font-bold text-slate-900 dark:text-white">
-                            {n.title}
-                          </p>
-                          <p className="text-[11px] text-slate-500">{n.detail}</p>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-
-            <button
-              type="button"
-              onClick={onToggleDarkMode}
-              aria-label="Cambiar modo visual"
-              className="min-h-[44px] min-w-[44px] sm:min-h-[40px] sm:min-w-[40px] flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-            >
-              {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            </button>
-            <button
-              type="button"
-              onClick={onOpenPasswordChange}
-              title="Cambiar contraseña"
-              aria-label="Cambiar contraseña"
-              className="hidden sm:flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-            >
-              <KeyRound className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setProfileModalOpen(true)}
-              aria-label="Abrir mi perfil"
-              className="min-h-[44px] sm:min-h-[40px] flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-800 px-2 py-1 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-            >
-              <AvatarBadge
-                name={fullName}
-                photoUrl={profile?.photoUrl}
-                thumbUrl={profile?.photoThumbUrl}
-                mediumUrl={profile?.photoMediumUrl}
-                accentColor={commissions.find((c) => c.id === commissionId)?.accentColor}
-                statusIndicator={inSession ? 'in_session' : 'active'}
-                size="sm"
-              />
-              <div className="hidden sm:block text-left">
-                <p className="text-xs font-bold leading-none flex items-center gap-1">
-                  <span className="truncate max-w-[130px]">{fullName}</span>
-                  {profile?.verificado && <VerifiedBadge size="xs" />}
-                </p>
-                <p
-                  className={`text-[10px] font-semibold mt-0.5 ${
-                    roleLabel === 'Consejero Departamental'
-                      ? 'text-amber-700 dark:text-amber-400'
-                      : 'text-emerald-700 dark:text-emerald-400'
-                  }`}
+            <ModuleErrorBoundary key={activeModule} moduleName={activeModule}>
+              <AnimatePresence mode="wait">
+                <motion.div
+                  key={activeModule}
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -4 }}
+                  transition={{ duration: 0.16, ease: 'easeOut' }}
                 >
-                  {roleLabel}
-                </p>
-              </div>
-            </button>
-          </div>
-        </header>
+                  <Suspense fallback={<ModuleLoadingFallback />}>
+                    {activeModule === 'resumen' && (
+                      <CustomizableDashboard
+                        uid={uid}
+                        fullName={fullName}
+                        roleLabel={roleLabel}
+                        commissionId={commissionId}
+                        affiliationType={profile?.affiliationType}
+                        affiliationName={profile?.affiliationName}
+                        mustChangePassword={Boolean(privateRecord?.mustChangePassword)}
+                        commissions={commissions}
+                        commissionTasks={commissionTasks}
+                        commitments={commitments}
+                        sessions={sessions}
+                        votes={votes}
+                        newsEvents={newsEvents}
+                        documents={documents}
+                        galleryItems={galleryItems}
+                        workPlans={workPlans}
+                        contactMessages={contactMessages}
+                        chatUnreadCount={liveChatUnread}
+                        auditLogs={auditLogs}
+                        onNavigate={setActiveModule}
+                        onOpenPasswordChange={onOpenPasswordChange}
+                      />
+                    )}
 
-        {/* Mobile Drawer */}
-        {mobileSidebarOpen && (
-          <div
-            className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm lg:hidden flex"
-            onClick={() => setMobileSidebarOpen(false)}
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="w-72 max-w-[85vw] bg-white dark:bg-slate-950 h-[100dvh] p-4 pb-safe-bottom flex flex-col shadow-2xl"
-            >
-              <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
-                <div className="flex items-center gap-2.5">
-                  <BrandLogo size="sm" />
-                  <span className="font-extrabold text-sm">Portal Privado CMJ</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setMobileSidebarOpen(false)}
-                  aria-label="Cerrar menú"
-                  className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-
-              <div className="flex-1 overflow-y-auto py-3">
-                {renderGroupedNavigation(() => setMobileSidebarOpen(false))}
-              </div>
-
-              <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-1">
-                <button
-                  type="button"
-                  onClick={onOpenPasswordChange}
-                  className="w-full min-h-[40px] flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200"
-                >
-                  <KeyRound className="h-4 w-4 text-slate-500" /> Cambiar contraseña
-                </button>
-                <button
-                  type="button"
-                  onClick={onGoPublic}
-                  className="w-full min-h-[40px] flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400"
-                >
-                  <Globe className="h-4 w-4" /> Portal público
-                </button>
-                <button
-                  type="button"
-                  onClick={onSignOut}
-                  className="w-full min-h-[40px] flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-rose-600"
-                >
-                  <LogOut className="h-4 w-4" /> Cerrar sesión
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        <main
-          className={`flex-1 min-w-0 overflow-x-clip max-w-7xl w-full mx-auto ${
-            activeModule === 'chat'
-              ? 'p-2 sm:p-4 lg:p-5 pb-20 lg:pb-5'
-              : 'p-4 sm:p-6 lg:p-8 pb-24 lg:pb-8'
-          }`}
-        >
-          <ModuleErrorBoundary key={activeModule} moduleName={activeModule}>
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={activeModule}
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -4 }}
-                transition={{ duration: 0.16, ease: 'easeOut' }}
-              >
-                <Suspense fallback={<ModuleLoadingFallback />}>
-                  {activeModule === 'resumen' && (
-                    <CustomizableDashboard
-                      uid={uid}
-                      fullName={fullName}
-                      roleLabel={roleLabel}
-                      commissionId={commissionId}
-                      affiliationType={profile?.affiliationType}
-                      affiliationName={profile?.affiliationName}
-                      mustChangePassword={Boolean(privateRecord?.mustChangePassword)}
-                      commissions={commissions}
-                      commissionTasks={commissionTasks}
-                      commitments={commitments}
-                      sessions={sessions}
-                      votes={votes}
-                      newsEvents={newsEvents}
-                      documents={documents}
-                      galleryItems={galleryItems}
-                      workPlans={workPlans}
-                      contactMessages={contactMessages}
-                      onNavigate={setActiveModule}
-                      onOpenPasswordChange={onOpenPasswordChange}
-                    />
-                  )}
-
-                  {activeModule === 'usuarios' && can('usuarios.ver') && (
-                    <UsersAndBoardModule
-                      uid={uid}
-                      actorName={fullName}
-                      actorRoleLabel={roleLabel}
-                      commissions={commissions}
-                      publicCouncilors={publicCouncilors}
-                      privateCouncilors={privateCouncilors}
-                      grantedPermissions={grantedPermissions}
-                      roleTerms={roleTerms}
-                    />
-                  )}
-
-                  {activeModule === 'comisiones' && (
-                    <CommissionsModule
-                      uid={uid}
-                      actorName={fullName}
-                      actorRoleLabel={roleLabel}
-                      accessTier={accessTier}
-                      myCommissionId={commissionId}
-                      commissions={commissions}
-                      commissionTasks={commissionTasks}
-                      publicCouncilors={publicCouncilors}
-                      documents={documents}
-                      galleryItems={galleryItems}
-                    />
-                  )}
-
-                  {activeModule === 'sesiones' && (
-                    <SessionsModule
-                      uid={uid}
-                      actorName={fullName}
-                      actorRoleLabel={roleLabel}
-                      accessTier={accessTier}
-                      sessions={sessions}
-                      commissions={commissions}
-                      publicCouncilors={publicCouncilors}
-                      sessionAgendaProposals={sessionAgendaProposals}
-                      onOpenActas={(sessionId) => {
-                        setPreselectedSessionForActa(sessionId);
-                        setActiveModule('actas');
-                      }}
-                    />
-                  )}
-
-                  {activeModule === 'actas' && (
-                    <ActasModule
-                      uid={uid}
-                      actorName={fullName}
-                      actorRoleLabel={roleLabel}
-                      accessTier={accessTier}
-                      actas={actas}
-                      sessions={sessions}
-                      votes={votes}
-                      commissions={commissions}
-                      publicCouncilors={publicCouncilors}
-                      preselectedSessionId={preselectedSessionForActa}
-                      onClearPreselectedSession={() => setPreselectedSessionForActa(null)}
-                    />
-                  )}
-
-                  {activeModule === 'votaciones' && (
-                    <VotesAndCommitmentsModule
-                      uid={uid}
-                      actorName={fullName}
-                      actorRoleLabel={roleLabel}
-                      accessTier={accessTier}
-                      commissions={commissions}
-                      sessions={sessions}
-                      publicCouncilors={publicCouncilors}
-                      votes={votes}
-                      commitments={commitments}
-                      roleTerms={roleTerms}
-                    />
-                  )}
-
-                  {activeModule === 'planillas' && (
-                    <SpreadsheetsModule
-                      uid={uid}
-                      actorName={fullName}
-                      actorRoleLabel={roleLabel}
-                      commissions={commissions}
-                      commissionTasks={commissionTasks}
-                      publicCouncilors={publicCouncilors}
-                      privateCouncilors={privateCouncilors}
-                      sessions={sessions}
-                      votes={votes}
-                      commitments={commitments}
-                    />
-                  )}
-
-                  {activeModule === 'documentos' && (
-                    <DocumentsAndArchiveModule
-                      uid={uid}
-                      actorName={fullName}
-                      actorRoleLabel={roleLabel}
-                      accessTier={accessTier}
-                      commissions={commissions}
-                      documents={documents}
-                    />
-                  )}
-
-                  {activeModule === 'encuestas' && (
-                    <SurveysAndMessagesModule
-                      uid={uid}
-                      actorName={fullName}
-                      actorRoleLabel={roleLabel}
-                      accessTier={accessTier}
-                      callsSurveys={callsSurveys}
-                      contactMessages={contactMessages}
-                    />
-                  )}
-
-                  {activeModule === 'agenda' && (
-                    <AgendaCalendarModule
-                      sessions={sessions}
-                      newsEvents={newsEvents}
-                      commitments={commitments}
-                    />
-                  )}
-
-                  {activeModule === 'buzon' && (
-                    <IdeasBankModule
-                      uid={uid}
-                      actorName={fullName}
-                      actorRoleLabel={roleLabel}
-                      accessTier={accessTier}
-                      commissions={commissions}
-                      ideas={ideas}
-                      publicCouncilors={publicCouncilors}
-                    />
-                  )}
-
-                  {activeModule === 'plantillas' && (
-                    <LetterTemplatesModule
-                      uid={uid}
-                      actorName={fullName}
-                      accessTier={accessTier}
-                      templates={templates}
-                    />
-                  )}
-
-                  {activeModule === 'plan_trabajo' && (
-                    <WorkPlanAndCertsModule
-                      actorName={fullName}
-                      commissions={commissions}
-                      workPlans={workPlans}
-                    />
-                  )}
-
-                  {activeModule === 'auditoria' && can('auditoria.ver') && (
-                    <AuditLogModule auditLogs={auditLogs} />
-                  )}
-
-                  {activeModule === 'permisos' && (
-                    <PermissionsModule
-                      uid={uid}
-                      roleLabel={roleLabel}
-                      commissions={commissions}
-                      publicCouncilors={publicCouncilors}
-                      privateCouncilors={privateCouncilors}
-                      permissionRequests={permissionRequests}
-                      permissionApprovalSteps={permissionApprovalSteps}
-                      grantedPermissions={grantedPermissions}
-                      prefill={permissionPrefill}
-                      onClearPrefill={() => setPermissionPrefill(null)}
-                    />
-                  )}
-
-                  {activeModule === 'portal_editor' && (
-                    <PortalEditorModule
-                      uid={uid}
-                      actorName={fullName}
-                      actorRoleLabel={roleLabel}
-                      settings={settings}
-                      commissions={commissions}
-                      newsEvents={newsEvents}
-                      galleryItems={galleryItems}
-                      galleryAlbums={galleryAlbums}
-                    />
-                  )}
-
-                  {activeModule === 'departamental' &&
-                    (can('departamental.ver') || can('departamental.publicacion_aprobar')) && (
-                      <DepartamentalModule
+                    {activeModule === 'usuarios' && can('usuarios.ver') && (
+                      <UsersAndBoardModule
                         uid={uid}
                         actorName={fullName}
                         actorRoleLabel={roleLabel}
                         commissions={commissions}
-                        deptProposals={deptProposals}
-                        deptOversight={deptOversight}
-                        deptReports={deptReports}
+                        publicCouncilors={publicCouncilors}
+                        privateCouncilors={privateCouncilors}
+                        grantedPermissions={grantedPermissions}
+                        roleTerms={roleTerms}
                       />
                     )}
 
-                  {activeModule === 'chat' && can('chat.usar') && (
-                    <ChatModule
-                      uid={uid}
-                      roleLabel={roleLabel}
-                      canModerate={can('chat.moderar')}
-                      publicCouncilors={publicCouncilors}
-                      commissions={commissions}
-                      initialRoomId={chatTargetRoomId}
-                      onClearInitialRoom={() => setChatTargetRoomId(null)}
-                      onUnreadTotalChange={setLiveChatUnread}
-                    />
-                  )}
+                    {activeModule === 'comisiones' && (
+                      <CommissionsModule
+                        uid={uid}
+                        actorName={fullName}
+                        actorRoleLabel={roleLabel}
+                        accessTier={accessTier}
+                        myCommissionId={commissionId}
+                        commissions={commissions}
+                        commissionTasks={commissionTasks}
+                        publicCouncilors={publicCouncilors}
+                        documents={documents}
+                        galleryItems={galleryItems}
+                      />
+                    )}
 
-                  {activeModule === 'guia' && <RoleGuideModule roleLabel={roleLabel} />}
-                </Suspense>
-              </motion.div>
-            </AnimatePresence>
-          </ModuleErrorBoundary>
-        </main>
-      </div>
+                    {activeModule === 'sesiones' && (
+                      <SessionsModule
+                        uid={uid}
+                        actorName={fullName}
+                        actorRoleLabel={roleLabel}
+                        accessTier={accessTier}
+                        sessions={sessions}
+                        commissions={commissions}
+                        publicCouncilors={publicCouncilors}
+                        sessionAgendaProposals={sessionAgendaProposals}
+                        onOpenActas={handleOpenActasFromSession}
+                      />
+                    )}
 
-      {/* Barra Inferior Móvil (<= 15% altura, botones >= 44x44px) */}
-      <nav
-        aria-label="Navegación rápida móvil"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-40 min-h-16 h-auto pt-1 pb-safe-bottom border-t border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-950/95 backdrop-blur-md px-2 grid grid-cols-5 items-center no-print"
-      >
-        {mobileQuickItems.map((item) => {
-          const active = activeModule === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setActiveModule(item.id)}
-              className={`relative min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 transition-colors cursor-pointer ${
-                active
-                  ? 'text-emerald-700 dark:text-emerald-400 font-bold'
-                  : 'text-slate-500 dark:text-slate-400 font-medium'
-              }`}
-            >
-              <span className="relative">
-                {item.icon}
-                {item.id === 'chat' && liveChatUnread > 0 && (
-                  <span className="absolute -top-1.5 -right-2.5 h-4 min-w-[16px] rounded-full bg-emerald-700 px-1 text-[9px] font-bold text-white flex items-center justify-center font-mono-num">
-                    {liveChatUnread > 99 ? '99+' : liveChatUnread}
-                  </span>
-                )}
-              </span>
-              <span className="text-[10px] leading-tight truncate max-w-full">
-                {item.shortLabel}
-              </span>
-            </button>
-          );
-        })}
-        <button
-          type="button"
-          onClick={() => setMobileSidebarOpen(true)}
-          className="min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-slate-600 dark:text-slate-300 font-medium cursor-pointer"
-        >
-          <Menu className="h-4 w-4" />
-          <span className="text-[10px] leading-tight">Menú</span>
-        </button>
-      </nav>
+                    {activeModule === 'actas' && (
+                      <ActasModule
+                        uid={uid}
+                        actorName={fullName}
+                        actorRoleLabel={roleLabel}
+                        accessTier={accessTier}
+                        actas={actas}
+                        sessions={sessions}
+                        votes={votes}
+                        commissions={commissions}
+                        publicCouncilors={publicCouncilors}
+                        preselectedSessionId={preselectedSessionForActa}
+                        onClearPreselectedSession={handleClearPreselectedSession}
+                      />
+                    )}
 
-      <OfflineIndicator />
+                    {activeModule === 'votaciones' && (
+                      <VotesAndCommitmentsModule
+                        uid={uid}
+                        actorName={fullName}
+                        actorRoleLabel={roleLabel}
+                        accessTier={accessTier}
+                        commissions={commissions}
+                        sessions={sessions}
+                        publicCouncilors={publicCouncilors}
+                        votes={votes}
+                        commitments={commitments}
+                        roleTerms={roleTerms}
+                      />
+                    )}
 
-      <GlobalSearchModal
-        open={searchOpen}
-        query={searchQuery}
-        hits={searchHits}
-        onQueryChange={setSearchQuery}
-        onSelect={(mod) => setActiveModule(mod)}
-        onClose={() => {
-          setSearchOpen(false);
-          setSearchQuery('');
-        }}
-      />
+                    {activeModule === 'planillas' && (
+                      <SpreadsheetsModule
+                        uid={uid}
+                        actorName={fullName}
+                        actorRoleLabel={roleLabel}
+                        commissions={commissions}
+                        commissionTasks={commissionTasks}
+                        publicCouncilors={publicCouncilors}
+                        privateCouncilors={privateCouncilors}
+                        sessions={sessions}
+                        votes={votes}
+                        commitments={commitments}
+                      />
+                    )}
 
-      <MyProfileModal
-        open={profileModalOpen}
-        uid={uid}
-        email={email}
-        fullName={fullName}
-        canEditCommission={can('usuarios.editar')}
-        inSession={inSession}
-        profile={profile}
-        privateRecord={privateRecord}
-        commissions={commissions}
-        commissionId={commissionId}
-        onClose={() => setProfileModalOpen(false)}
-      />
+                    {activeModule === 'documentos' && (
+                      <DocumentsAndArchiveModule
+                        uid={uid}
+                        actorName={fullName}
+                        actorRoleLabel={roleLabel}
+                        accessTier={accessTier}
+                        commissions={commissions}
+                        documents={documents}
+                      />
+                    )}
+
+                    {activeModule === 'encuestas' && (
+                      <SurveysAndMessagesModule
+                        uid={uid}
+                        actorName={fullName}
+                        actorRoleLabel={roleLabel}
+                        accessTier={accessTier}
+                        callsSurveys={callsSurveys}
+                        contactMessages={contactMessages}
+                      />
+                    )}
+
+                    {activeModule === 'agenda' && (
+                      <AgendaCalendarModule
+                        sessions={sessions}
+                        newsEvents={newsEvents}
+                        commitments={commitments}
+                      />
+                    )}
+
+                    {activeModule === 'buzon' && (
+                      <IdeasBankModule
+                        uid={uid}
+                        actorName={fullName}
+                        actorRoleLabel={roleLabel}
+                        accessTier={accessTier}
+                        commissions={commissions}
+                        ideas={ideas}
+                        publicCouncilors={publicCouncilors}
+                      />
+                    )}
+
+                    {activeModule === 'plantillas' && (
+                      <LetterTemplatesModule
+                        uid={uid}
+                        actorName={fullName}
+                        accessTier={accessTier}
+                        templates={templates}
+                      />
+                    )}
+
+                    {activeModule === 'plan_trabajo' && (
+                      <WorkPlanAndCertsModule
+                        actorName={fullName}
+                        commissions={commissions}
+                        workPlans={workPlans}
+                      />
+                    )}
+
+                    {activeModule === 'auditoria' && can('auditoria.ver') && (
+                      <AuditLogModule auditLogs={auditLogs} />
+                    )}
+
+                    {activeModule === 'permisos' && (
+                      <PermissionsModule
+                        uid={uid}
+                        roleLabel={roleLabel}
+                        commissions={commissions}
+                        publicCouncilors={publicCouncilors}
+                        privateCouncilors={privateCouncilors}
+                        permissionRequests={permissionRequests}
+                        permissionApprovalSteps={permissionApprovalSteps}
+                        grantedPermissions={grantedPermissions}
+                        prefill={permissionPrefill}
+                        onClearPrefill={handleClearPrefill}
+                      />
+                    )}
+
+                    {activeModule === 'portal_editor' && (
+                      <PortalEditorModule
+                        uid={uid}
+                        actorName={fullName}
+                        actorRoleLabel={roleLabel}
+                        settings={settings}
+                        customThemes={customThemes}
+                        themeSchedules={themeSchedules}
+                        commissions={commissions}
+                        newsEvents={newsEvents}
+                        galleryItems={galleryItems}
+                        galleryAlbums={galleryAlbums}
+                      />
+                    )}
+
+                    {activeModule === 'departamental' &&
+                      (can('departamental.ver') || can('departamental.publicacion_aprobar')) && (
+                        <DepartamentalModule
+                          uid={uid}
+                          actorName={fullName}
+                          actorRoleLabel={roleLabel}
+                          commissions={commissions}
+                          deptProposals={deptProposals}
+                          deptOversight={deptOversight}
+                          deptReports={deptReports}
+                        />
+                      )}
+
+                    {activeModule === 'chat' && can('chat.usar') && (
+                      <ChatModule
+                        uid={uid}
+                        roleLabel={roleLabel}
+                        canModerate={can('chat.moderar')}
+                        publicCouncilors={publicCouncilors}
+                        commissions={commissions}
+                        initialRoomId={chatTargetRoomId}
+                        onClearInitialRoom={handleClearInitialRoom}
+                        onUnreadTotalChange={handleChatUnreadChange}
+                      />
+                    )}
+
+                    {activeModule === 'guia' && <RoleGuideModule roleLabel={roleLabel} />}
+                  </Suspense>
+                </motion.div>
+              </AnimatePresence>
+            </ModuleErrorBoundary>
+          </main>
+        </div>
+
+        <PrivateMobileNav
+          items={mobileQuickItems}
+          activeModule={activeModule}
+          liveChatUnread={liveChatUnread}
+          onSelectModule={setActiveModule}
+          onOpenMenu={handleOpenMobileSidebar}
+        />
+
+        <OfflineIndicator />
+
+        <GlobalSearchModal
+          open={searchOpen}
+          query={searchQuery}
+          hits={searchHits}
+          onQueryChange={setSearchQuery}
+          onSelect={setActiveModule}
+          onClose={handleCloseSearch}
+        />
+
+        <MyProfileModal
+          open={profileModalOpen}
+          uid={uid}
+          email={email}
+          fullName={fullName}
+          canEditCommission={can('usuarios.editar')}
+          inSession={inSession}
+          profile={profile}
+          privateRecord={privateRecord}
+          commissions={commissions}
+          commissionId={commissionId}
+          onClose={handleCloseProfile}
+        />
       </div>
     </PermissionProvider>
   );

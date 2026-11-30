@@ -4,19 +4,15 @@ import {
   Bell,
   BellOff,
   Check,
-  Clock,
-  Copy,
+  Crown,
   Eraser,
   ExternalLink,
   Flag,
-  KeyRound,
   Link2,
   Loader2,
   LogOut,
-  Pencil,
   Pin,
   PinOff,
-  RefreshCw,
   Shield,
   ShieldOff,
   Star,
@@ -31,6 +27,7 @@ import { formatLastSeen, formatRelativeTime } from '../../../lib/formatters';
 import type {
   ChatAttachment,
   ChatCouncilorItem,
+  ChatGroupCategory,
   ChatLinkPreview,
   ChatMessage,
   ChatPinItem,
@@ -42,6 +39,7 @@ import { VerifiedBadge } from '../../VerifiedBadge';
 import { AvatarBadge } from '../../public/AvatarBadge';
 import { ConfirmDialog, ResponsiveModal } from '../../ui/DataTableUI';
 import { AttachmentCard } from './AttachmentCard';
+import { RoomGroupSettingsSection } from './RoomGroupSettingsSection';
 import { useAuthorizedMediaUrl } from './chatMediaCache';
 
 type PanelTab = 'miembros' | 'fijados' | 'destacados' | 'archivos';
@@ -119,13 +117,6 @@ function SharedPhotoThumb({
   );
 }
 
-const DISAPPEARING_CHOICES = [
-  { value: 0, label: 'Desactivados' },
-  { value: 86400, label: '24 horas' },
-  { value: 604800, label: '7 días' },
-  { value: 2592000, label: '30 días' },
-] as const;
-
 export function RoomInfoPanel({
   room,
   myUid,
@@ -137,10 +128,14 @@ export function RoomInfoPanel({
   onMuteDuration,
   onUpdateRoomSettings,
   onRegenerateInviteCode,
+  onRevokeInvite,
   onAddMembers,
   onToggleMemberRole,
+  onTransferOwner,
   onRemoveMember,
   onLeaveGroup,
+  onDeleteGroup,
+  onRefreshMembers,
   onClearChat,
   onToggleBlockUser,
   onOpenReportRoom,
@@ -150,6 +145,7 @@ export function RoomInfoPanel({
   onViewProfile,
   onPreviewMedia,
   onDeleteAttachment,
+  onError,
   filesRefreshKey = 0,
   onClose,
 }: {
@@ -164,13 +160,22 @@ export function RoomInfoPanel({
   onUpdateRoomSettings?: (patch: {
     name?: string;
     description?: string;
+    photoUrl?: string;
     disappearingSec?: number;
+    groupCategory?: ChatGroupCategory;
+    onlyAdminsSend?: boolean;
+    onlyAdminsEditInfo?: boolean;
+    requireApproval?: boolean;
   }) => Promise<void>;
   onRegenerateInviteCode?: () => Promise<string | null>;
+  onRevokeInvite?: (revoked: boolean) => Promise<void>;
   onAddMembers?: (memberUids: string[]) => Promise<void>;
   onToggleMemberRole?: (targetUid: string, nextRole: 'admin' | 'member') => Promise<void>;
+  onTransferOwner?: (targetUid: string) => Promise<void>;
   onRemoveMember?: (targetUid: string) => Promise<void>;
   onLeaveGroup?: () => Promise<void>;
+  onDeleteGroup?: () => Promise<void>;
+  onRefreshMembers?: () => Promise<void>;
   onClearChat?: () => Promise<void>;
   onToggleBlockUser?: (targetUid: string, block: boolean) => Promise<void>;
   onOpenReportRoom?: () => void;
@@ -180,6 +185,7 @@ export function RoomInfoPanel({
   onViewProfile: (uid: string) => void;
   onPreviewMedia: (file: SharedFileEntry) => void;
   onDeleteAttachment: (messageId: string, attachment: ChatAttachment) => Promise<boolean | void>;
+  onError?: (msg: string) => void;
   filesRefreshKey?: number;
   onClose: () => void;
 }) {
@@ -192,14 +198,6 @@ export function RoomInfoPanel({
   const [starredItems, setStarredItems] = useState<Array<{ message: ChatMessage; roomName: string }>>([]);
   const [loadingStarred, setLoadingStarred] = useState(false);
 
-  // Gestión de grupo personalizado
-  const [editingGroup, setEditingGroup] = useState(false);
-  const [editName, setEditName] = useState(room.name);
-  const [editDesc, setEditDesc] = useState(room.description || '');
-  const [savingGroup, setSavingGroup] = useState(false);
-  const [copiedCode, setCopiedCode] = useState(false);
-  const [regeneratingCode, setRegeneratingCode] = useState(false);
-
   const [addMemberOpen, setAddMemberOpen] = useState(false);
   const [allCouncilors, setAllCouncilors] = useState<ChatCouncilorItem[]>([]);
   const [selectedToAdd, setSelectedToAdd] = useState<string[]>([]);
@@ -208,19 +206,9 @@ export function RoomInfoPanel({
   const [confirmAction, setConfirmAction] = useState<'clear' | 'leave' | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
 
+  const isOwner = room.type === 'group' && (room.myRole === 'owner' || canModerate);
   const isGroupAdmin =
-    room.type === 'group' && (room.myRole === 'admin' || canModerate);
-  const canChangeDisappearing =
-    isGroupAdmin ||
-    room.type === 'direct' ||
-    ((room.type === 'general' || room.type === 'commission' || room.type === 'board') &&
-      canModerate);
-
-  useEffect(() => {
-    setEditName(room.name);
-    setEditDesc(room.description || '');
-    setEditingGroup(false);
-  }, [room.id, room.name, room.description]);
+    room.type === 'group' && (room.myRole === 'owner' || room.myRole === 'admin' || canModerate);
 
   useEffect(() => {
     if (activeTab !== 'archivos') return;
@@ -309,154 +297,16 @@ export function RoomInfoPanel({
         </button>
       </div>
 
-      {/* Información de grupo personalizado + código de invitación + mensajes temporales */}
-      {(room.type === 'group' || canChangeDisappearing) && (
-        <div className="px-4 py-2.5 border-b border-[var(--cmj-border)] space-y-2.5 shrink-0 bg-[var(--cmj-surface-muted)]/40">
-          {room.type === 'group' && (
-            <div className="space-y-1.5">
-              {editingGroup ? (
-                <div className="space-y-1.5">
-                  <input
-                    type="text"
-                    maxLength={80}
-                    value={editName}
-                    onChange={(e) => setEditName(e.target.value)}
-                    placeholder="Nombre del grupo"
-                    className="w-full rounded-lg border border-[var(--cmj-border)] bg-[var(--cmj-surface)] px-2.5 py-1.5 text-xs font-semibold"
-                  />
-                  <input
-                    type="text"
-                    maxLength={300}
-                    value={editDesc}
-                    onChange={(e) => setEditDesc(e.target.value)}
-                    placeholder="Descripción del grupo"
-                    className="w-full rounded-lg border border-[var(--cmj-border)] bg-[var(--cmj-surface)] px-2.5 py-1.5 text-xs"
-                  />
-                  <div className="flex justify-end gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setEditingGroup(false)}
-                      className="px-2.5 py-1 rounded-lg border border-[var(--cmj-border)] text-[11px] font-semibold cursor-pointer"
-                    >
-                      Cancelar
-                    </button>
-                    <button
-                      type="button"
-                      disabled={savingGroup || editName.trim().length < 2}
-                      onClick={async () => {
-                        if (!onUpdateRoomSettings) return;
-                        setSavingGroup(true);
-                        try {
-                          await onUpdateRoomSettings({
-                            name: editName.trim(),
-                            description: editDesc.trim(),
-                          });
-                          setEditingGroup(false);
-                        } finally {
-                          setSavingGroup(false);
-                        }
-                      }}
-                      className="px-2.5 py-1 rounded-lg bg-emerald-700 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
-                    >
-                      {savingGroup ? 'Guardando...' : 'Guardar'}
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold truncate">{room.name}</p>
-                    <p className="text-[11px] text-[var(--cmj-text-muted)] line-clamp-2">
-                      {room.description || 'Grupo de coordinación CMJ'}
-                    </p>
-                  </div>
-                  {isGroupAdmin && onUpdateRoomSettings && (
-                    <button
-                      type="button"
-                      onClick={() => setEditingGroup(true)}
-                      title="Editar nombre o descripción"
-                      className="h-7 w-7 rounded-lg hover:bg-[var(--cmj-surface)] flex items-center justify-center text-[var(--cmj-text-muted)] cursor-pointer shrink-0"
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                    </button>
-                  )}
-                </div>
-              )}
-
-              {room.inviteCode && (
-                <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--cmj-border)] bg-[var(--cmj-surface)] px-2.5 py-1.5 text-[11px]">
-                  <span className="inline-flex items-center gap-1.5 min-w-0">
-                    <KeyRound className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" />
-                    <span className="font-mono-num font-bold tracking-wider truncate">
-                      {room.inviteCode}
-                    </span>
-                  </span>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        navigator.clipboard?.writeText(room.inviteCode || '');
-                        setCopiedCode(true);
-                        window.setTimeout(() => setCopiedCode(false), 1800);
-                      }}
-                      title="Copiar código"
-                      className="h-7 px-2 rounded-md hover:bg-[var(--cmj-surface-muted)] inline-flex items-center gap-1 font-semibold cursor-pointer"
-                    >
-                      {copiedCode ? (
-                        <Check className="h-3 w-3 text-emerald-600" />
-                      ) : (
-                        <Copy className="h-3 w-3" />
-                      )}
-                      {copiedCode ? 'Copiado' : 'Copiar'}
-                    </button>
-                    {isGroupAdmin && onRegenerateInviteCode && (
-                      <button
-                        type="button"
-                        disabled={regeneratingCode}
-                        onClick={async () => {
-                          setRegeneratingCode(true);
-                          try {
-                            await onRegenerateInviteCode();
-                          } finally {
-                            setRegeneratingCode(false);
-                          }
-                        }}
-                        title="Regenerar código"
-                        className="h-7 w-7 rounded-md hover:bg-[var(--cmj-surface-muted)] flex items-center justify-center cursor-pointer"
-                      >
-                        <RefreshCw
-                          className={`h-3 w-3 ${regeneratingCode ? 'animate-spin' : ''}`}
-                        />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {canChangeDisappearing && onUpdateRoomSettings && room.type !== 'citizen' && (
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--cmj-text-muted)]">
-                <Clock className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />
-                Temporales
-              </span>
-              <select
-                value={room.disappearingSec || 0}
-                onChange={(e) => onUpdateRoomSettings({ disappearingSec: Number(e.target.value) })}
-                aria-label="Duración de mensajes temporales"
-                className="rounded-lg border border-[var(--cmj-border)] bg-[var(--cmj-surface)] px-2 py-1 text-[11px] font-semibold cursor-pointer"
-              >
-                {DISAPPEARING_CHOICES.map((c) => (
-                  <option key={c.value} value={c.value}>
-                    {c.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-        </div>
-      )}
+      <RoomGroupSettingsSection
+        room={room}
+        canModerateGlobal={canModerate}
+        onUpdateRoomSettings={onUpdateRoomSettings}
+        onRegenerateInviteCode={onRegenerateInviteCode}
+        onRevokeInvite={onRevokeInvite}
+        onDeleteGroup={onDeleteGroup}
+        onRefreshMembers={onRefreshMembers}
+        onError={onError}
+      />
 
       {/* Acción silenciar (con duración) */}
       <div className="px-4 py-2 border-b border-[var(--cmj-border)] flex items-center justify-between gap-2 shrink-0">
@@ -584,7 +434,11 @@ export function RoomInfoPanel({
                       </p>
                       <p className="text-[11px] text-[var(--cmj-text-muted)] truncate">
                         {m.roleLabel}
-                        {m.roomRole === 'admin' ? ' · Admin' : ''}
+                        {m.roomRole === 'owner'
+                          ? ' · Propietario'
+                          : m.roomRole === 'admin'
+                          ? ' · Admin'
+                          : ''}
                       </p>
                       <p className="text-[10px] text-[var(--cmj-text-muted)] truncate">
                         {m.online ? 'En línea' : `Últ. vez: ${formatLastSeen(m.lastSeenAt, 'Sin conexión reciente')}`}
@@ -592,8 +446,18 @@ export function RoomInfoPanel({
                     </div>
                   </button>
 
-                  {isGroupAdmin && m.uid !== myUid && (
+                  {isGroupAdmin && m.uid !== myUid && m.roomRole !== 'owner' && (
                     <div className="flex items-center gap-0.5 shrink-0">
+                      {isOwner && onTransferOwner && (
+                        <button
+                          type="button"
+                          onClick={() => void onTransferOwner(m.uid)}
+                          title="Transferir propiedad del grupo"
+                          className="h-7 w-7 rounded-lg hover:bg-amber-50 dark:hover:bg-amber-950/40 flex items-center justify-center text-amber-600 cursor-pointer"
+                        >
+                          <Crown className="h-3.5 w-3.5" />
+                        </button>
+                      )}
                       {onToggleMemberRole && (
                         <button
                           type="button"

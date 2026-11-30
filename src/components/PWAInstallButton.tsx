@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Download, Share, WifiOff, X } from 'lucide-react';
+import { Download, Share, Wifi, WifiOff, X } from 'lucide-react';
+import { useAppUpdate } from '../lib/updateManager';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -60,23 +61,7 @@ export function usePWAInstall() {
 }
 
 export function useOnlineStatus() {
-  const [isOnline, setIsOnline] = useState(
-    typeof navigator !== 'undefined' ? navigator.onLine : true
-  );
-
-  useEffect(() => {
-    const handleOnline = () => setIsOnline(true);
-    const handleOffline = () => setIsOnline(false);
-
-    window.addEventListener('online', handleOnline);
-    window.addEventListener('offline', handleOffline);
-
-    return () => {
-      window.removeEventListener('online', handleOnline);
-      window.removeEventListener('offline', handleOffline);
-    };
-  }, []);
-
+  const { isOnline } = useAppUpdate();
   return isOnline;
 }
 
@@ -92,7 +77,7 @@ export function PWAInstallButton({ compact = false }: { compact?: boolean }) {
         type="button"
         onClick={install}
         title="Instalar aplicación CMJ Flandes"
-        className={`inline-flex items-center gap-1.5 rounded-xl border border-emerald-600/30 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+        className={`inline-flex items-center gap-1.5 rounded-xl border border-[var(--cmj-accent)]/30 bg-[var(--cmj-surface-muted)] text-[var(--cmj-accent)] hover:opacity-90 font-semibold transition-colors cursor-pointer whitespace-nowrap ${
           compact ? 'px-2.5 py-1.5 text-[11px]' : 'px-3 py-2 text-xs'
         }`}
       >
@@ -109,7 +94,7 @@ export function PWAInstallButton({ compact = false }: { compact?: boolean }) {
           type="button"
           onClick={() => setShowIOSGuide(true)}
           title="Instalar en iPhone o iPad"
-          className={`inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+          className={`inline-flex items-center gap-1.5 rounded-xl border border-[var(--cmj-border)] text-[var(--cmj-text)] hover:bg-[var(--cmj-surface-muted)] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
             compact ? 'px-2.5 py-1.5 text-[11px]' : 'px-3 py-2 text-xs'
           }`}
         >
@@ -124,22 +109,22 @@ export function PWAInstallButton({ compact = false }: { compact?: boolean }) {
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-sm rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-2xl space-y-4"
+              className="w-full max-w-sm rounded-3xl border border-[var(--cmj-border)] bg-[var(--cmj-surface)] p-6 shadow-2xl space-y-4"
             >
               <div className="flex items-center justify-between">
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                <h3 className="text-base font-bold text-[var(--cmj-text)]">
                   Instalar en iPhone / iPad
                 </h3>
                 <button
                   type="button"
                   onClick={() => setShowIOSGuide(false)}
                   aria-label="Cerrar guía"
-                  className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+                  className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-[var(--cmj-text-muted)] hover:bg-[var(--cmj-surface-muted)] cursor-pointer shrink-0"
                 >
                   <X className="h-4 w-4" />
                 </button>
               </div>
-              <ol className="space-y-2 text-xs text-slate-600 dark:text-slate-300 list-decimal pl-4">
+              <ol className="space-y-2 text-xs text-[var(--cmj-text-muted)] list-decimal pl-4">
                 <li>
                   Toca el botón <strong>Compartir</strong> en la barra de Safari.
                 </li>
@@ -153,7 +138,7 @@ export function PWAInstallButton({ compact = false }: { compact?: boolean }) {
               <button
                 type="button"
                 onClick={() => setShowIOSGuide(false)}
-                className="w-full min-h-[44px] rounded-xl bg-emerald-700 py-2.5 text-xs font-semibold text-white hover:bg-emerald-800 cursor-pointer"
+                className="w-full min-h-[44px] rounded-xl bg-[var(--cmj-accent)] hover:bg-[var(--cmj-accent-strong)] py-2.5 text-xs font-semibold text-[var(--cmj-accent-contrast)] cursor-pointer"
               >
                 Entendido
               </button>
@@ -168,13 +153,39 @@ export function PWAInstallButton({ compact = false }: { compact?: boolean }) {
 }
 
 export function OfflineIndicator() {
-  const isOnline = useOnlineStatus();
-  if (isOnline) return null;
+  const { isOnline, justReconnected, pendingOfflineQueueCount } = useAppUpdate();
 
-  return (
-    <div className="fixed bottom-20 lg:bottom-4 left-3 sm:left-4 z-50 max-w-[calc(100vw-1.5rem)] flex items-center gap-2 rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-semibold text-white shadow-lg no-print">
-      <WifiOff className="h-3.5 w-3.5 shrink-0" />
-      <span>Sin conexión — usando datos en caché local</span>
-    </div>
-  );
+  if (!isOnline) {
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        className="fixed bottom-20 lg:bottom-4 left-3 sm:left-4 z-50 max-w-[calc(100vw-1.5rem)] flex items-center gap-2 rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-semibold text-white shadow-lg no-print"
+      >
+        <WifiOff className="h-3.5 w-3.5 shrink-0" />
+        <span>
+          Sin conexión — usando datos en caché local
+          {pendingOfflineQueueCount > 0
+            ? ` · ${pendingOfflineQueueCount} pendiente(s)`
+            : ''}
+        </span>
+      </div>
+    );
+  }
+
+  if (justReconnected) {
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        className="fixed bottom-20 lg:bottom-4 left-3 sm:left-4 z-50 max-w-[calc(100vw-1.5rem)] flex items-center gap-2 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white shadow-lg no-print"
+      >
+        <Wifi className="h-3.5 w-3.5 shrink-0" />
+        <span>Conexión restablecida</span>
+      </div>
+    );
+  }
+
+  return null;
 }
+

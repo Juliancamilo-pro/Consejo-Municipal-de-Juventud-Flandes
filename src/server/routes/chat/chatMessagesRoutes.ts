@@ -13,6 +13,7 @@ import {
   chatRooms,
   chatStarredMessages,
   chatViewOnceOpens,
+  citizenAccounts,
   citizenCases,
   contactMessages,
   publicCouncilors,
@@ -455,8 +456,22 @@ export function registerChatMessagesRoutes(app: express.Express) {
         .from(chatRooms)
         .where(eq(chatRooms.id, roomId))
         .limit(1);
-      if (!roomRow) {
+      if (!roomRow || roomRow.deletedAt) {
         res.status(404).json({ error: 'Conversación no encontrada.' });
+        return;
+      }
+
+      if (
+        roomRow.type === 'group' &&
+        roomRow.onlyAdminsSend &&
+        member.role !== 'owner' &&
+        member.role !== 'admin' &&
+        roomRow.createdByUid !== me.uid &&
+        !userHasPermission(me, 'chat.moderar')
+      ) {
+        res.status(403).json({
+          error: 'En este grupo solo los administradores pueden enviar mensajes.',
+        });
         return;
       }
 
@@ -837,6 +852,24 @@ export function registerChatMessagesRoutes(app: express.Express) {
             .catch(() => undefined);
         }
 
+        if (linkedCase.citizenUid) {
+          const [citAcc] = await db
+            .select({ notifyOnReply: citizenAccounts.notifyOnReply })
+            .from(citizenAccounts)
+            .where(eq(citizenAccounts.uid, linkedCase.citizenUid))
+            .limit(1);
+          if (!citAcc || citAcc.notifyOnReply !== false) {
+            await createPortalNotification({
+              userUid: linkedCase.citizenUid,
+              type: 'ciudadano_respuesta',
+              title: `Nueva respuesta en ${linkedCase.radicado}`,
+              message: `${me.fullName} respondió tu solicitud: ${preview}`,
+              linkModule: 'ciudadano',
+              relatedId: linkedCase.id,
+            });
+          }
+        }
+
         if (linkedCase.citizenEmail && !linkedCase.citizenEmail.endsWith('@anonymized.local')) {
           sendCitizenReplyNotificationEmail({
             to: linkedCase.citizenEmail,
@@ -850,11 +883,29 @@ export function registerChatMessagesRoutes(app: express.Express) {
       }
 
       const notifiedSet = new Set<string>();
+      const mentionAll = Boolean(raw.mentionAll) || /(?:^|\s)@todos\b/i.test(bodyText);
+
+      if (mentionAll) {
+        for (const rm of roomMembers) {
+          if (rm.uid === me.uid || rm.leftAt) continue;
+          const targetUser = dir.userMap.get(rm.uid);
+          if (!targetUser?.active || isMemberMutedNow(rm)) continue;
+          notifiedSet.add(rm.uid);
+          await createPortalNotification({
+            userUid: rm.uid,
+            type: 'chat_mencion',
+            title: `${me.fullName} mencionó a @todos en ${roomRow.name}`,
+            message: preview,
+            linkModule: 'chat',
+            relatedId: roomId,
+          });
+        }
+      }
 
       for (const mentionedUid of mentions) {
         const targetMember = roomMembers.find((m) => m.uid === mentionedUid && !m.leftAt);
         const targetUser = dir.userMap.get(mentionedUid);
-        if (!targetMember || !targetUser?.active || isMemberMutedNow(targetMember)) continue;
+        if (!targetMember || !targetUser?.active || isMemberMutedNow(targetMember) || notifiedSet.has(mentionedUid)) continue;
         notifiedSet.add(mentionedUid);
         await createPortalNotification({
           userUid: mentionedUid,
@@ -964,6 +1015,48 @@ export function registerChatMessagesRoutes(app: express.Express) {
     } catch (error) {
       console.error('POST /api/chat/messages/:id/poll/vote error:', error);
       res.status(500).json({ error: 'No fue posible registrar tu voto.' });
+    }
+  });
+
+  // Cerrar encuesta del chat (autor o administrador de sala)
+  app.post('/api/chat/messages/:id/poll/close', requireAuth, requirePermission('chat.usar'), async (req: AuthedRequest, res) => {
+    try {
+      const me = req.authUser!;
+      const id = String(req.params.id || '').trim();
+      const [msg] = await db.select().from(chatMessages).where(eq(chatMessages.id, id)).limit(1);
+      if (!msg || msg.deletedAt || msg.kind !== 'poll' || !msg.pollData) {
+        res.status(404).json({ error: 'Encuesta no encontrada.' });
+        return;
+      }
+      const member = await getMemberOrNull(msg.roomId, me.uid);
+      if (!member || member.leftAt) {
+        res.status(403).json({ error: 'No perteneces a esta conversación.' });
+        return;
+      }
+      const [roomRow] = await db.select().from(chatRooms).where(eq(chatRooms.id, msg.roomId)).limit(1);
+      const canClose =
+        msg.senderUid === me.uid ||
+        member.role === 'owner' ||
+        member.role === 'admin' ||
+        roomRow?.createdByUid === me.uid ||
+        userHasPermission(me, 'chat.moderar');
+      if (!canClose) {
+        res.status(403).json({ error: 'Solo quien creó la encuesta o un administrador puede cerrarla.' });
+        return;
+      }
+
+      const nextPollData: ChatPollData = {
+        ...msg.pollData,
+        closed: true,
+        closedByUid: me.uid,
+        closedByName: me.fullName,
+        closedAt: new Date().toISOString(),
+      };
+      await db.update(chatMessages).set({ pollData: nextPollData }).where(eq(chatMessages.id, id));
+      res.json({ ok: true, pollData: nextPollData });
+    } catch (error) {
+      console.error('POST /api/chat/messages/:id/poll/close error:', error);
+      res.status(500).json({ error: 'No fue posible cerrar la encuesta.' });
     }
   });
 
@@ -1356,7 +1449,7 @@ export function registerChatMessagesRoutes(app: express.Express) {
         return;
       }
 
-      const canModerate = member.role === 'admin' || userHasPermission(me, 'chat.moderar');
+      const canModerate = member.role === 'owner' || member.role === 'admin' || userHasPermission(me, 'chat.moderar');
       if (msg.senderUid !== me.uid && !canModerate) {
         sendPermissionDenied(
           res,
@@ -1440,7 +1533,7 @@ export function registerChatMessagesRoutes(app: express.Express) {
           return;
         }
 
-        const canModerate = member.role === 'admin' || userHasPermission(me, 'chat.moderar');
+        const canModerate = member.role === 'owner' || member.role === 'admin' || userHasPermission(me, 'chat.moderar');
         if (msg.senderUid !== me.uid && !canModerate) {
           sendPermissionDenied(
             res,

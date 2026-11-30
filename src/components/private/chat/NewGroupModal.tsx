@@ -1,7 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Check, Clock, KeyRound, Loader2, Search, Users } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Camera, Check, Clock, KeyRound, Loader2, Search, Users } from 'lucide-react';
 import { apiRequest } from '../../../lib/apiClient';
-import type { ChatCouncilorItem } from '../../../types/cmj';
+import type { ChatCouncilorItem, ChatGroupCategory } from '../../../types/cmj';
 import { AvatarBadge } from '../../public/AvatarBadge';
 import { ResponsiveModal } from '../../ui/DataTableUI';
 import { VerifiedBadge } from '../../VerifiedBadge';
@@ -14,6 +14,13 @@ const DISAPPEARING_OPTIONS = [
   { value: 604800, label: '7 días' },
   { value: 2592000, label: '30 días' },
 ] as const;
+
+const GROUP_CATEGORIES: Array<{ value: ChatGroupCategory; label: string }> = [
+  { value: 'trabajo', label: 'Equipo de trabajo' },
+  { value: 'mesa', label: 'Mesa técnica' },
+  { value: 'comision', label: 'Comisión' },
+  { value: 'temporal', label: 'Grupo temporal' },
+];
 
 export function NewGroupModal({
   open,
@@ -29,14 +36,27 @@ export function NewGroupModal({
     description: string;
     memberUids: string[];
     disappearingSec: number;
+    groupCategory: ChatGroupCategory;
+    onlyAdminsSend: boolean;
+    onlyAdminsEditInfo: boolean;
+    requireApproval: boolean;
+    photoFile?: File | null;
   }) => Promise<void>;
-  onJoinByCode: (code: string) => Promise<void>;
+  onJoinByCode: (code: string) => Promise<{ pendingApproval?: boolean; roomName?: string } | void>;
   onClose: () => void;
 }) {
   const [mode, setMode] = useState<GroupModalMode>('create');
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [disappearingSec, setDisappearingSec] = useState<number>(0);
+  const [groupCategory, setGroupCategory] = useState<ChatGroupCategory>('trabajo');
+  const [onlyAdminsSend, setOnlyAdminsSend] = useState(false);
+  const [onlyAdminsEditInfo, setOnlyAdminsEditInfo] = useState(true);
+  const [requireApproval, setRequireApproval] = useState(false);
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [photoPreviewUrl, setPhotoPreviewUrl] = useState('');
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
+
   const [query, setQuery] = useState('');
   const [selectedUids, setSelectedUids] = useState<string[]>([]);
   const [councilors, setCouncilors] = useState<ChatCouncilorItem[]>([]);
@@ -45,13 +65,24 @@ export function NewGroupModal({
   const [inviteCode, setInviteCode] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [joinPendingMsg, setJoinPendingMsg] = useState('');
 
   useEffect(() => {
     if (!open) return;
     setErrorMsg('');
+    setJoinPendingMsg('');
     setName('');
     setDescription('');
     setDisappearingSec(0);
+    setGroupCategory('trabajo');
+    setOnlyAdminsSend(false);
+    setOnlyAdminsEditInfo(true);
+    setRequireApproval(false);
+    setPhotoFile(null);
+    setPhotoPreviewUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return '';
+    });
     setSelectedUids([]);
     setInviteCode('');
     setQuery('');
@@ -105,6 +136,11 @@ export function NewGroupModal({
         description: description.trim(),
         memberUids: selectedUids,
         disappearingSec,
+        groupCategory,
+        onlyAdminsSend,
+        onlyAdminsEditInfo,
+        requireApproval,
+        photoFile,
       });
       onClose();
     } catch (err) {
@@ -122,9 +158,16 @@ export function NewGroupModal({
       return;
     }
     setErrorMsg('');
+    setJoinPendingMsg('');
     setSubmitting(true);
     try {
-      await onJoinByCode(cleanCode);
+      const res = await onJoinByCode(cleanCode);
+      if (res && res.pendingApproval) {
+        setJoinPendingMsg(
+          `Tu solicitud para unirte a «${res.roomName || 'el grupo'}» quedó pendiente de aprobación por un administrador.`
+        );
+        return;
+      }
       onClose();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'No se pudo unir al grupo con ese código.');
@@ -148,6 +191,7 @@ export function NewGroupModal({
             onClick={() => {
               setMode('create');
               setErrorMsg('');
+              setJoinPendingMsg('');
             }}
             className={`py-2 px-3 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
               mode === 'create'
@@ -163,6 +207,7 @@ export function NewGroupModal({
             onClick={() => {
               setMode('join');
               setErrorMsg('');
+              setJoinPendingMsg('');
             }}
             className={`py-2 px-3 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
               mode === 'join'
@@ -181,22 +226,76 @@ export function NewGroupModal({
           </div>
         )}
 
+        {joinPendingMsg && (
+          <div className="rounded-xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-2.5 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
+            {joinPendingMsg}
+          </div>
+        )}
+
         {mode === 'create' ? (
           <form onSubmit={handleSubmitCreate} className="space-y-3.5">
-            <div>
-              <label className="block text-xs font-bold mb-1">Nombre del grupo *</label>
+            <div className="flex items-center gap-3">
               <input
-                type="text"
-                required
-                maxLength={80}
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Ej: Mesa Logística Semana de la Juventud"
-                className="w-full rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                ref={photoInputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0] || null;
+                  e.target.value = '';
+                  setPhotoFile(file);
+                  setPhotoPreviewUrl((prev) => {
+                    if (prev) URL.revokeObjectURL(prev);
+                    return file ? URL.createObjectURL(file) : '';
+                  });
+                }}
               />
+              <button
+                type="button"
+                onClick={() => photoInputRef.current?.click()}
+                title="Foto del grupo (opcional)"
+                className="h-14 w-14 rounded-2xl border border-dashed border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] hover:border-emerald-600 flex flex-col items-center justify-center shrink-0 overflow-hidden cursor-pointer"
+              >
+                {photoPreviewUrl ? (
+                  <img src={photoPreviewUrl} alt="Avatar grupo" className="h-full w-full object-cover" />
+                ) : (
+                  <>
+                    <Camera className="h-4 w-4 text-[var(--cmj-text-muted)]" />
+                    <span className="text-[9px] font-semibold text-[var(--cmj-text-muted)] mt-0.5">
+                      Foto
+                    </span>
+                  </>
+                )}
+              </button>
+              <div className="flex-1 min-w-0">
+                <label className="block text-xs font-bold mb-1">Nombre del grupo *</label>
+                <input
+                  type="text"
+                  required
+                  maxLength={80}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Ej: Mesa Logística Semana de la Juventud"
+                  className="w-full rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                />
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div>
+                <label className="block text-xs font-bold mb-1">Categoría</label>
+                <select
+                  value={groupCategory}
+                  onChange={(e) => setGroupCategory(e.target.value as ChatGroupCategory)}
+                  className="w-full rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                >
+                  {GROUP_CATEGORIES.map((c) => (
+                    <option key={c.value} value={c.value}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <div>
                 <label className="block text-xs font-bold mb-1">Descripción (opcional)</label>
                 <input
@@ -211,7 +310,7 @@ export function NewGroupModal({
               <div>
                 <label className="flex items-center gap-1 text-xs font-bold mb-1">
                   <Clock className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />
-                  Mensajes temporales
+                  Temporales
                 </label>
                 <select
                   value={disappearingSec}
@@ -225,6 +324,36 @@ export function NewGroupModal({
                   ))}
                 </select>
               </div>
+            </div>
+
+            <div className="rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)]/60 p-2.5 grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={onlyAdminsSend}
+                  onChange={(e) => setOnlyAdminsSend(e.target.checked)}
+                  className="accent-emerald-700 h-3.5 w-3.5"
+                />
+                <span className="font-medium">Solo admins envían</span>
+              </label>
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={onlyAdminsEditInfo}
+                  onChange={(e) => setOnlyAdminsEditInfo(e.target.checked)}
+                  className="accent-emerald-700 h-3.5 w-3.5"
+                />
+                <span className="font-medium">Solo admins editan info</span>
+              </label>
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={requireApproval}
+                  onChange={(e) => setRequireApproval(e.target.checked)}
+                  className="accent-emerald-700 h-3.5 w-3.5"
+                />
+                <span className="font-medium">Aprobar ingreso</span>
+              </label>
             </div>
 
             <div className="space-y-2">

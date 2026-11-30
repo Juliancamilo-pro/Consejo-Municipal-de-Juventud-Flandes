@@ -424,7 +424,7 @@ export function registerCommissionsAndContentRoutes(app: express.Express) {
         return;
       }
 
-      const { title, type, summary, content, coverUrl, storagePath, commissionId, eventDate, location, status } =
+      const { title, type, summary, content, coverUrl, storagePath, commissionId, eventDate, location, status, themeTags } =
         req.body || {};
       if (!title || !summary || !content) {
         res.status(400).json({ error: 'Completa título, resumen y contenido.' });
@@ -436,6 +436,9 @@ export function registerCommissionsAndContentRoutes(app: express.Express) {
           : status === 'borrador'
           ? 'borrador'
           : 'pendiente';
+      const safeThemeTags = Array.isArray(themeTags)
+        ? Array.from(new Set(themeTags.map((t) => String(t || '').trim().slice(0, 64)).filter(Boolean))).slice(0, 10)
+        : [];
 
       const id = newId('news');
       await db.insert(newsEvents).values({
@@ -452,6 +455,7 @@ export function registerCommissionsAndContentRoutes(app: express.Express) {
         authorUid: me.uid,
         authorName: me.fullName,
         status: safeStatus,
+        themeTags: safeThemeTags,
       });
       res.json({ id, ok: true });
     } catch (error) {
@@ -494,6 +498,11 @@ export function registerCommissionsAndContentRoutes(app: express.Express) {
       if (typeof body.location === 'string') patch.location = body.location.slice(0, 160);
       if (typeof body.status === 'string' && ['borrador', 'pendiente', 'publicado'].includes(body.status)) {
         patch.status = body.status;
+      }
+      if (Array.isArray(body.themeTags)) {
+        patch.themeTags = Array.from(
+          new Set(body.themeTags.map((t: unknown) => String(t || '').trim().slice(0, 64)).filter(Boolean))
+        ).slice(0, 10);
       }
       await db.update(newsEvents).set(patch).where(eq(newsEvents.id, id));
       res.json({ ok: true });
@@ -542,6 +551,7 @@ export function registerCommissionsAndContentRoutes(app: express.Express) {
         mimeType,
         sortOrder,
         status,
+        themeTags,
       } = req.body || {};
       const cleanCommId = typeof commissionId === 'string' ? commissionId.trim() : '';
       const canManage = userHasPermission(me, 'galeria.gestionar', cleanCommId || undefined);
@@ -554,6 +564,9 @@ export function registerCommissionsAndContentRoutes(app: express.Express) {
         res.status(400).json({ error: 'Título y URL válidos son obligatorios.' });
         return;
       }
+      const safeThemeTags = Array.isArray(themeTags)
+        ? Array.from(new Set(themeTags.map((t) => String(t || '').trim().slice(0, 64)).filter(Boolean))).slice(0, 10)
+        : [];
       const id = newId('gal');
       await db.insert(galleryItems).values({
         id,
@@ -573,6 +586,7 @@ export function registerCommissionsAndContentRoutes(app: express.Express) {
         authorUid: me.uid,
         authorName: me.fullName,
         status: canManage && status === 'archivado' ? 'archivado' : canManage ? 'publicado' : 'archivado',
+        themeTags: safeThemeTags,
       });
       res.json({ id, ok: true });
     } catch (error) {
@@ -653,6 +667,11 @@ export function registerCommissionsAndContentRoutes(app: express.Express) {
       if (canManage && typeof body.status === 'string' && ['publicado', 'archivado'].includes(body.status)) {
         patch.status = body.status;
       }
+      if (Array.isArray(body.themeTags)) {
+        patch.themeTags = Array.from(
+          new Set(body.themeTags.map((t: unknown) => String(t || '').trim().slice(0, 64)).filter(Boolean))
+        ).slice(0, 10);
+      }
       await db.update(galleryItems).set(patch).where(eq(galleryItems.id, id));
       res.json({ ok: true });
     } catch (error) {
@@ -686,7 +705,7 @@ export function registerCommissionsAndContentRoutes(app: express.Express) {
   app.post('/api/gallery-albums', requireAuth, async (req: AuthedRequest, res) => {
     try {
       const me = req.authUser!;
-      const { title, description, coverUrl, eventDate, commissionId, status } = req.body || {};
+      const { title, description, coverUrl, eventDate, commissionId, status, themeTags } = req.body || {};
       const cleanCommId = typeof commissionId === 'string' ? commissionId.trim().slice(0, 64) : '';
       if (!userHasPermission(me, 'galeria.gestionar', cleanCommId || undefined)) {
         sendPermissionDenied(res, 'galeria.gestionar', cleanCommId || undefined);
@@ -696,6 +715,9 @@ export function registerCommissionsAndContentRoutes(app: express.Express) {
         res.status(400).json({ error: 'El nombre del álbum es obligatorio.' });
         return;
       }
+      const safeThemeTags = Array.isArray(themeTags)
+        ? Array.from(new Set(themeTags.map((t) => String(t || '').trim().slice(0, 64)).filter(Boolean))).slice(0, 10)
+        : [];
       const id = newId('album');
       await db.insert(galleryAlbums).values({
         id,
@@ -706,6 +728,7 @@ export function registerCommissionsAndContentRoutes(app: express.Express) {
         commissionId: cleanCommId,
         status: status === 'archivado' ? 'archivado' : 'publicado',
         authorUid: me.uid,
+        themeTags: safeThemeTags,
       });
       res.json({ id, ok: true });
     } catch (error) {
@@ -739,6 +762,11 @@ export function registerCommissionsAndContentRoutes(app: express.Express) {
       if (typeof body.eventDate === 'string') patch.eventDate = body.eventDate.trim().slice(0, 40);
       if (typeof body.commissionId === 'string') patch.commissionId = body.commissionId.trim().slice(0, 64);
       if (body.status === 'publicado' || body.status === 'archivado') patch.status = body.status;
+      if (Array.isArray(body.themeTags)) {
+        patch.themeTags = Array.from(
+          new Set(body.themeTags.map((t: unknown) => String(t || '').trim().slice(0, 64)).filter(Boolean))
+        ).slice(0, 10);
+      }
       await db.update(galleryAlbums).set(patch).where(eq(galleryAlbums.id, id));
       res.json({ ok: true });
     } catch (error) {

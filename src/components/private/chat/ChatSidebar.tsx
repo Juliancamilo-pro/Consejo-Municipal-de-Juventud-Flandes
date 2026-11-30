@@ -24,6 +24,49 @@ import { apiRequest } from '../../../lib/apiClient';
 import { formatRelativeTime } from '../../../lib/formatters';
 import type { ChatRoom, ChatSearchHit, CitizenCaseStatus } from '../../../types/cmj';
 import { AvatarBadge } from '../../public/AvatarBadge';
+import { useAuthorizedMediaUrl } from './chatMediaCache';
+
+function GroupRoomAvatar({ room }: { room: ChatRoom }) {
+  const { src } = useAuthorizedMediaUrl(room.type === 'group' ? room.photoUrl : undefined);
+  if (room.type === 'group' && src) {
+    return (
+      <img
+        src={src}
+        alt={room.name}
+        className="h-9 w-9 rounded-2xl object-cover shrink-0 border border-[var(--cmj-border)] shadow-xs"
+      />
+    );
+  }
+  return (
+    <div
+      className="h-9 w-9 rounded-2xl flex items-center justify-center shrink-0 text-white shadow-sm"
+      style={{
+        backgroundColor:
+          room.type === 'general'
+            ? '#047857'
+            : room.type === 'board'
+            ? '#003893'
+            : room.type === 'citizen'
+            ? '#0f766e'
+            : room.type === 'group'
+            ? '#0d9488'
+            : room.accentColor || '#059669',
+      }}
+    >
+      {room.type === 'general' ? (
+        <Globe2 className="h-4 w-4" />
+      ) : room.type === 'board' ? (
+        <Shield className="h-4 w-4" />
+      ) : room.type === 'citizen' ? (
+        <Inbox className="h-4 w-4" />
+      ) : room.type === 'group' ? (
+        <UsersRound className="h-4 w-4" />
+      ) : (
+        <FolderKanban className="h-4 w-4" />
+      )}
+    </div>
+  );
+}
 
 type RoomFilterTab = 'todos' | 'no_leidos' | 'grupos' | 'privados' | 'ciudadanos' | 'archivados';
 
@@ -376,33 +419,7 @@ export function ChatSidebar({
                       size="sm"
                     />
                   ) : (
-                    <div
-                      className="h-9 w-9 rounded-2xl flex items-center justify-center shrink-0 text-white shadow-sm"
-                      style={{
-                        backgroundColor:
-                          room.type === 'general'
-                            ? '#047857'
-                            : room.type === 'board'
-                            ? '#003893'
-                            : room.type === 'citizen'
-                            ? '#0f766e'
-                            : room.type === 'group'
-                            ? '#0d9488'
-                            : room.accentColor || '#059669',
-                      }}
-                    >
-                      {room.type === 'general' ? (
-                        <Globe2 className="h-4 w-4" />
-                      ) : room.type === 'board' ? (
-                        <Shield className="h-4 w-4" />
-                      ) : room.type === 'citizen' ? (
-                        <Inbox className="h-4 w-4" />
-                      ) : room.type === 'group' ? (
-                        <UsersRound className="h-4 w-4" />
-                      ) : (
-                        <FolderKanban className="h-4 w-4" />
-                      )}
-                    </div>
+                    <GroupRoomAvatar room={room} />
                   )}
 
                   <div className="min-w-0 flex-1">

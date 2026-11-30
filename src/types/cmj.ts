@@ -15,13 +15,154 @@ export type AccessTier =
   | 'tier_5_dept'
   | 'tier_4_member';
 
-export type FestiveThemeId =
+export type BuiltinFestiveThemeId =
   | 'default'
   | 'san_pedro'
-  | 'independencia'
+  | 'festival_folclorico'
+  | 'aniversario_flandes'
+  | 'rio_naturaleza'
   | 'semana_juventud'
+  | 'dia_campesino'
+  | 'independencia'
+  | 'afrocolombianidad'
+  | 'diversidad_etnica'
+  | 'dia_mujer'
+  | 'dia_idioma'
+  | 'dia_trabajo'
+  | 'dia_madre'
+  | 'dia_familia'
+  | 'dia_maestro'
+  | 'dia_padre'
+  | 'semana_santa'
   | 'amor_amistad'
-  | 'navidad';
+  | 'halloween'
+  | 'navidad'
+  | 'fin_anio'
+  | 'elecciones'
+  | 'seleccion_colombia'
+  | 'luto_nacional';
+
+export type FestiveThemeId = BuiltinFestiveThemeId | (string & {});
+
+export type ThemeMode = 'manual' | 'auto' | 'programado';
+export type ThemeCategory = 'institucional' | 'flandes_tolima' | 'colombia' | 'especial' | 'personalizado';
+export type ThemePatternId =
+  | 'none'
+  | 'tolima_folk'
+  | 'waves'
+  | 'stars'
+  | 'confetti'
+  | 'petals'
+  | 'tricolor'
+  | 'candles'
+  | 'leaves'
+  | 'ballot'
+  | 'ribbon_black';
+
+export type ThemeAmbientEffect =
+  | 'none'
+  | 'confetti'
+  | 'papel_picado'
+  | 'petals'
+  | 'leaves'
+  | 'bubbles'
+  | 'butterflies'
+  | 'snow'
+  | 'sparkles'
+  | 'candles';
+
+export type ThemeSoundPreset = 'none' | 'chime' | 'drum' | 'sparkle';
+
+export interface ThemePaletteTokens {
+  bg: string;
+  surface: string;
+  surfaceMuted: string;
+  border: string;
+  text: string;
+  textMuted: string;
+  accent: string;
+  accentStrong: string;
+  accentContrast: string;
+  secondary: string;
+  heroBg: string;
+  bannerBg: string;
+  bannerText: string;
+  themeColor: string;
+}
+
+export interface ThemeScheduleEntry {
+  id: string;
+  themeId: FestiveThemeId;
+  customThemeId?: string;
+  startDate: string; // YYYY-MM-DD
+  endDate: string; // YYYY-MM-DD
+  priority: number;
+  enabled: boolean;
+  bannerOverride?: string;
+  greetingOverride?: string;
+  createdByUid?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface CustomFestiveTheme {
+  id: string;
+  name: string;
+  subtitle: string;
+  greeting: string;
+  ribbonText: string;
+  primaryColor: string;
+  secondaryColor: string;
+  accentColor: string;
+  bannerImageUrl?: string;
+  patternId: ThemePatternId;
+  ambientEffect: ThemeAmbientEffect;
+  createdByUid?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface ResolvedThemeInfo {
+  themeId: FestiveThemeId;
+  name: string;
+  subtitle: string;
+  greeting: string;
+  ribbonText: string;
+  category: ThemeCategory;
+  source: 'manual' | 'programado' | 'auto' | 'default';
+  patternId: ThemePatternId;
+  ambientEffect: ThemeAmbientEffect;
+  soundPreset: ThemeSoundPreset;
+  emoji: string;
+  accentGradient: string;
+  bannerBg: string;
+  bannerImageUrl?: string;
+  eventDate?: string;
+  eventName?: string;
+  daysUntilEvent?: number | null;
+  isCustom?: boolean;
+  customTheme?: CustomFestiveTheme | null;
+}
+
+export type UpdateUrgency = 'normal' | 'recommended' | 'critical';
+
+export interface ChangelogRelease {
+  version: string;
+  date: string;
+  urgency: UpdateUrgency;
+  title: string;
+  highlights: string[];
+}
+
+export interface AppVersionInfo {
+  version: string;
+  buildId: string;
+  releaseDate: string;
+  minSupportedVersion?: string;
+  urgency: UpdateUrgency;
+  criticalMessage?: string;
+  changelog: ChangelogRelease[];
+}
 
 export type AttendanceStatus = 'presente' | 'tarde' | 'excusa' | 'ausente';
 export type VoteMode = 'nominal' | 'secreto' | 'mano_alzada';
@@ -130,6 +271,7 @@ export interface NewsEvent {
   authorUid: string;
   authorName: string;
   status: 'borrador' | 'pendiente' | 'publicado';
+  themeTags?: string[];
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -144,6 +286,7 @@ export interface GalleryAlbum {
   authorUid: string;
   status: 'publicado' | 'archivado';
   sortOrder?: number;
+  themeTags?: string[];
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -166,6 +309,7 @@ export interface GalleryItem {
   authorUid: string;
   authorName: string;
   status: 'publicado' | 'archivado';
+  themeTags?: string[];
   createdAt?: unknown;
 }
 
@@ -467,6 +611,9 @@ export interface PortalSettings {
   contactEmail?: string;
   contactAddress?: string;
   activeTheme: FestiveThemeId;
+  themeMode?: ThemeMode;
+  showThemeCountdown?: boolean;
+  resolvedTheme?: ResolvedThemeInfo | null;
   updatedAt?: unknown;
 }
 
@@ -475,7 +622,10 @@ export type DashboardWidgetId =
   | 'commitments'
   | 'sessions'
   | 'notifications'
-  | 'commissions_activity';
+  | 'commissions_activity'
+  | 'chat_unread'
+  | 'citizen_cases'
+  | 'recent_activity';
 
 export interface DashboardPreferences {
   order: DashboardWidgetId[];
@@ -721,13 +871,15 @@ export interface PortalNotification {
     | 'chat_mencion'
     | 'chat_privado'
     | 'chat_reporte'
+    | 'chat_solicitud'
     | 'ciudadano_solicitud'
     | 'ciudadano_mensaje'
+    | 'ciudadano_respuesta'
     | 'ciudadano_estado'
     | 'general';
   title: string;
   message: string;
-  linkModule?: PrivateModule;
+  linkModule?: PrivateModule | 'ciudadano';
   relatedId?: string;
   read: boolean;
   createdAt?: unknown;
@@ -990,6 +1142,9 @@ export interface ChatPollData {
   allowMultiple: boolean;
   options: ChatPollOption[];
   closed?: boolean;
+  closedByUid?: string;
+  closedByName?: string;
+  closedAt?: string;
 }
 
 export interface ChatLocationData {
@@ -1123,6 +1278,8 @@ export interface ViewOnceOpenResponse {
   openedAt: string;
 }
 
+export type ChatGroupCategory = 'comision' | 'mesa' | 'trabajo' | 'temporal';
+
 export interface ChatRoomMemberSummary {
   uid: string;
   fullName: string;
@@ -1133,10 +1290,23 @@ export interface ChatRoomMemberSummary {
   thumbUrl?: string;
   accentColor?: string;
   verificado?: boolean;
-  roomRole: 'admin' | 'member';
+  roomRole: 'owner' | 'admin' | 'member';
   online: boolean;
   lastSeenAt?: string;
   lastReadAt?: string;
+}
+
+export interface ChatJoinRequest {
+  id: string;
+  roomId: string;
+  uid: string;
+  fullName: string;
+  roleLabel: RoleLabel;
+  commissionName: string;
+  photoUrl?: string;
+  message?: string;
+  status: 'pendiente' | 'aprobada' | 'rechazada';
+  createdAt: string;
 }
 
 export interface ChatRoom {
@@ -1146,6 +1316,12 @@ export interface ChatRoom {
   description?: string;
   photoUrl?: string;
   inviteCode?: string;
+  inviteRevoked?: boolean;
+  groupCategory?: ChatGroupCategory;
+  onlyAdminsSend?: boolean;
+  onlyAdminsEditInfo?: boolean;
+  requireApproval?: boolean;
+  pendingJoinCount?: number;
   createdByUid?: string;
   disappearingSec?: number;
   commissionId: string;
@@ -1155,7 +1331,7 @@ export interface ChatRoom {
   accentColor?: string;
   directKey?: string | null;
   otherMember?: ChatRoomMemberSummary | null;
-  myRole: 'admin' | 'member';
+  myRole: 'owner' | 'admin' | 'member';
   muted: boolean;
   mutedUntil?: string;
   archivedAt?: string;
@@ -1262,8 +1438,20 @@ export interface CitizenAccount {
   suspensionReason: string;
   reviewedByName?: string;
   reviewedAt?: string;
+  notifyOnReply?: boolean;
+  notifyOnStatus?: boolean;
   createdAt: string;
   updatedAt?: string;
+}
+
+export interface CitizenNotification {
+  id: string;
+  type: string;
+  title: string;
+  message: string;
+  relatedId: string;
+  read: boolean;
+  createdAt: string;
 }
 
 export type CitizenTargetType = 'board' | 'councilor' | 'any';

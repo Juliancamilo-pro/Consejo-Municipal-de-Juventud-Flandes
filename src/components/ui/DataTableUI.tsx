@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   AlertTriangle,
@@ -7,6 +7,7 @@ import {
   ArrowUpDown,
   ChevronLeft,
   ChevronRight,
+  Download,
   Search,
   X,
 } from 'lucide-react';
@@ -35,15 +36,17 @@ export function ConfirmDialog({
   onCancel: () => void;
 }) {
   const reduceMotion = useReducedMotion();
+  const onCancelRef = useRef(onCancel);
+  onCancelRef.current = onCancel;
 
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !loading) onCancel();
+      if (e.key === 'Escape' && !loading) onCancelRef.current();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, loading, onCancel]);
+  }, [open, loading]);
 
   if (!open) return null;
 
@@ -131,15 +134,17 @@ export function ResponsiveModal({
   children: React.ReactNode;
 }) {
   const reduceMotion = useReducedMotion();
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  }, [open]);
 
   return (
     <AnimatePresence>
@@ -337,6 +342,260 @@ export function TableSkeleton({ rows = 4 }: { rows?: number }) {
       {Array.from({ length: rows }).map((_, i) => (
         <SkeletonShimmer key={i} className="h-12 w-full rounded-xl" />
       ))}
+    </div>
+  );
+}
+
+export interface DataTableColumn<T> {
+  key: string;
+  label: string;
+  align?: 'left' | 'right' | 'center';
+  sortValue?: (row: T) => string | number;
+  csvValue?: (row: T) => string | number;
+  render: (row: T) => React.ReactNode;
+  hideOnMobile?: boolean;
+}
+
+/** Tabla de datos responsiva con búsqueda, ordenamiento, paginación, exportación CSV y tarjetas móviles (<768px) */
+export function DataTable<T>({
+  data,
+  columns,
+  rowKey,
+  searchAccessor,
+  searchPlaceholder = 'Buscar en la tabla...',
+  loading = false,
+  emptyTitle = 'No hay registros para mostrar',
+  emptyDescription,
+  emptyAction,
+  exportFileName,
+  initialPageSize = 10,
+  toolbarExtra,
+  onRowClick,
+}: {
+  data: T[];
+  columns: DataTableColumn<T>[];
+  rowKey: (row: T) => string;
+  searchAccessor?: (row: T) => string;
+  searchPlaceholder?: string;
+  loading?: boolean;
+  emptyTitle?: string;
+  emptyDescription?: string;
+  emptyAction?: React.ReactNode;
+  exportFileName?: string;
+  initialPageSize?: number;
+  toolbarExtra?: React.ReactNode;
+  onRowClick?: (row: T) => void;
+}) {
+  const [search, setSearch] = useState('');
+  const [sortKey, setSortKey] = useState<string | null>(null);
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(initialPageSize);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q || !searchAccessor) return data;
+    return data.filter((row) => searchAccessor(row).toLowerCase().includes(q));
+  }, [data, search, searchAccessor]);
+
+  const sorted = useMemo(() => {
+    if (!sortKey) return filtered;
+    const col = columns.find((c) => c.key === sortKey);
+    if (!col?.sortValue) return filtered;
+    const getter = col.sortValue;
+    return [...filtered].sort((a, b) => {
+      const va = getter(a);
+      const vb = getter(b);
+      if (typeof va === 'number' && typeof vb === 'number') {
+        return sortDir === 'asc' ? va - vb : vb - va;
+      }
+      const cmp = String(va).localeCompare(String(vb), 'es', { numeric: true });
+      return sortDir === 'asc' ? cmp : -cmp;
+    });
+  }, [filtered, sortKey, sortDir, columns]);
+
+  const totalPages = Math.max(1, Math.ceil(sorted.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const pageItems = useMemo(
+    () => sorted.slice((safePage - 1) * pageSize, safePage * pageSize),
+    [sorted, safePage, pageSize]
+  );
+
+  const handleSort = (key: string) => {
+    if (sortKey === key) {
+      setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortKey(key);
+      setSortDir('asc');
+    }
+    setPage(1);
+  };
+
+  const handleExportCsv = () => {
+    if (!exportFileName || sorted.length === 0) return;
+    const exportCols = columns.filter((c) => c.csvValue);
+    if (exportCols.length === 0) return;
+    const escapeCell = (v: string | number) => {
+      const s = String(v ?? '').replace(/"/g, '""');
+      return `"${s}"`;
+    };
+    const header = exportCols.map((c) => escapeCell(c.label)).join(',');
+    const lines = sorted.map((row) =>
+      exportCols.map((c) => escapeCell(c.csvValue!(row))).join(',')
+    );
+    const csv = '\uFEFF' + [header, ...lines].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = exportFileName.endsWith('.csv') ? exportFileName : `${exportFileName}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <div className="space-y-3">
+      {(searchAccessor || toolbarExtra || exportFileName) && (
+        <DataToolbar
+          search={search}
+          onSearchChange={(val) => {
+            setSearch(val);
+            setPage(1);
+          }}
+          searchPlaceholder={searchPlaceholder}
+        >
+          {toolbarExtra}
+          {exportFileName && sorted.length > 0 && (
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              className="inline-flex items-center gap-1.5 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Exportar CSV
+            </button>
+          )}
+        </DataToolbar>
+      )}
+
+      {loading ? (
+        <TableSkeleton rows={Math.min(6, pageSize)} />
+      ) : sorted.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40 px-6 py-10 text-center">
+          <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">{emptyTitle}</p>
+          {emptyDescription && (
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+              {emptyDescription}
+            </p>
+          )}
+          {emptyAction && <div className="mt-4 flex justify-center">{emptyAction}</div>}
+        </div>
+      ) : (
+        <>
+          {/* Vista escritorio */}
+          <div className="hidden md:block overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 text-slate-500 dark:text-slate-400">
+                  {columns.map((col) => (
+                    <th
+                      key={col.key}
+                      className={`px-4 py-3 text-xs font-semibold ${
+                        col.align === 'right'
+                          ? 'text-right'
+                          : col.align === 'center'
+                          ? 'text-center'
+                          : 'text-left'
+                      }`}
+                    >
+                      {col.sortValue ? (
+                        <SortableHeader
+                          label={col.label}
+                          active={sortKey === col.key}
+                          direction={sortDir}
+                          align={col.align}
+                          onClick={() => handleSort(col.key)}
+                        />
+                      ) : (
+                        <span className="whitespace-nowrap">{col.label}</span>
+                      )}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                {pageItems.map((row) => (
+                  <tr
+                    key={rowKey(row)}
+                    onClick={onRowClick ? () => onRowClick(row) : undefined}
+                    className={`transition-colors hover:bg-slate-50/80 dark:hover:bg-slate-800/40 ${
+                      onRowClick ? 'cursor-pointer' : ''
+                    }`}
+                  >
+                    {columns.map((col) => (
+                      <td
+                        key={col.key}
+                        className={`px-4 py-3 text-xs text-slate-700 dark:text-slate-200 align-middle ${
+                          col.align === 'right'
+                            ? 'text-right tabular-nums'
+                            : col.align === 'center'
+                            ? 'text-center'
+                            : 'text-left'
+                        }`}
+                      >
+                        {col.render(row)}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Vista móvil en tarjetas (<768px) */}
+          <div className="md:hidden space-y-2.5">
+            {pageItems.map((row) => (
+              <div
+                key={rowKey(row)}
+                onClick={onRowClick ? () => onRowClick(row) : undefined}
+                className={`rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-2 ${
+                  onRowClick ? 'cursor-pointer active:scale-[0.99] transition-transform' : ''
+                }`}
+              >
+                {columns
+                  .filter((col) => !col.hideOnMobile)
+                  .map((col, idx) => (
+                    <div
+                      key={col.key}
+                      className={
+                        idx === 0
+                          ? 'text-sm font-bold text-slate-900 dark:text-white'
+                          : 'flex items-center justify-between gap-3 text-xs'
+                      }
+                    >
+                      {idx > 0 && (
+                        <span className="text-slate-500 dark:text-slate-400 shrink-0">
+                          {col.label}
+                        </span>
+                      )}
+                      <div className={idx > 0 ? 'text-right text-slate-800 dark:text-slate-200' : ''}>
+                        {col.render(row)}
+                      </div>
+                    </div>
+                  ))}
+              </div>
+            ))}
+          </div>
+
+          <PaginationBar
+            totalItems={sorted.length}
+            page={safePage}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+          />
+        </>
+      )}
     </div>
   );
 }

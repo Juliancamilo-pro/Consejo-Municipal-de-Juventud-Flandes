@@ -2,11 +2,13 @@ import React, { useState } from 'react';
 import { Images, Newspaper, Palette } from 'lucide-react';
 import type {
   Commission,
+  CustomFestiveTheme,
   GalleryAlbum,
   GalleryItem,
   NewsEvent,
   PortalSettings,
   RoleLabel,
+  ThemeScheduleEntry,
 } from '../../types/cmj';
 import { PermissionDeniedBanner, usePermissions } from './PermissionGate';
 import { GalleryManagerTab } from './portal-editor/GalleryManagerTab';
@@ -20,6 +22,8 @@ export function PortalEditorModule({
   actorName,
   actorRoleLabel,
   settings,
+  customThemes = [],
+  themeSchedules = [],
   commissions,
   newsEvents,
   galleryItems,
@@ -29,6 +33,8 @@ export function PortalEditorModule({
   actorName: string;
   actorRoleLabel: RoleLabel;
   settings: PortalSettings;
+  customThemes?: CustomFestiveTheme[];
+  themeSchedules?: ThemeScheduleEntry[];
   commissions: Commission[];
   newsEvents: NewsEvent[];
   galleryItems: GalleryItem[];
@@ -63,7 +69,7 @@ export function PortalEditorModule({
               onClick={() => setActiveTab(tab.id)}
               className={`min-h-[40px] inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
                 active
-                  ? 'bg-emerald-700 text-white shadow-sm'
+                  ? 'bg-[var(--cmj-accent)] text-[var(--cmj-accent-contrast)] shadow-sm'
                   : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
               }`}
             >
@@ -81,6 +87,8 @@ export function PortalEditorModule({
             actorName={actorName}
             actorRoleLabel={actorRoleLabel}
             settings={settings}
+            customThemes={customThemes}
+            themeSchedules={themeSchedules}
           />
         ) : (
           <PermissionDeniedBanner

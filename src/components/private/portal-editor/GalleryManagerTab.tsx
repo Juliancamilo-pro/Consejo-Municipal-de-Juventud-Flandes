@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Edit3, FolderPlus, GripVertical, Images, Save, Trash2 } from 'lucide-react';
 import { ApiRequestError, apiRequest } from '../../../lib/apiClient';
+import { FESTIVE_THEMES } from '../../../lib/festiveThemes';
 import { deleteStorageFile } from '../../../lib/storageUtils';
 import type { Commission, GalleryAlbum, GalleryItem } from '../../../types/cmj';
 import { MediaUploader, type UploadedFileInfo } from '../../MediaUploader';
@@ -38,6 +39,7 @@ export function GalleryManagerTab({
   const [galCommId, setGalCommId] = useState('');
   const [galEventDate, setGalEventDate] = useState('');
   const [galVideoUrl, setGalVideoUrl] = useState('');
+  const [galThemeTags, setGalThemeTags] = useState<string[]>([]);
 
   // Filtros y paginación
   const [search, setSearch] = useState('');
@@ -52,6 +54,15 @@ export function GalleryManagerTab({
   const [editGalComm, setEditGalComm] = useState('');
   const [editGalAlbumId, setEditGalAlbumId] = useState('');
   const [editGalStatus, setEditGalStatus] = useState<'publicado' | 'archivado'>('publicado');
+  const [editGalThemeTags, setEditGalThemeTags] = useState<string[]>([]);
+
+  const selectableThemes = useMemo(
+    () => FESTIVE_THEMES.filter((t) => t.id !== 'default'),
+    []
+  );
+
+  const toggleThemeTag = (list: string[], id: string) =>
+    list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
 
   // Drag-and-Drop
   const [orderedGallery, setOrderedGallery] = useState<GalleryItem[]>(galleryItems);
@@ -146,12 +157,14 @@ export function GalleryManagerTab({
             albumId: galAlbumId,
             eventDate: galEventDate,
             mimeType: f.mimeType,
+            themeTags: galThemeTags,
             status: canManageTarget ? 'publicado' : 'archivado',
           },
         });
       }
       setGalTitle('');
       setGalDesc('');
+      setGalThemeTags([]);
       showToast(
         canManageTarget
           ? 'Multimedia publicada en galería'
@@ -182,12 +195,14 @@ export function GalleryManagerTab({
           commissionId: galCommId,
           albumId: galAlbumId,
           eventDate: galEventDate,
+          themeTags: galThemeTags,
           status: canManageTarget ? 'publicado' : 'archivado',
         },
       });
       setGalTitle('');
       setGalDesc('');
       setGalVideoUrl('');
+      setGalThemeTags([]);
       showToast(
         canManageTarget ? 'Video agregado a la galería' : 'Video enviado para revisión de galería',
         'success'
@@ -229,6 +244,7 @@ export function GalleryManagerTab({
     setEditGalComm(g.commissionId || '');
     setEditGalAlbumId(g.albumId || '');
     setEditGalStatus(g.status);
+    setEditGalThemeTags(Array.isArray(g.themeTags) ? g.themeTags : []);
   };
 
   const handleSaveEditGallery = async (g: GalleryItem) => {
@@ -241,6 +257,7 @@ export function GalleryManagerTab({
           description: editGalDesc.trim(),
           commissionId: editGalComm,
           albumId: editGalAlbumId,
+          themeTags: editGalThemeTags,
           ...(can('galeria.gestionar', g.commissionId || undefined) ? { status: editGalStatus } : {}),
         },
       });
@@ -419,6 +436,30 @@ export function GalleryManagerTab({
             placeholder="Descripción o pie de foto (opcional)"
             className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
           />
+          <div className="space-y-1">
+            <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+              Etiquetar a tema o fecha festiva (opcional):
+            </p>
+            <div className="flex flex-wrap gap-1 max-h-24 overflow-y-auto">
+              {selectableThemes.map((t) => {
+                const selected = galThemeTags.includes(t.id);
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setGalThemeTags((prev) => toggleThemeTag(prev, t.id))}
+                    className={`rounded-lg border px-2 py-0.5 text-[11px] font-medium cursor-pointer ${
+                      selected
+                        ? 'border-[var(--cmj-accent)] bg-[var(--cmj-accent)] text-[var(--cmj-accent-contrast)]'
+                        : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {t.emoji} {t.name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
           <MediaUploader
             storageFolder="public/gallery"
             imagePreset="gallery"
@@ -559,6 +600,27 @@ export function GalleryManagerTab({
                         <option value="publicado">Publicado</option>
                         <option value="archivado">Archivado</option>
                       </select>
+                      <div className="sm:col-span-12 flex flex-wrap gap-1 max-h-24 overflow-y-auto pt-1">
+                        {selectableThemes.map((t) => {
+                          const selected = editGalThemeTags.includes(t.id);
+                          return (
+                            <button
+                              key={t.id}
+                              type="button"
+                              onClick={() =>
+                                setEditGalThemeTags((prev) => toggleThemeTag(prev, t.id))
+                              }
+                              className={`rounded-lg border px-2 py-0.5 text-[11px] font-medium cursor-pointer ${
+                                selected
+                                  ? 'border-[var(--cmj-accent)] bg-[var(--cmj-accent)] text-[var(--cmj-accent-contrast)]'
+                                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                              }`}
+                            >
+                              {t.emoji} {t.name}
+                            </button>
+                          );
+                        })}
+                      </div>
                       <div className="sm:col-span-12 flex justify-end gap-2">
                         <button
                           type="button"

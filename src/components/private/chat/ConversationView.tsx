@@ -20,10 +20,11 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { apiRequest } from '../../../lib/apiClient';
-import { formatDayLabel, formatLastSeen } from '../../../lib/formatters';
+import { formatDayLabel, formatLastSeen, getBogotaDayKey } from '../../../lib/formatters';
 import type {
   ChatAttachment,
   ChatContactData,
+  ChatGroupCategory,
   ChatLinkPreview,
   ChatLocationData,
   ChatMessage,
@@ -39,12 +40,62 @@ import type {
 import { VerifiedBadge } from '../../VerifiedBadge';
 import { AvatarBadge } from '../../public/AvatarBadge';
 import { ConfirmDialog } from '../../ui/DataTableUI';
+import { useAuthorizedMediaUrl } from './chatMediaCache';
 import { CitizenCaseBanner } from './CitizenCaseBanner';
 import { Composer } from './Composer';
 import { ForwardMessageModal } from './ForwardMessageModal';
 import { DeleteMessageModal, ReportChatModal } from './MessageActionModals';
 import { MessageBubble } from './MessageBubble';
 import { MessageSearchBar } from './MessageSearchBar';
+
+const GROUP_CATEGORY_LABEL: Record<ChatGroupCategory, string> = {
+  comision: 'Comisión',
+  mesa: 'Mesa técnica',
+  trabajo: 'Equipo de trabajo',
+  temporal: 'Grupo temporal',
+};
+
+function GroupHeaderAvatar({ room }: { room: ChatRoom }) {
+  const { src } = useAuthorizedMediaUrl(room.type === 'group' ? room.photoUrl : undefined);
+  if (room.type === 'group' && src) {
+    return (
+      <img
+        src={src}
+        alt={room.name}
+        className="h-9 w-9 rounded-2xl object-cover shrink-0 border border-[var(--cmj-border)]"
+      />
+    );
+  }
+  return (
+    <div
+      className="h-9 w-9 rounded-2xl flex items-center justify-center shrink-0 text-white"
+      style={{
+        backgroundColor:
+          room.type === 'general'
+            ? '#047857'
+            : room.type === 'board'
+            ? '#003893'
+            : room.type === 'citizen'
+            ? '#0f766e'
+            : room.type === 'group'
+            ? '#0d9488'
+            : room.accentColor || '#059669',
+      }}
+    >
+      {room.type === 'general' ? (
+        <Globe2 className="h-4 w-4" />
+      ) : room.type === 'board' ? (
+        <Shield className="h-4 w-4" />
+      ) : room.type === 'citizen' ? (
+        <Inbox className="h-4 w-4" />
+      ) : room.type === 'group' ? (
+        <UsersRound className="h-4 w-4" />
+      ) : (
+        <FolderKanban className="h-4 w-4" />
+      )}
+    </div>
+  );
+}
 
 function formatDisappearingShort(sec?: number): string {
   if (!sec || sec <= 0) return '';
@@ -86,6 +137,7 @@ export function ConversationView({
   onTogglePin,
   onToggleStar,
   onVotePoll,
+  onClosePoll,
   onOpenDirectChat,
   onReportChat,
   onRetryOffline,
@@ -133,6 +185,7 @@ export function ConversationView({
     attachments: ChatAttachment[];
     replyToId?: string;
     mentions: string[];
+    mentionAll?: boolean;
     viewOnce?: boolean;
     pollData?: { question: string; options: string[]; allowMultiple: boolean };
     locationData?: ChatLocationData;
@@ -147,6 +200,7 @@ export function ConversationView({
   onTogglePin: (message: ChatMessage) => Promise<void>;
   onToggleStar?: (message: ChatMessage) => Promise<void>;
   onVotePoll?: (messageId: string, optionId: string) => Promise<void>;
+  onClosePoll?: (messageId: string) => Promise<void>;
   onOpenDirectChat?: (targetUid: string) => Promise<void>;
   onReportChat?: (payload: {
     messageId?: string;
@@ -206,7 +260,7 @@ export function ConversationView({
   const seenQueueRef = useRef<Set<string>>(new Set());
   const seenTimerRef = useRef<number | null>(null);
 
-  const canModerate = room.myRole === 'admin' || canModerateGlobal;
+  const canModerate = room.myRole === 'owner' || room.myRole === 'admin' || canModerateGlobal;
 
   useEffect(() => {
     setReplyingTo(null);
@@ -389,6 +443,8 @@ export function ConversationView({
             ? 'En línea'
             : `Últ. vez ${formatLastSeen(room.otherMember.lastSeenAt, 'Desconectado')}`
         } · Ver perfil`
+      : room.type === 'group' && room.groupCategory
+      ? `${GROUP_CATEGORY_LABEL[room.groupCategory]} · ${room.memberCount} integrantes`
       : `${room.memberCount} integrantes`;
 
   return (
@@ -467,33 +523,7 @@ export function ConversationView({
             </button>
           ) : (
             <div className="flex items-center gap-2.5 min-w-0">
-              <div
-                className="h-9 w-9 rounded-2xl flex items-center justify-center shrink-0 text-white"
-                style={{
-                  backgroundColor:
-                    room.type === 'general'
-                      ? '#047857'
-                      : room.type === 'board'
-                      ? '#003893'
-                      : room.type === 'citizen'
-                      ? '#0f766e'
-                      : room.type === 'group'
-                      ? '#0d9488'
-                      : room.accentColor || '#059669',
-                }}
-              >
-                {room.type === 'general' ? (
-                  <Globe2 className="h-4 w-4" />
-                ) : room.type === 'board' ? (
-                  <Shield className="h-4 w-4" />
-                ) : room.type === 'citizen' ? (
-                  <Inbox className="h-4 w-4" />
-                ) : room.type === 'group' ? (
-                  <UsersRound className="h-4 w-4" />
-                ) : (
-                  <FolderKanban className="h-4 w-4" />
-                )}
-              </div>
+              <GroupHeaderAvatar room={room} />
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 min-w-0">
                   <h2 className="text-sm font-extrabold text-[var(--cmj-text)] truncate">
@@ -709,9 +739,9 @@ export function ConversationView({
                 const prev = idx > 0 ? messages[idx - 1] : null;
                 const next = idx < messages.length - 1 ? messages[idx + 1] : null;
 
-                const currDay = new Date(msg.createdAt).toDateString();
-                const prevDay = prev ? new Date(prev.createdAt).toDateString() : '';
-                const nextDay = next ? new Date(next.createdAt).toDateString() : '';
+                const currDay = getBogotaDayKey(msg.createdAt);
+                const prevDay = prev ? getBogotaDayKey(prev.createdAt) : '';
+                const nextDay = next ? getBogotaDayKey(next.createdAt) : '';
 
                 const showDateSep = !prev || currDay !== prevDay;
                 const gapMs = prev
@@ -785,6 +815,7 @@ export function ConversationView({
                       onTogglePin={(m) => onTogglePin(m)}
                       onToggleStar={onToggleStar}
                       onVotePoll={onVotePoll}
+                      onClosePoll={onClosePoll}
                       onOpenDirectChat={onOpenDirectChat}
                       onReportMessage={
                         onReportChat
@@ -870,6 +901,8 @@ export function ConversationView({
           roomLeft={Boolean(room.leftAt)}
           blockedByMe={blockedByMe}
           blockedMe={blockedMe}
+          onlyAdminsSend={room.type === 'group' && Boolean(room.onlyAdminsSend)}
+          isAdminInGroup={canModerate}
           onUnblock={onUnblockUser}
           disappearingSec={room.disappearingSec || 0}
           onDraftChange={onDraftChange}

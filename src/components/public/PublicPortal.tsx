@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  Eye,
   LayoutDashboard,
   Lock,
   MapPin,
@@ -11,8 +12,10 @@ import {
   UserCheck,
   X,
 } from 'lucide-react';
-import { FESTIVE_THEMES } from '../../lib/seedData';
 import { citizenApiRequest } from '../../lib/citizenApiClient';
+import { useAppUpdate } from '../../lib/updateManager';
+import { FestiveSoundToggleButton, ThemeAmbientLayer } from '../theme/ThemeBackdrop';
+import { usePortalTheme } from '../theme/ThemeProvider';
 import type {
   CallOrSurvey,
   CitizenAccount,
@@ -129,8 +132,8 @@ export function PublicPortal({
     void loadCitizenContext();
   }, [loadCitizenContext]);
 
-  const activeTheme =
-    FESTIVE_THEMES.find((t) => t.id === settings.activeTheme) || FESTIVE_THEMES[0];
+  const { resolvedTheme, previewThemeId, setPreviewThemeId } = usePortalTheme();
+  const { version: currentVersion, openChangelog } = useAppUpdate();
 
   const scrollToSection = (sectionId: PublicSection) => {
     setMobileMenuOpen(false);
@@ -152,14 +155,72 @@ export function PublicPortal({
     publicDeptCount;
   const openCallsCount = callsSurveys.filter((c) => c.status === 'abierta').length;
 
+  const showBanner =
+    resolvedTheme.themeId !== 'default' || Boolean(resolvedTheme.ribbonText);
+  const bannerLabel = resolvedTheme.ribbonText || resolvedTheme.greeting;
+  const countdownText =
+    settings.showThemeCountdown !== false &&
+    resolvedTheme.daysUntilEvent !== null &&
+    resolvedTheme.daysUntilEvent !== undefined
+      ? resolvedTheme.daysUntilEvent === 0
+        ? 'Hoy'
+        : resolvedTheme.daysUntilEvent === 1
+        ? 'Falta 1 día'
+        : `Faltan ${resolvedTheme.daysUntilEvent} días`
+      : null;
+
   return (
-    <div className="min-h-screen overflow-x-clip bg-slate-50 dark:bg-[#090D16] text-slate-900 dark:text-slate-100">
-      {activeTheme.ribbonText && (
-        <div className={`${activeTheme.bannerBg} px-4 py-2 text-center text-xs font-semibold`}>
-          <span className="inline-flex items-center gap-2">
-            <Sparkles className="h-3.5 w-3.5" />
-            {activeTheme.ribbonText}
+    <div className="relative min-h-screen overflow-x-clip bg-[var(--cmj-bg)] text-[var(--cmj-text)] transition-colors duration-300">
+      <ThemeAmbientLayer />
+
+      {previewThemeId && (
+        <div className="sticky top-0 z-50 bg-amber-500 text-slate-950 px-4 py-2 text-xs font-bold flex flex-wrap items-center justify-center gap-3 shadow-sm">
+          <span className="inline-flex items-center gap-1.5">
+            <Eye className="h-3.5 w-3.5" />
+            Vista previa de tema (sin publicar): {resolvedTheme.name}
           </span>
+          <button
+            type="button"
+            onClick={() => setPreviewThemeId(null)}
+            className="rounded-lg bg-slate-950 text-white px-2.5 py-1 text-[11px] font-semibold hover:opacity-90 cursor-pointer"
+          >
+            Salir de vista previa
+          </button>
+        </div>
+      )}
+
+      {showBanner && (
+        <div
+          style={{
+            backgroundColor: 'var(--cmj-banner-bg)',
+            color: 'var(--cmj-banner-text)',
+          }}
+          className="relative overflow-hidden px-4 py-2 text-center text-xs font-semibold border-b border-black/10 dark:border-white/10"
+        >
+          {resolvedTheme.bannerImageUrl && (
+            <img
+              src={resolvedTheme.bannerImageUrl}
+              alt=""
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-20"
+            />
+          )}
+          <div className="relative z-10 mx-auto max-w-7xl flex flex-wrap items-center justify-center gap-2.5">
+            <span className="inline-flex items-center gap-1.5">
+              {resolvedTheme.emoji ? (
+                <span aria-hidden="true">{resolvedTheme.emoji}</span>
+              ) : (
+                <Sparkles className="h-3.5 w-3.5" />
+              )}
+              <span>{bannerLabel}</span>
+            </span>
+            {countdownText && (
+              <span className="font-mono-num rounded-md bg-black/15 px-2 py-0.5 text-[11px] font-bold">
+                {countdownText}
+              </span>
+            )}
+            <FestiveSoundToggleButton />
+          </div>
         </div>
       )}
 
@@ -177,7 +238,7 @@ export function PublicPortal({
               <p className="text-sm font-extrabold tracking-tight text-slate-900 dark:text-white leading-none truncate">
                 CMJ Flandes
               </p>
-              <p className="hidden xs:block sm:block text-[11px] font-medium text-emerald-700 dark:text-emerald-400 mt-0.5 truncate">
+              <p className="hidden xs:block sm:block text-[11px] font-medium text-[var(--cmj-accent)] mt-0.5 truncate">
                 Consejo Municipal de Juventudes
               </p>
             </div>
@@ -196,13 +257,13 @@ export function PublicPortal({
             ))}
           </nav>
 
-          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <PWAInstallButton compact />
             <button
               type="button"
               onClick={onToggleDarkMode}
               aria-label="Cambiar modo claro u oscuro"
-              className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 flex items-center justify-center rounded-xl p-2 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl p-2 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition-colors"
             >
               {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
@@ -211,19 +272,16 @@ export function PublicPortal({
               <button
                 type="button"
                 onClick={() => setCitizenWorkspaceTab('mensajes')}
-                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 px-2.5 sm:px-3 py-2 text-xs font-semibold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition-colors cursor-pointer whitespace-nowrap"
+                className="hidden sm:inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 px-3 py-2 text-xs font-semibold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 <MessageSquareText className="h-3.5 w-3.5 shrink-0" />
-                <span className="hidden sm:inline">
-                  Mi Canal ({citizenAccount.fullName.split(' ')[0]})
-                </span>
-                <span className="sm:hidden">Mi Canal</span>
+                <span>Mi Canal ({citizenAccount.fullName.split(' ')[0]})</span>
               </button>
             ) : (
               <button
                 type="button"
                 onClick={() => setCitizenAuthMode('login')}
-                className="hidden md:inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap"
+                className="hidden md:inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 <UserCheck className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" />
                 <span>Ciudadano</span>
@@ -234,7 +292,7 @@ export function PublicPortal({
               <button
                 type="button"
                 onClick={onEnterPrivatePortal}
-                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3 sm:px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800 transition-colors cursor-pointer whitespace-nowrap"
+                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-[var(--cmj-accent)] px-3 sm:px-3.5 py-2 text-xs font-semibold text-[var(--cmj-accent-contrast)] hover:bg-[var(--cmj-accent-strong)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 <LayoutDashboard className="h-3.5 w-3.5 shrink-0" />
                 <span className="hidden sm:inline">Portal Privado</span>
@@ -244,7 +302,7 @@ export function PublicPortal({
               <button
                 type="button"
                 onClick={onOpenAuth}
-                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-slate-900 dark:bg-white px-3 sm:px-3.5 py-2 text-xs font-semibold text-white dark:text-slate-900 hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
+                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-slate-900 dark:bg-white px-3 sm:px-3.5 py-2 text-xs font-semibold text-white dark:text-slate-900 hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Lock className="h-3.5 w-3.5 shrink-0" />
                 <span className="hidden sm:inline">Acceso Consejeros</span>
@@ -255,7 +313,8 @@ export function PublicPortal({
             <button
               type="button"
               onClick={() => setMobileMenuOpen((v) => !v)}
-              aria-label="Abrir menú de navegación"
+              aria-label={mobileMenuOpen ? 'Cerrar menú de navegación' : 'Abrir menú de navegación'}
+              aria-expanded={mobileMenuOpen}
               className="lg:hidden min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl p-2 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
             >
               {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
@@ -264,29 +323,70 @@ export function PublicPortal({
         </div>
 
         {mobileMenuOpen && (
-          <div className="lg:hidden border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 px-4 py-3 grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-            {ALL_SECTION_ITEMS.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => scrollToSection(item.id)}
-                className="rounded-xl px-3 py-2 text-left text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-              >
-                {item.label}
-              </button>
-            ))}
+          <div className="lg:hidden border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 px-4 py-3.5 space-y-3">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+              {ALL_SECTION_ITEMS.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => scrollToSection(item.id)}
+                  className="rounded-xl px-3 py-2 text-left text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+            <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 flex flex-wrap gap-2">
+              {citizenAccount ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    setCitizenWorkspaceTab('mensajes');
+                  }}
+                  className="flex-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 px-3 py-2 text-xs font-semibold text-emerald-800 dark:text-emerald-300 cursor-pointer whitespace-nowrap"
+                >
+                  <MessageSquareText className="h-3.5 w-3.5 shrink-0" />
+                  <span>Mi Canal Ciudadano</span>
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      setCitizenAuthMode('login');
+                    }}
+                    className="flex-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer whitespace-nowrap"
+                  >
+                    <UserCheck className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" />
+                    <span>Cuenta Ciudadano</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      setCitizenAuthMode('register');
+                    }}
+                    className="flex-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[var(--cmj-accent)] hover:bg-[var(--cmj-accent-strong)] px-3 py-2 text-xs font-semibold text-[var(--cmj-accent-contrast)] cursor-pointer whitespace-nowrap"
+                  >
+                    <span>Registrarse</span>
+                  </button>
+                </>
+              )}
+            </div>
           </div>
         )}
       </header>
 
-      <main>
+      <main className="relative z-10">
         <HeroBannerSection
           settings={settings}
           councilorsCount={councilors.length}
           commissionsCount={commissions.length}
           publishedCount={publishedCount}
           openCallsCount={openCallsCount}
-          themeGradient={activeTheme.accentGradient}
+          themeGradient={resolvedTheme.accentGradient}
           onNavigate={scrollToSection}
         />
 
@@ -405,7 +505,16 @@ export function PublicPortal({
               <span className="inline-flex h-2 w-6 rounded-full cmj-tricolor-hairline" aria-hidden="true" />
               Orgullo de Flandes · Tolima · Colombia
             </p>
-            <p>Puerta de Oro del Tolima · A orillas de los ríos Magdalena y Coello</p>
+            <div className="flex flex-wrap items-center gap-3">
+              <span>Puerta de Oro del Tolima · A orillas de los ríos Magdalena y Coello</span>
+              <button
+                type="button"
+                onClick={openChangelog}
+                className="font-mono-num font-semibold text-[var(--cmj-accent)] hover:underline cursor-pointer"
+              >
+                v{currentVersion} · Ver novedades
+              </button>
+            </div>
           </div>
         </div>
       </footer>

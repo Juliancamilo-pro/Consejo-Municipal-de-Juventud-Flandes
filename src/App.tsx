@@ -11,8 +11,10 @@ import {
   type SessionUser,
 } from './lib/apiClient';
 import { EMPTY_PORTAL_SETTINGS, STRUCTURAL_COMMISSIONS } from './lib/seedData';
+import { UpdateProvider } from './lib/updateManager';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PWAUpdatePrompt } from './components/PWAUpdatePrompt';
+import { ThemeProvider } from './components/theme/ThemeProvider';
 import { ToastProvider, useToast } from './components/ToastProvider';
 import { SkeletonBlock } from './components/ui/AnimatedPrimitives';
 import type {
@@ -25,6 +27,7 @@ import type {
   CouncilSession,
   CouncilVote,
   CouncilorPrivate,
+  CustomFestiveTheme,
   DeptInterlocutionReport,
   DeptOversightRecord,
   DeptProposal,
@@ -46,6 +49,7 @@ import type {
   PublicDepartamentalBundle,
   RoleTerm,
   SessionAgendaProposal,
+  ThemeScheduleEntry,
   WorkPlanItem,
 } from './types/cmj';
 
@@ -68,6 +72,8 @@ interface PublicStateResponse {
   myHeartedUids?: string[];
   publicDepartamental?: PublicDepartamentalBundle;
   callsSurveys: CallOrSurvey[];
+  customThemes?: CustomFestiveTheme[];
+  themeSchedules?: ThemeScheduleEntry[];
 }
 
 interface PrivateStateResponse extends PublicStateResponse {
@@ -169,6 +175,8 @@ function PortalOrchestrator() {
   const [chatUnreadTotal, setChatUnreadTotal] = useState<number>(0);
   const [heartCounts, setHeartCounts] = useState<Record<string, number>>({});
   const [myHeartedUids, setMyHeartedUids] = useState<string[]>([]);
+  const [customThemes, setCustomThemes] = useState<CustomFestiveTheme[]>([]);
+  const [themeSchedules, setThemeSchedules] = useState<ThemeScheduleEntry[]>([]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', darkMode);
@@ -200,6 +208,8 @@ function PortalOrchestrator() {
         data.publicDepartamental || { proposals: [], oversight: [], reports: [] }
       );
       setCallsSurveys(data.callsSurveys || []);
+      if (Array.isArray(data.customThemes)) setCustomThemes(data.customThemes);
+      if (Array.isArray(data.themeSchedules)) setThemeSchedules(data.themeSchedules);
       if (data.heartCounts) setHeartCounts(data.heartCounts);
       if (Array.isArray(data.myHeartedUids)) setMyHeartedUids(data.myHeartedUids);
     } catch {
@@ -319,6 +329,8 @@ function PortalOrchestrator() {
       if (typeof data.chatUnreadTotal === 'number') {
         setChatUnreadTotal(data.chatUnreadTotal);
       }
+      if (Array.isArray(data.customThemes)) setCustomThemes(data.customThemes);
+      if (Array.isArray(data.themeSchedules)) setThemeSchedules(data.themeSchedules);
 
       const currentAuth = authUserRef.current;
       if (currentAuth) {
@@ -451,6 +463,15 @@ function PortalOrchestrator() {
         }, 5 * 60 * 1000)
       : undefined;
 
+    const publicThemeTimer =
+      !authUserUid || viewMode === 'public'
+        ? window.setInterval(() => {
+            if (document.visibilityState === 'visible' && navigator.onLine) {
+              void loadPublicState();
+            }
+          }, 120 * 1000)
+        : undefined;
+
     if (authUserUid) {
       document.addEventListener('visibilitychange', onVisibilityChange);
       window.addEventListener('focus', touchSession);
@@ -461,11 +482,12 @@ function PortalOrchestrator() {
       unsub();
       if (timer) window.clearInterval(timer);
       if (keepAliveTimer) window.clearInterval(keepAliveTimer);
+      if (publicThemeTimer) window.clearInterval(publicThemeTimer);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('focus', touchSession);
       window.removeEventListener('online', touchSession);
     };
-  }, [authReady, authUserUid, loadPrivateState, loadPublicState, refreshAuthSession]);
+  }, [authReady, authUserUid, viewMode, loadPrivateState, loadPublicState, refreshAuthSession]);
 
   const currentProfile = publicCouncilors.find((c) => c.uid === authUser?.uid) || null;
   const currentPrivate =
@@ -520,104 +542,113 @@ function PortalOrchestrator() {
   };
 
   return (
-    <Suspense fallback={<FullScreenSkeleton />}>
-      {viewMode === 'private' && authUser ? (
-        <PrivatePortal
-          uid={authUser.uid}
-          email={authUser.email}
-          profile={currentProfile}
-          privateRecord={currentPrivate}
-          commissions={commissions}
-          commissionTasks={commissionTasks}
-          publicCouncilors={publicCouncilors}
-          privateCouncilors={privateCouncilors}
-          newsEvents={newsEvents}
-          galleryItems={galleryItems}
-          galleryAlbums={galleryAlbums}
-          documents={documents}
-          actas={actas}
-          callsSurveys={callsSurveys}
-          contactMessages={contactMessages}
-          sessions={sessions}
-          votes={votes}
-          commitments={commitments}
-          ideas={ideas}
-          auditLogs={auditLogs}
-          templates={templates}
-          workPlans={workPlans}
-          permissionRequests={permissionRequests}
-          permissionApprovalSteps={permissionApprovalSteps}
-          grantedPermissions={grantedPermissions}
-          portalNotifications={portalNotifications}
-          deptProposals={deptProposals}
-          deptOversight={deptOversight}
-          deptReports={deptReports}
-          roleTerms={roleTerms}
-          sessionAgendaProposals={sessionAgendaProposals}
-          coordinatorCommissionIds={
-            coordinatorCommissionIds.length > 0
-              ? coordinatorCommissionIds
-              : authUser.coordinatorCommissionIds || []
-          }
-          effectivePermissions={
-            effectivePermissions.length > 0
-              ? effectivePermissions
-              : authUser.effectivePermissions || []
-          }
-          chatUnreadTotal={chatUnreadTotal}
-          settings={settings}
-          darkMode={darkMode}
-          onToggleDarkMode={() => setDarkMode((d) => !d)}
-          onGoPublic={() => setViewMode('public')}
-          onOpenPasswordChange={() => {
-            setAuthModalTab('change_password');
-            setAuthModalOpen(true);
-          }}
-          onSignOut={handleSignOut}
-        />
-      ) : (
-        <PublicPortal
-          settings={settings}
-          commissions={commissions}
-          councilors={publicCouncilors.filter((c) => c.active)}
-          newsEvents={newsEvents}
-          galleryItems={galleryItems}
-          galleryAlbums={galleryAlbums}
-          documents={documents}
-          actas={actas}
-          publicDepartamental={publicDepartamental}
-          callsSurveys={callsSurveys}
-          heartCounts={heartCounts}
-          myHeartedUids={myHeartedUids}
-          viewerUid={authUser?.uid || null}
-          onHeartChange={handleHeartChange}
-          isAuthenticated={Boolean(authUser)}
-          darkMode={darkMode}
-          onToggleDarkMode={() => setDarkMode((d) => !d)}
-          onOpenAuth={() => {
-            setAuthModalTab('login');
-            setAuthModalOpen(true);
-          }}
-          onEnterPrivatePortal={() => setViewMode('private')}
-        />
-      )}
-
-      {authModalOpen && (
-        <Suspense fallback={null}>
-          <AuthModal
-            open={authModalOpen}
-            initialTab={authModalTab}
-            currentUser={authUser}
+    <ThemeProvider
+      settings={settings}
+      customThemes={customThemes}
+      themeSchedules={themeSchedules}
+      darkMode={darkMode}
+    >
+      <Suspense fallback={<FullScreenSkeleton />}>
+        {viewMode === 'private' && authUser ? (
+          <PrivatePortal
+            uid={authUser.uid}
+            email={authUser.email}
+            profile={currentProfile}
+            privateRecord={currentPrivate}
             commissions={commissions}
-            onClose={() => setAuthModalOpen(false)}
-            onAuthenticated={(user) => {
-              setAuthUser(user);
-              setViewMode('private');
+            commissionTasks={commissionTasks}
+            publicCouncilors={publicCouncilors}
+            privateCouncilors={privateCouncilors}
+            newsEvents={newsEvents}
+            galleryItems={galleryItems}
+            galleryAlbums={galleryAlbums}
+            documents={documents}
+            actas={actas}
+            callsSurveys={callsSurveys}
+            contactMessages={contactMessages}
+            sessions={sessions}
+            votes={votes}
+            commitments={commitments}
+            ideas={ideas}
+            auditLogs={auditLogs}
+            templates={templates}
+            workPlans={workPlans}
+            permissionRequests={permissionRequests}
+            permissionApprovalSteps={permissionApprovalSteps}
+            grantedPermissions={grantedPermissions}
+            portalNotifications={portalNotifications}
+            deptProposals={deptProposals}
+            deptOversight={deptOversight}
+            deptReports={deptReports}
+            roleTerms={roleTerms}
+            sessionAgendaProposals={sessionAgendaProposals}
+            coordinatorCommissionIds={
+              coordinatorCommissionIds.length > 0
+                ? coordinatorCommissionIds
+                : authUser.coordinatorCommissionIds || []
+            }
+            effectivePermissions={
+              effectivePermissions.length > 0
+                ? effectivePermissions
+                : authUser.effectivePermissions || []
+            }
+            chatUnreadTotal={chatUnreadTotal}
+            settings={settings}
+            customThemes={customThemes}
+            themeSchedules={themeSchedules}
+            darkMode={darkMode}
+            onToggleDarkMode={() => setDarkMode((d) => !d)}
+            onGoPublic={() => setViewMode('public')}
+            onOpenPasswordChange={() => {
+              setAuthModalTab('change_password');
+              setAuthModalOpen(true);
             }}
+            onSignOut={handleSignOut}
           />
-        </Suspense>
-      )}
-    </Suspense>
+        ) : (
+          <PublicPortal
+            settings={settings}
+            commissions={commissions}
+            councilors={publicCouncilors.filter((c) => c.active)}
+            newsEvents={newsEvents}
+            galleryItems={galleryItems}
+            galleryAlbums={galleryAlbums}
+            documents={documents}
+            actas={actas}
+            publicDepartamental={publicDepartamental}
+            callsSurveys={callsSurveys}
+            heartCounts={heartCounts}
+            myHeartedUids={myHeartedUids}
+            viewerUid={authUser?.uid || null}
+            onHeartChange={handleHeartChange}
+            isAuthenticated={Boolean(authUser)}
+            darkMode={darkMode}
+            onToggleDarkMode={() => setDarkMode((d) => !d)}
+            onOpenAuth={() => {
+              setAuthModalTab('login');
+              setAuthModalOpen(true);
+            }}
+            onEnterPrivatePortal={() => setViewMode('private')}
+          />
+        )}
+
+        {authModalOpen && (
+          <Suspense fallback={null}>
+            <AuthModal
+              open={authModalOpen}
+              initialTab={authModalTab}
+              currentUser={authUser}
+              commissions={commissions}
+              onClose={() => setAuthModalOpen(false)}
+              onAuthenticated={(user) => {
+                setAuthUser(user);
+                setViewMode('private');
+              }}
+            />
+          </Suspense>
+        )}
+      </Suspense>
+    </ThemeProvider>
   );
 }
 
@@ -626,8 +657,10 @@ export default function App() {
     <MotionConfig reducedMotion="user">
       <ErrorBoundary>
         <ToastProvider>
-          <PortalOrchestrator />
-          <PWAUpdatePrompt />
+          <UpdateProvider>
+            <PortalOrchestrator />
+            <PWAUpdatePrompt />
+          </UpdateProvider>
         </ToastProvider>
       </ErrorBoundary>
     </MotionConfig>

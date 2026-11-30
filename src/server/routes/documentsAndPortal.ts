@@ -5,10 +5,13 @@ import {
   auditLogs,
   callsSurveys,
   contactMessages,
+  customThemes,
   documents,
   portalSettings,
   surveyResponses,
+  themeSchedules,
 } from '../../db/schema.ts';
+import { isBuiltinThemeId } from '../../lib/festiveThemes.ts';
 import {
   type AuthedRequest,
   ensureMinimalStructure,
@@ -20,6 +23,41 @@ import {
   sendPermissionDenied,
   userHasPermission,
 } from '../helpers.ts';
+
+const VALID_PATTERN_IDS = new Set([
+  'none',
+  'tolima_folk',
+  'waves',
+  'stars',
+  'confetti',
+  'petals',
+  'tricolor',
+  'candles',
+  'leaves',
+  'ballot',
+  'ribbon_black',
+]);
+
+const VALID_AMBIENT_EFFECTS = new Set([
+  'none',
+  'confetti',
+  'papel_picado',
+  'petals',
+  'leaves',
+  'bubbles',
+  'butterflies',
+  'snow',
+  'sparkles',
+  'candles',
+]);
+
+function isValidHexColor(val: unknown): val is string {
+  return typeof val === 'string' && /^#[0-9a-fA-F]{6}$/.test(val.trim());
+}
+
+function isIsoDateOnly(val: unknown): val is string {
+  return typeof val === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(val.trim());
+}
 
 export function registerDocumentsAndPortalRoutes(app: express.Express) {
   app.post('/api/documents', requireAuth, async (req: AuthedRequest, res) => {
@@ -426,12 +464,26 @@ export function registerDocumentsAndPortalRoutes(app: express.Express) {
         if (typeof body.visionText === 'string') patch.visionText = body.visionText.slice(0, 1000);
         if (typeof body.contactEmail === 'string') patch.contactEmail = body.contactEmail.slice(0, 180);
         if (typeof body.contactAddress === 'string') patch.contactAddress = body.contactAddress.slice(0, 240);
-        if (
-          ['default', 'san_pedro', 'independencia', 'semana_juventud', 'amor_amistad', 'navidad'].includes(
-            body.activeTheme
-          )
-        ) {
-          patch.activeTheme = body.activeTheme;
+        if (typeof body.activeTheme === 'string' && body.activeTheme.trim()) {
+          const requestedTheme = body.activeTheme.trim();
+          if (isBuiltinThemeId(requestedTheme)) {
+            patch.activeTheme = requestedTheme;
+          } else {
+            const [customRow] = await db
+              .select({ id: customThemes.id })
+              .from(customThemes)
+              .where(eq(customThemes.id, requestedTheme))
+              .limit(1);
+            if (customRow) {
+              patch.activeTheme = requestedTheme;
+            }
+          }
+        }
+        if (body.themeMode === 'manual' || body.themeMode === 'auto' || body.themeMode === 'programado') {
+          patch.themeMode = body.themeMode;
+        }
+        if (typeof body.showThemeCountdown === 'boolean') {
+          patch.showThemeCountdown = body.showThemeCountdown;
         }
 
         await ensureMinimalStructure();
@@ -440,12 +492,241 @@ export function registerDocumentsAndPortalRoutes(app: express.Express) {
           req.authUser!,
           'Actualizó configuración del portal público',
           'Editor del Portal',
-          String(patch.activeTheme || 'Configuración general')
+          String(patch.activeTheme || patch.themeMode || 'Configuración general')
         );
         res.json({ ok: true });
       } catch (error) {
         console.error('Settings update failed:', error);
         res.status(500).json({ error: 'No fue posible guardar la configuración del portal.' });
+      }
+    }
+  );
+
+  // Programación de temas por fechas
+  app.post(
+    '/api/theme-schedules',
+    requireAuth,
+    requirePermission('portal.editar'),
+    async (req: AuthedRequest, res) => {
+      try {
+        const body = req.body || {};
+        const rawThemeId = typeof body.themeId === 'string' ? body.themeId.trim() : '';
+        const rawCustomId = typeof body.customThemeId === 'string' ? body.customThemeId.trim() : '';
+        const chosenId = rawCustomId || rawThemeId;
+        if (!chosenId) {
+          res.status(400).json({ error: 'Selecciona el tema a programar.' });
+          return;
+        }
+        if (!isBuiltinThemeId(chosenId)) {
+          const [customRow] = await db
+            .select({ id: customThemes.id })
+            .from(customThemes)
+            .where(eq(customThemes.id, chosenId))
+            .limit(1);
+          if (!customRow) {
+            res.status(400).json({ error: 'El tema seleccionado no existe.' });
+            return;
+          }
+        }
+        if (!isIsoDateOnly(body.startDate) || !isIsoDateOnly(body.endDate)) {
+          res.status(400).json({ error: 'Las fechas deben tener formato AAAA-MM-DD.' });
+          return;
+        }
+        if (body.endDate < body.startDate) {
+          res.status(400).json({ error: 'La fecha final debe ser igual o posterior a la inicial.' });
+          return;
+        }
+        const priority = Number.isFinite(Number(body.priority))
+          ? Math.max(1, Math.min(999, Math.round(Number(body.priority))))
+          : 100;
+        const id = newId('tsch');
+        await db.insert(themeSchedules).values({
+          id,
+          themeId: rawThemeId || chosenId,
+          customThemeId: rawCustomId,
+          startDate: body.startDate.trim(),
+          endDate: body.endDate.trim(),
+          priority,
+          enabled: body.enabled !== false,
+          bannerOverride: typeof body.bannerOverride === 'string' ? body.bannerOverride.trim().slice(0, 220) : '',
+          greetingOverride: typeof body.greetingOverride === 'string' ? body.greetingOverride.trim().slice(0, 180) : '',
+          createdByUid: req.authUser!.uid,
+        });
+        await logServerAudit(
+          req.authUser!,
+          'Programó tema festivo',
+          'Editor del Portal',
+          `${chosenId} (${body.startDate} → ${body.endDate})`
+        );
+        res.json({ id, ok: true });
+      } catch (error) {
+        console.error('Theme schedule create failed:', error);
+        res.status(500).json({ error: 'No fue posible crear la programación del tema.' });
+      }
+    }
+  );
+
+  app.patch(
+    '/api/theme-schedules/:id',
+    requireAuth,
+    requirePermission('portal.editar'),
+    async (req: AuthedRequest, res) => {
+      try {
+        const id = String(req.params.id);
+        const [existing] = await db
+          .select()
+          .from(themeSchedules)
+          .where(eq(themeSchedules.id, id))
+          .limit(1);
+        if (!existing) {
+          res.status(404).json({ error: 'Programación no encontrada.' });
+          return;
+        }
+        const body = req.body || {};
+        const patch: Record<string, unknown> = { updatedAt: new Date() };
+        if (isIsoDateOnly(body.startDate)) patch.startDate = body.startDate.trim();
+        if (isIsoDateOnly(body.endDate)) patch.endDate = body.endDate.trim();
+        const nextStart = String(patch.startDate || existing.startDate);
+        const nextEnd = String(patch.endDate || existing.endDate);
+        if (nextEnd < nextStart) {
+          res.status(400).json({ error: 'La fecha final debe ser igual o posterior a la inicial.' });
+          return;
+        }
+        if (typeof body.priority === 'number' && Number.isFinite(body.priority)) {
+          patch.priority = Math.max(1, Math.min(999, Math.round(body.priority)));
+        }
+        if (typeof body.enabled === 'boolean') patch.enabled = body.enabled;
+        if (typeof body.bannerOverride === 'string') {
+          patch.bannerOverride = body.bannerOverride.trim().slice(0, 220);
+        }
+        if (typeof body.greetingOverride === 'string') {
+          patch.greetingOverride = body.greetingOverride.trim().slice(0, 180);
+        }
+        await db.update(themeSchedules).set(patch).where(eq(themeSchedules.id, id));
+        await logServerAudit(req.authUser!, 'Actualizó programación de tema', 'Editor del Portal', id);
+        res.json({ ok: true });
+      } catch (error) {
+        console.error('Theme schedule update failed:', error);
+        res.status(500).json({ error: 'No fue posible actualizar la programación.' });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/theme-schedules/:id',
+    requireAuth,
+    requirePermission('portal.editar'),
+    async (req: AuthedRequest, res) => {
+      try {
+        const id = String(req.params.id);
+        await db.delete(themeSchedules).where(eq(themeSchedules.id, id));
+        await logServerAudit(req.authUser!, 'Eliminó programación de tema', 'Editor del Portal', id);
+        res.json({ ok: true });
+      } catch (error) {
+        console.error('Theme schedule delete failed:', error);
+        res.status(500).json({ error: 'No fue posible eliminar la programación.' });
+      }
+    }
+  );
+
+  // Temas personalizados
+  app.post(
+    '/api/custom-themes',
+    requireAuth,
+    requirePermission('portal.editar'),
+    async (req: AuthedRequest, res) => {
+      try {
+        const body = req.body || {};
+        const name = typeof body.name === 'string' ? body.name.trim().slice(0, 90) : '';
+        if (!name) {
+          res.status(400).json({ error: 'El nombre del tema personalizado es obligatorio.' });
+          return;
+        }
+        const id = newId('theme_custom');
+        await db.insert(customThemes).values({
+          id,
+          name,
+          subtitle: typeof body.subtitle === 'string' ? body.subtitle.trim().slice(0, 160) : '',
+          greeting: typeof body.greeting === 'string' ? body.greeting.trim().slice(0, 180) : name,
+          ribbonText: typeof body.ribbonText === 'string' ? body.ribbonText.trim().slice(0, 220) : '',
+          primaryColor: isValidHexColor(body.primaryColor) ? body.primaryColor.trim() : '#047857',
+          secondaryColor: isValidHexColor(body.secondaryColor) ? body.secondaryColor.trim() : '#d97706',
+          accentColor: isValidHexColor(body.accentColor) ? body.accentColor.trim() : '#047857',
+          bannerImageUrl: typeof body.bannerImageUrl === 'string' && isSafeUrl(body.bannerImageUrl) ? body.bannerImageUrl : '',
+          patternId: VALID_PATTERN_IDS.has(body.patternId) ? body.patternId : 'none',
+          ambientEffect: VALID_AMBIENT_EFFECTS.has(body.ambientEffect) ? body.ambientEffect : 'none',
+          createdByUid: req.authUser!.uid,
+        });
+        await logServerAudit(req.authUser!, 'Creó tema personalizado', 'Editor del Portal', name);
+        res.json({ id, ok: true });
+      } catch (error) {
+        console.error('Custom theme create failed:', error);
+        res.status(500).json({ error: 'No fue posible crear el tema personalizado.' });
+      }
+    }
+  );
+
+  app.patch(
+    '/api/custom-themes/:id',
+    requireAuth,
+    requirePermission('portal.editar'),
+    async (req: AuthedRequest, res) => {
+      try {
+        const id = String(req.params.id);
+        const [existing] = await db.select().from(customThemes).where(eq(customThemes.id, id)).limit(1);
+        if (!existing) {
+          res.status(404).json({ error: 'Tema personalizado no encontrado.' });
+          return;
+        }
+        const body = req.body || {};
+        const patch: Record<string, unknown> = { updatedAt: new Date() };
+        if (typeof body.name === 'string' && body.name.trim()) patch.name = body.name.trim().slice(0, 90);
+        if (typeof body.subtitle === 'string') patch.subtitle = body.subtitle.trim().slice(0, 160);
+        if (typeof body.greeting === 'string') patch.greeting = body.greeting.trim().slice(0, 180);
+        if (typeof body.ribbonText === 'string') patch.ribbonText = body.ribbonText.trim().slice(0, 220);
+        if (isValidHexColor(body.primaryColor)) patch.primaryColor = body.primaryColor.trim();
+        if (isValidHexColor(body.secondaryColor)) patch.secondaryColor = body.secondaryColor.trim();
+        if (isValidHexColor(body.accentColor)) patch.accentColor = body.accentColor.trim();
+        if (typeof body.bannerImageUrl === 'string' && (body.bannerImageUrl === '' || isSafeUrl(body.bannerImageUrl))) {
+          patch.bannerImageUrl = body.bannerImageUrl;
+        }
+        if (VALID_PATTERN_IDS.has(body.patternId)) patch.patternId = body.patternId;
+        if (VALID_AMBIENT_EFFECTS.has(body.ambientEffect)) patch.ambientEffect = body.ambientEffect;
+        await db.update(customThemes).set(patch).where(eq(customThemes.id, id));
+        await logServerAudit(req.authUser!, 'Actualizó tema personalizado', 'Editor del Portal', String(patch.name || existing.name));
+        res.json({ ok: true });
+      } catch (error) {
+        console.error('Custom theme update failed:', error);
+        res.status(500).json({ error: 'No fue posible actualizar el tema personalizado.' });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/custom-themes/:id',
+    requireAuth,
+    requirePermission('portal.editar'),
+    async (req: AuthedRequest, res) => {
+      try {
+        const id = String(req.params.id);
+        await db.delete(themeSchedules).where(eq(themeSchedules.customThemeId, id));
+        await db.delete(customThemes).where(eq(customThemes.id, id));
+        const [cur] = await db
+          .select({ activeTheme: portalSettings.activeTheme })
+          .from(portalSettings)
+          .where(eq(portalSettings.id, 'site_content'))
+          .limit(1);
+        if (cur?.activeTheme === id) {
+          await db
+            .update(portalSettings)
+            .set({ activeTheme: 'default', updatedAt: new Date() })
+            .where(eq(portalSettings.id, 'site_content'));
+        }
+        await logServerAudit(req.authUser!, 'Eliminó tema personalizado', 'Editor del Portal', id);
+        res.json({ ok: true });
+      } catch (error) {
+        console.error('Custom theme delete failed:', error);
+        res.status(500).json({ error: 'No fue posible eliminar el tema personalizado.' });
       }
     }
   );
