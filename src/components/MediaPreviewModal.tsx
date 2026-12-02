@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import * as XLSX from 'xlsx';
 import {
   ChevronLeft,
   ChevronRight,
@@ -91,7 +90,7 @@ export function MediaPreviewModal({
       .then(async (res) => {
         if (!res.ok) return;
         if (isSheet) {
-          const buf = await res.arrayBuffer();
+          const [buf, XLSX] = await Promise.all([res.arrayBuffer(), import('xlsx')]);
           const wb = XLSX.read(buf, { type: 'array' });
           const firstSheet = wb.SheetNames[0];
           if (firstSheet && !cancelled) {

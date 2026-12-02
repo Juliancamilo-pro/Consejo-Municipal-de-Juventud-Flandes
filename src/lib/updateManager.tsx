@@ -67,7 +67,7 @@ function compareSemver(a: string, b: string): number {
 }
 
 function isChunkErrorText(text: string): boolean {
-  return /ChunkLoadError|Loading chunk [\d]+ failed|Failed to fetch dynamically imported module|Importing a module script failed/i.test(
+  return /ChunkLoadError|Loading (?:CSS )?chunk [\d]+ failed|Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed|Failed to load module script|Unable to preload CSS|MIME type/i.test(
     text
   );
 }
@@ -427,9 +427,25 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
         'info',
         'Recargando vista actualizada...'
       );
-      window.setTimeout(() => {
+      window.setTimeout(async () => {
+        try {
+          if ('serviceWorker' in navigator) {
+            const regs = await navigator.serviceWorker.getRegistrations();
+            await Promise.all(regs.map((r) => r.unregister().catch(() => false)));
+          }
+          if ('caches' in window) {
+            const names = await caches.keys();
+            await Promise.all(
+              names
+                .filter((name) => name.includes('workbox') || name.includes('precache'))
+                .map((name) => caches.delete(name).catch(() => false))
+            );
+          }
+        } catch {
+          // ignore
+        }
         window.location.reload();
-      }, 800);
+      }, 650);
     },
     [showToast]
   );

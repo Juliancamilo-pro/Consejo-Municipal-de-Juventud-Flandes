@@ -60,7 +60,139 @@
     </script>
   </head>
   <body class="bg-slate-50 text-slate-900 antialiased dark:bg-[#090D16] dark:text-slate-100">
-    <div id="root"></div>
+    <div id="root">
+      <div
+        data-cmj-boot-fallback="true"
+        style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;font-family:system-ui,-apple-system,sans-serif"
+      >
+        <div style="text-align:center;max-width:380px">
+          <p style="font-size:15px;font-weight:700;margin:0 0 6px;color:#047857">
+            CMJ Flandes — Consejo Municipal de Juventudes
+          </p>
+          <p id="cmj-boot-msg" style="font-size:13px;opacity:0.75;margin:0">
+            Cargando portal institucional…
+          </p>
+        </div>
+      </div>
+    </div>
+    <script>
+      (function () {
+        var RECOVERY_KEY = 'cmj_boot_recover_ts';
+        var recovered = false;
+
+        function clearSwAndReload(forceUi) {
+          if (recovered) return;
+          var now = Date.now();
+          var lastTs = 0;
+          try {
+            lastTs = parseInt(sessionStorage.getItem(RECOVERY_KEY) || '0', 10) || 0;
+          } catch (e) {}
+
+          if (now - lastTs < 30000 || forceUi) {
+            showRecoveryUi();
+            return;
+          }
+          recovered = true;
+          try {
+            sessionStorage.setItem(RECOVERY_KEY, String(now));
+          } catch (e) {}
+
+          var tasks = [];
+          try {
+            if ('serviceWorker' in navigator && navigator.serviceWorker.getRegistrations) {
+              tasks.push(
+                navigator.serviceWorker.getRegistrations().then(function (regs) {
+                  return Promise.all(
+                    regs.map(function (r) {
+                      return r.unregister().catch(function () {});
+                    })
+                  );
+                })
+              );
+            }
+            if ('caches' in window && caches.keys) {
+              tasks.push(
+                caches.keys().then(function (names) {
+                  return Promise.all(
+                    names.map(function (n) {
+                      if (n.indexOf('workbox') !== -1 || n.indexOf('precache') !== -1) {
+                        return caches.delete(n).catch(function () {});
+                      }
+                    })
+                  );
+                })
+              );
+            }
+          } catch (e) {}
+
+          Promise.all(tasks)
+            .catch(function () {})
+            .finally(function () {
+              window.location.reload();
+            });
+        }
+
+        function showRecoveryUi() {
+          var root = document.getElementById('root');
+          if (!root || !root.querySelector('[data-cmj-boot-fallback]')) return;
+          root.innerHTML =
+            '<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;font-family:system-ui,-apple-system,sans-serif">' +
+            '<div style="max-width:420px;width:100%;border:1px solid rgba(148,163,184,0.35);border-radius:20px;padding:28px;text-align:center">' +
+            '<p style="font-size:16px;font-weight:700;margin:0 0 8px">Actualización del portal disponible</p>' +
+            '<p style="font-size:13px;opacity:0.8;line-height:1.5;margin:0 0 18px">Tu navegador conserva archivos de una versión anterior. Pulsa el botón para cargar la versión más reciente.</p>' +
+            '<button id="cmj-manual-recover" type="button" style="background:#047857;color:#fff;border:0;border-radius:12px;padding:10px 18px;font-size:13px;font-weight:600;cursor:pointer">Actualizar y recargar</button>' +
+            '</div></div>';
+          var btn = document.getElementById('cmj-manual-recover');
+          if (btn) {
+            btn.addEventListener('click', function () {
+              try {
+                sessionStorage.removeItem(RECOVERY_KEY);
+              } catch (e) {}
+              clearSwAndReload(false);
+            });
+          }
+        }
+
+        window.addEventListener(
+          'vite:preloadError',
+          function (e) {
+            if (e && e.preventDefault) e.preventDefault();
+            clearSwAndReload(false);
+          },
+          true
+        );
+
+        window.addEventListener(
+          'error',
+          function (e) {
+            var root = document.getElementById('root');
+            if (!root || !root.querySelector('[data-cmj-boot-fallback]')) return;
+            var target = e && e.target;
+            var isScriptAsset =
+              target &&
+              target.tagName === 'SCRIPT' &&
+              target.src &&
+              target.src.indexOf('/assets/') !== -1;
+            var msg = (e && e.message) || '';
+            var isModuleErr =
+              /Failed to fetch dynamically imported module|Importing a module script failed|Failed to load module script|MIME type|error loading dynamically imported module/i.test(
+                msg
+              );
+            if (isScriptAsset || isModuleErr) {
+              clearSwAndReload(false);
+            }
+          },
+          true
+        );
+
+        window.setTimeout(function () {
+          var root = document.getElementById('root');
+          if (root && root.querySelector('[data-cmj-boot-fallback]')) {
+            showRecoveryUi();
+          }
+        }, 12000);
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

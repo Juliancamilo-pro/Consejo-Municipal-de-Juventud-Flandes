@@ -683,15 +683,15 @@ function PortalOrchestrator() {
 
 export default function App() {
   return (
-    <MotionConfig reducedMotion="user">
-      <ErrorBoundary>
+    <ErrorBoundary>
+      <MotionConfig reducedMotion="user">
         <ToastProvider>
           <UpdateProvider>
             <PortalOrchestrator />
             <PWAUpdatePrompt />
           </UpdateProvider>
         </ToastProvider>
-      </ErrorBoundary>
-    </MotionConfig>
+      </MotionConfig>
+    </ErrorBoundary>
   );
 }

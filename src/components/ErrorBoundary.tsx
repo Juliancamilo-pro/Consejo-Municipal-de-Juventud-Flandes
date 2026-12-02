@@ -8,9 +8,30 @@ interface State {
 }
 
 function isChunkLoadMessage(msg: string): boolean {
-  return /ChunkLoadError|Loading chunk [\d]+ failed|Failed to fetch dynamically imported module|Importing a module script failed/i.test(
+  return /ChunkLoadError|Loading (?:CSS )?chunk [\d]+ failed|Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed|Failed to load module script|Unable to preload CSS|MIME type/i.test(
     msg
   );
+}
+
+async function clearStaleCachesAndReload(): Promise<void> {
+  flushAllDrafts();
+  try {
+    if ('serviceWorker' in navigator) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map((r) => r.unregister().catch(() => false)));
+    }
+    if ('caches' in window) {
+      const names = await caches.keys();
+      await Promise.all(
+        names
+          .filter((name) => name.includes('workbox') || name.includes('precache'))
+          .map((name) => caches.delete(name).catch(() => false))
+      );
+    }
+  } catch {
+    // ignore cleanup failures
+  }
+  window.location.reload();
 }
 
 export class ErrorBoundary extends React.Component<
@@ -61,8 +82,12 @@ export class ErrorBoundary extends React.Component<
             <button
               type="button"
               onClick={() => {
-                flushAllDrafts();
-                window.location.reload();
+                if (isChunk) {
+                  void clearStaleCachesAndReload();
+                } else {
+                  flushAllDrafts();
+                  window.location.reload();
+                }
               }}
               className="mt-6 inline-flex items-center gap-2 rounded-xl bg-[var(--cmj-accent)] hover:bg-[var(--cmj-accent-strong)] px-5 py-2.5 text-sm font-semibold text-[var(--cmj-accent-contrast)] transition-colors cursor-pointer"
             >
@@ -116,8 +141,7 @@ export class ModuleErrorBoundary extends React.Component<
             type="button"
             onClick={() => {
               if (isChunk) {
-                flushAllDrafts();
-                window.location.reload();
+                void clearStaleCachesAndReload();
               } else {
                 this.setState({ hasError: false, message: '' });
               }

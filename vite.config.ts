@@ -100,7 +100,7 @@ export default defineConfig(() => {
           cleanupOutdatedCaches: true,
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,woff,woff2}'],
-          navigateFallbackDenylist: [/^\/api\//],
+          navigateFallbackDenylist: [/^\/api\//, /^\/assets\//, /\/[^/?]+\.[^/]+$/],
           runtimeCaching: [
             {
               urlPattern: /^\/api\/version$/,
@@ -180,16 +180,24 @@ export default defineConfig(() => {
         output: {
           manualChunks(id) {
             if (!id.includes('node_modules')) return undefined;
-            if (id.includes('/xlsx/')) {
+            if (id.includes('/node_modules/xlsx/')) {
               return 'xlsx-vendor';
             }
-            if (id.includes('/motion/') || id.includes('/framer-motion/')) {
-              return 'motion-vendor';
+            if (id.includes('/node_modules/exceljs/')) {
+              return 'exceljs-vendor';
+            }
+            if (id.includes('/node_modules/docx/')) {
+              return 'docx-vendor';
+            }
+            if (id.includes('/node_modules/heic2any/')) {
+              return 'heic-vendor';
             }
             if (
               id.includes('/node_modules/react/') ||
               id.includes('/node_modules/react-dom/') ||
-              id.includes('/node_modules/scheduler/')
+              id.includes('/node_modules/scheduler/') ||
+              id.includes('/node_modules/motion/') ||
+              id.includes('/node_modules/framer-motion/')
             ) {
               return 'react-vendor';
             }

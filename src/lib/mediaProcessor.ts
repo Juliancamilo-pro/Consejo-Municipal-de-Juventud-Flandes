@@ -1,4 +1,3 @@
-import heic2any from 'heic2any';
 export { formatBytes } from './formatters';
 
 export type ImageUsePreset = 'profile' | 'cover' | 'gallery' | 'logo';
@@ -253,6 +252,7 @@ async function normalizeHeicIfNeeded(file: File): Promise<Blob> {
     file.type === 'image/heic' ||
     file.type === 'image/heif'
   ) {
+    const { default: heic2any } = await import('heic2any');
     const converted = await heic2any({
       blob: file,
       toType: 'image/png',

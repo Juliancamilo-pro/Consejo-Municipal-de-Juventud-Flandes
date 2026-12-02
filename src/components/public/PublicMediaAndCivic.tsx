@@ -28,10 +28,9 @@ import {
   Vote,
   X,
 } from 'lucide-react';
-import { downloadActaDocx } from '../../lib/actaDocxExport';
 import { apiRequest } from '../../lib/apiClient';
 import { CitizenApiError, citizenApiRequest } from '../../lib/citizenApiClient';
-import { formatBytes } from '../../lib/mediaProcessor';
+import { formatBytes } from '../../lib/formatters';
 import type {
   CallOrSurvey,
   CitizenAccount,
@@ -327,6 +326,7 @@ export function PublicMediaAndCivic({
   const handleDownloadPublicDocx = async (acta: PortalActa) => {
     setDownloadingDocx(true);
     try {
+      const { downloadActaDocx } = await import('../../lib/actaDocxExport');
       await downloadActaDocx({
         acta,
         commissionName: acta.commissionId
