@@ -62,13 +62,13 @@ function GroupHeaderAvatar({ room }: { room: ChatRoom }) {
       <img
         src={src}
         alt={room.name}
-        className="h-9 w-9 rounded-2xl object-cover shrink-0 border border-[var(--cmj-border)]"
+        className="h-10 w-10 rounded-2xl object-cover shrink-0 border border-[var(--cmj-border)]"
       />
     );
   }
   return (
     <div
-      className="h-9 w-9 rounded-2xl flex items-center justify-center shrink-0 text-white"
+      className="h-10 w-10 rounded-2xl flex items-center justify-center shrink-0 text-white shadow-xs"
       style={{
         backgroundColor:
           room.type === 'general'
@@ -83,15 +83,15 @@ function GroupHeaderAvatar({ room }: { room: ChatRoom }) {
       }}
     >
       {room.type === 'general' ? (
-        <Globe2 className="h-4 w-4" />
+        <Globe2 className="h-4.5 w-4.5" />
       ) : room.type === 'board' ? (
-        <Shield className="h-4 w-4" />
+        <Shield className="h-4.5 w-4.5" />
       ) : room.type === 'citizen' ? (
-        <Inbox className="h-4 w-4" />
+        <Inbox className="h-4.5 w-4.5" />
       ) : room.type === 'group' ? (
-        <UsersRound className="h-4 w-4" />
+        <UsersRound className="h-4.5 w-4.5" />
       ) : (
-        <FolderKanban className="h-4 w-4" />
+        <FolderKanban className="h-4.5 w-4.5" />
       )}
     </div>
   );
@@ -464,7 +464,7 @@ export function ConversationView({
         const files = Array.from(e.dataTransfer.files || []);
         if (files.length > 0) setDroppedFiles(files);
       }}
-      className="relative flex-1 flex flex-col min-w-0 h-full bg-[var(--cmj-bg)]"
+      className="relative flex-1 flex flex-col min-w-0 h-full bg-slate-50/80 dark:bg-slate-950/60"
     >
       {/* Drag & drop overlay */}
       {dragOverlay && (
@@ -479,13 +479,13 @@ export function ConversationView({
       )}
 
       {/* Conversation Header */}
-      <header className="flex items-center justify-between gap-2 px-3 sm:px-4 py-2.5 border-b border-[var(--cmj-border)] bg-[var(--cmj-surface)] shrink-0">
-        <div className="flex items-center gap-2.5 min-w-0">
+      <header className="h-16 flex items-center justify-between gap-2 px-3 sm:px-4 border-b border-[var(--cmj-border)] bg-[var(--cmj-surface)]/95 backdrop-blur-md shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
           <button
             type="button"
             onClick={onBackMobile}
             aria-label="Volver a lista de chats"
-            className="lg:hidden min-h-[40px] min-w-[40px] rounded-xl hover:bg-[var(--cmj-surface-muted)] flex items-center justify-center cursor-pointer shrink-0"
+            className="lg:hidden min-h-[44px] min-w-[44px] -ml-1 rounded-xl hover:bg-[var(--cmj-surface-muted)] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
           >
             <ArrowLeft className="h-5 w-5" />
           </button>
@@ -503,21 +503,28 @@ export function ConversationView({
                 thumbUrl={room.otherMember.thumbUrl}
                 accentColor={room.otherMember.accentColor}
                 statusIndicator={room.otherMember.online ? 'active' : 'inactive'}
-                size="sm"
+                size="md"
               />
               <div className="min-w-0">
-                <h2 className="text-sm font-extrabold text-[var(--cmj-text)] flex items-center gap-1 truncate">
+                <h2 className="text-sm font-extrabold tracking-tight text-[var(--cmj-text)] flex items-center gap-1 truncate">
                   <span className="truncate">{room.name}</span>
                   {room.otherMember.verificado && <VerifiedBadge size="xs" />}
                 </h2>
                 <p
-                  className={`text-[11px] truncate ${
+                  className={`text-[11px] flex items-center gap-1.5 truncate ${
                     typingUsers.length > 0
                       ? 'text-emerald-700 dark:text-emerald-400 font-semibold'
                       : 'text-[var(--cmj-text-muted)]'
                   }`}
                 >
-                  {statusText}
+                  {typingUsers.length > 0 && (
+                    <span className="inline-flex items-center gap-0.5 shrink-0" aria-hidden="true">
+                      <span className="h-1 w-1 rounded-full bg-current cmj-typing-dot" />
+                      <span className="h-1 w-1 rounded-full bg-current cmj-typing-dot [animation-delay:0.18s]" />
+                      <span className="h-1 w-1 rounded-full bg-current cmj-typing-dot [animation-delay:0.36s]" />
+                    </span>
+                  )}
+                  <span className="truncate">{statusText}</span>
                 </p>
               </div>
             </button>
@@ -526,18 +533,18 @@ export function ConversationView({
               <GroupHeaderAvatar room={room} />
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 min-w-0">
-                  <h2 className="text-sm font-extrabold text-[var(--cmj-text)] truncate">
+                  <h2 className="text-sm font-extrabold tracking-tight text-[var(--cmj-text)] truncate">
                     {citizenCase ? citizenCase.citizenName : room.name}
                   </h2>
                   {citizenCase && (
-                    <span className="shrink-0 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide bg-teal-100 text-teal-800 dark:bg-teal-950/70 dark:text-teal-300">
-                      Ciudadano
+                    <span className="shrink-0 text-[10px] font-semibold text-teal-700 dark:text-teal-400">
+                      · Ciudadano
                     </span>
                   )}
                   {disappearingShort && (
                     <span
                       title="Mensajes temporales activos"
-                      className="shrink-0 inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[9px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300"
+                      className="shrink-0 inline-flex items-center gap-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400"
                     >
                       <Clock className="h-2.5 w-2.5" />
                       {disappearingShort}
@@ -545,13 +552,20 @@ export function ConversationView({
                   )}
                 </div>
                 <p
-                  className={`text-[11px] truncate ${
+                  className={`text-[11px] flex items-center gap-1.5 truncate ${
                     typingUsers.length > 0
                       ? 'text-emerald-700 dark:text-emerald-400 font-semibold'
                       : 'text-[var(--cmj-text-muted)]'
                   }`}
                 >
-                  {statusText}
+                  {typingUsers.length > 0 && (
+                    <span className="inline-flex items-center gap-0.5 shrink-0" aria-hidden="true">
+                      <span className="h-1 w-1 rounded-full bg-current cmj-typing-dot" />
+                      <span className="h-1 w-1 rounded-full bg-current cmj-typing-dot [animation-delay:0.18s]" />
+                      <span className="h-1 w-1 rounded-full bg-current cmj-typing-dot [animation-delay:0.36s]" />
+                    </span>
+                  )}
+                  <span className="truncate">{statusText}</span>
                 </p>
               </div>
             </div>
@@ -565,7 +579,7 @@ export function ConversationView({
               onClick={onToggleSound}
               aria-label={soundEnabled ? 'Desactivar sonido del chat' : 'Activar sonido del chat'}
               title={soundEnabled ? 'Sonido de mensajes activo' : 'Sonido de mensajes silenciado'}
-              className="hidden sm:flex min-h-[40px] min-w-[40px] rounded-xl text-[var(--cmj-text-muted)] hover:bg-[var(--cmj-surface-muted)] hover:text-[var(--cmj-text)] items-center justify-center cursor-pointer"
+              className="hidden sm:flex min-h-[40px] min-w-[40px] rounded-xl text-[var(--cmj-text-muted)] hover:bg-[var(--cmj-surface-muted)] hover:text-[var(--cmj-text)] items-center justify-center cursor-pointer transition-colors"
             >
               {soundEnabled ? (
                 <Volume2 className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
@@ -580,7 +594,7 @@ export function ConversationView({
             onClick={() => setSearchOpen((v) => !v)}
             aria-label="Buscar mensajes en sala"
             title="Buscar en conversación"
-            className={`min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center cursor-pointer ${
+            className={`min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center cursor-pointer transition-colors ${
               searchOpen
                 ? 'bg-emerald-700 text-white'
                 : 'text-[var(--cmj-text-muted)] hover:bg-[var(--cmj-surface-muted)] hover:text-[var(--cmj-text)]'
@@ -594,7 +608,7 @@ export function ConversationView({
             onClick={onToggleMute}
             aria-label={room.muted ? 'Activar notificaciones' : 'Silenciar sala'}
             title={room.muted ? 'Activar notificaciones' : 'Silenciar notificaciones'}
-            className="min-h-[40px] min-w-[40px] rounded-xl text-[var(--cmj-text-muted)] hover:bg-[var(--cmj-surface-muted)] hover:text-[var(--cmj-text)] flex items-center justify-center cursor-pointer"
+            className="min-h-[40px] min-w-[40px] rounded-xl text-[var(--cmj-text-muted)] hover:bg-[var(--cmj-surface-muted)] hover:text-[var(--cmj-text)] flex items-center justify-center cursor-pointer transition-colors"
           >
             {room.muted ? (
               <BellOff className="h-4 w-4 text-amber-600" />
@@ -608,7 +622,7 @@ export function ConversationView({
             onClick={onToggleInfo}
             aria-label="Información de la sala"
             title="Miembros, fijados, destacados y archivos"
-            className={`min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center cursor-pointer ${
+            className={`min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center cursor-pointer transition-colors ${
               infoOpen
                 ? 'bg-emerald-700 text-white'
                 : 'text-[var(--cmj-text-muted)] hover:bg-[var(--cmj-surface-muted)] hover:text-[var(--cmj-text)]'
@@ -703,12 +717,12 @@ export function ConversationView({
       <div
         ref={feedRef}
         onScroll={handleFeedScroll}
-        className="flex-1 overflow-y-auto px-2 sm:px-4 py-4 space-y-0.5"
+        className="flex-1 overflow-y-auto px-2 sm:px-5 py-4 space-y-0.5"
       >
         {loadingMessages ? (
-          <div className="h-full flex flex-col items-center justify-center gap-2 text-[var(--cmj-text-muted)]">
+          <div className="h-full flex flex-col items-center justify-center gap-2.5 text-[var(--cmj-text-muted)]">
             <Loader2 className="h-6 w-6 animate-spin text-emerald-600" />
-            <p className="text-xs">Cargando conversación...</p>
+            <p className="text-xs font-medium">Cargando conversación...</p>
           </div>
         ) : (
           <>
@@ -718,7 +732,7 @@ export function ConversationView({
                   type="button"
                   disabled={loadingMore}
                   onClick={onLoadOlder}
-                  className="px-3 py-1.5 rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface)] text-xs font-semibold text-[var(--cmj-text-muted)] hover:text-[var(--cmj-text)] cursor-pointer disabled:opacity-50"
+                  className="min-h-[36px] px-4 py-1.5 rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface)] text-xs font-semibold text-[var(--cmj-text-muted)] hover:text-[var(--cmj-text)] hover:bg-[var(--cmj-surface-muted)] cursor-pointer disabled:opacity-50 transition-colors"
                 >
                   {loadingMore ? 'Cargando anteriores...' : 'Cargar mensajes anteriores'}
                 </button>
@@ -726,13 +740,15 @@ export function ConversationView({
             )}
 
             {messages.length === 0 ? (
-              <div className="h-full min-h-[240px] flex flex-col items-center justify-center text-center px-6 space-y-2">
-                <p className="text-sm font-bold text-[var(--cmj-text)]">
-                  Aún no hay mensajes en {room.name}
-                </p>
-                <p className="text-xs text-[var(--cmj-text-muted)] max-w-sm">
-                  Envía el primer mensaje, adjunta documentos del Consejo, crea una encuesta o graba una nota de voz.
-                </p>
+              <div className="h-full min-h-[260px] flex flex-col items-center justify-center text-center px-6 space-y-2.5">
+                <div className="max-w-sm rounded-2xl border border-[var(--cmj-border)] bg-[var(--cmj-surface)] px-6 py-5 space-y-1.5">
+                  <p className="text-sm font-bold text-[var(--cmj-text)]">
+                    Aún no hay mensajes en {room.name}
+                  </p>
+                  <p className="text-xs leading-relaxed text-[var(--cmj-text-muted)]">
+                    Envía el primer mensaje, adjunta documentos del Consejo, crea una encuesta o graba una nota de voz.
+                  </p>
+                </div>
               </div>
             ) : (
               messages.map((msg, idx) => {
@@ -771,16 +787,16 @@ export function ConversationView({
                   <React.Fragment key={msg.id}>
                     {showDateSep && (
                       <div className="flex items-center justify-center my-4">
-                        <span className="text-[11px] font-semibold text-[var(--cmj-text-muted)] bg-[var(--cmj-surface)] border border-[var(--cmj-border)] rounded-lg px-3 py-0.5">
+                        <span className="text-[11px] font-semibold text-[var(--cmj-text-muted)] bg-[var(--cmj-surface)]/90 border border-[var(--cmj-border)] rounded-lg px-3 py-1 shadow-2xs">
                           {formatDayLabel(msg.createdAt)}
                         </span>
                       </div>
                     )}
 
                     {showUnreadDivider && (
-                      <div className="flex items-center gap-2 my-3 px-2">
+                      <div className="flex items-center gap-2.5 my-3 px-2">
                         <div className="flex-1 h-px bg-emerald-400/60 dark:bg-emerald-700/60" />
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-800 rounded-full px-3 py-0.5 shrink-0">
+                        <span className="text-[10px] font-bold tracking-wide text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300/80 dark:border-emerald-800 rounded-lg px-3 py-0.5 shrink-0">
                           Mensajes no leídos
                         </span>
                         <div className="flex-1 h-px bg-emerald-400/60 dark:bg-emerald-700/60" />
@@ -847,10 +863,10 @@ export function ConversationView({
           type="button"
           onClick={scrollToBottom}
           aria-label="Ir al final"
-          className="absolute bottom-20 right-4 z-20 min-h-[40px] px-3 rounded-full bg-[var(--cmj-surface)] border border-[var(--cmj-border)] shadow-lg flex items-center gap-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-400 hover:bg-[var(--cmj-surface-muted)] cursor-pointer"
+          className="absolute bottom-22 right-4 z-20 min-h-[40px] px-3.5 rounded-full bg-[var(--cmj-surface)] border border-[var(--cmj-border)] shadow-md flex items-center gap-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-400 hover:bg-[var(--cmj-surface-muted)] cursor-pointer transition-colors"
         >
           <ArrowDown className="h-4 w-4" />
-          {unseenBelow > 0 && <span>{unseenBelow} nuevos</span>}
+          {unseenBelow > 0 && <span className="font-mono-num">{unseenBelow} nuevos</span>}
         </button>
       )}
 

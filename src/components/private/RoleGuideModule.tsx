@@ -7,7 +7,7 @@ import {
   ShieldCheck,
   UserCheck,
 } from 'lucide-react';
-import { AUDIT_COMPARISON_MATRIX } from '../../lib/permissions';
+import { AUDIT_COMPARISON_MATRIX, BASE_ROLE_PERMISSIONS } from '../../lib/permissions';
 import type { RoleLabel } from '../../types/cmj';
 import { usePermissions } from './PermissionGate';
 
@@ -88,6 +88,18 @@ const ROLE_CARDS: {
       'Registro de asistencia con código, emisión de voto y actualización de perfil',
       'Gestión de sus tareas asignadas, compromisos propios y banco de ideas',
       'Solicitud de permisos temporales o permanentes con justificación (>=100 caracteres)',
+    ],
+  },
+  {
+    role: 'Administrador técnico',
+    title: 'Administrador técnico',
+    accentClass: 'text-violet-700 dark:text-violet-400',
+    description:
+      'Soporte operativo, configuración visual del portal, plantillas, auditoría y gestión de cuentas sin participación ni voto en decisiones plenarias o elecciones internas.',
+    permissions: [
+      'Edición del portal público, temas festivos, galería y plantillas de oficios',
+      'Consulta y exportación de auditoría y gestión operativa de cuentas',
+      'Restricción estricta: NO tiene derecho a voto ni a decidir mociones o elecciones',
     ],
   },
 ];
@@ -271,12 +283,20 @@ export function RoleGuideModule({ roleLabel }: { roleLabel: RoleLabel }) {
                 <th className="py-2.5 px-2 font-semibold text-center">Sec.</th>
                 <th className="py-2.5 px-2 font-semibold text-center">Cons. Dept.</th>
                 <th className="py-2.5 px-2 font-semibold text-center">Cons.</th>
+                <th className="py-2.5 px-2 font-semibold text-center">Admin. Téc.</th>
                 <th className="py-2.5 px-2 font-semibold text-center">Coord. Com.</th>
                 <th className="py-2.5 px-2 font-semibold text-center">Solicitable</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
-              {filteredMatrix.map((row) => (
+              {filteredMatrix.map((row) => {
+                const adminTechHas =
+                  row.permissionKey === 'votaciones.votar'
+                    ? 'No (sin voto)'
+                    : BASE_ROLE_PERMISSIONS['Administrador técnico'].includes(row.permissionKey)
+                    ? 'Sí'
+                    : 'No';
+                return (
                 <tr key={row.permissionKey} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
                   <td className="py-2.5 px-2 font-semibold text-slate-900 dark:text-white whitespace-nowrap">
                     {row.module}
@@ -305,6 +325,9 @@ export function RoleGuideModule({ roleLabel }: { roleLabel: RoleLabel }) {
                   <td className="py-2.5 px-2 text-center text-slate-600 dark:text-slate-300">
                     {row.proposedConsejero}
                   </td>
+                  <td className="py-2.5 px-2 text-center font-medium text-violet-700 dark:text-violet-300">
+                    {adminTechHas}
+                  </td>
                   <td className="py-2.5 px-2 text-center text-teal-700 dark:text-teal-300 font-semibold">
                     {row.proposedCoordinador}
                   </td>
@@ -318,7 +341,8 @@ export function RoleGuideModule({ roleLabel }: { roleLabel: RoleLabel }) {
                     )}
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

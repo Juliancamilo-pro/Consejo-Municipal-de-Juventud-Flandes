@@ -11,6 +11,11 @@ import {
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
 import type {
+  ActaPublicVisibility,
+  ActaSectionKey,
+  ActaTemplateType,
+  AttendanceChannel,
+  AttendanceStatus,
   ChatAttachment,
   ChatContactData,
   ChatForwardedMeta,
@@ -19,6 +24,11 @@ import type {
   ChatPollData,
   ChatQuickReply,
   ChatSystemMeta,
+  PermissionKey,
+  RoleLabel,
+  SessionExcuseStatus,
+  VoteAttachment,
+  VoteAuditEntry,
 } from '../types/cmj.ts';
 
 // Cuentas de acceso interno (contraseña hasheada con scrypt en servidor, cero MFA/2FA)
@@ -37,6 +47,9 @@ export const users = pgTable('users', {
   cargoDeclarado: text('cargo_declarado').notNull().default(''),
   coordDeclaradaPendiente: boolean('coord_declarada_pendiente').notNull().default(false),
   coordDeclaradaComisionId: text('coord_declarada_comision_id').notNull().default(''),
+  documentNumber: text('document_number').notNull().default(''),
+  neighborhood: text('neighborhood').notNull().default(''),
+  birthDate: text('birth_date').notNull().default(''),
   mustChangePassword: boolean('must_change_password').notNull().default(false),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
@@ -73,6 +86,8 @@ export const portalSettings = pgTable('portal_settings', {
   heroSubtitle: text('hero_subtitle').notNull(),
   heroImageUrl: text('hero_image_url').notNull().default(''),
   heroStoragePath: text('hero_storage_path').notNull().default(''),
+  customEmblemUrl: text('custom_emblem_url').notNull().default(''),
+  customEmblemStoragePath: text('custom_emblem_storage_path').notNull().default(''),
   aboutText: text('about_text').notNull().default(''),
   missionText: text('mission_text').notNull().default(''),
   visionText: text('vision_text').notNull().default(''),
@@ -109,6 +124,9 @@ export const publicCouncilors = pgTable('public_councilors', {
   cargoDeclarado: text('cargo_declarado').notNull().default(''),
   coordDeclaradaPendiente: boolean('coord_declarada_pendiente').notNull().default(false),
   coordDeclaradaComisionId: text('coord_declarada_comision_id').notNull().default(''),
+  documentNumber: text('document_number').notNull().default(''),
+  neighborhood: text('neighborhood').notNull().default(''),
+  birthDate: text('birth_date').notNull().default(''),
   displayOrder: integer('display_order').notNull().default(50),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
@@ -277,11 +295,14 @@ export const sessions = pgTable('sessions', {
   id: text('id').primaryKey(),
   title: text('title').notNull(),
   sessionType: text('session_type').notNull(),
+  commissionId: text('commission_id').notNull().default(''),
   dateIso: text('date_iso').notNull(),
   timeRange: text('time_range').notNull().default(''),
   location: text('location').notNull(),
   agenda: text('agenda').notNull().default(''),
   status: text('status').notNull().default('programada'),
+  startedAt: text('started_at').notNull().default(''),
+  lateAfterMinutes: integer('late_after_minutes').notNull().default(15),
   actaUrl: text('acta_url').notNull().default(''),
   attendance: jsonb('attendance').$type<Record<string, string>>().notNull().default({}),
   excuses: jsonb('excuses')
@@ -293,6 +314,11 @@ export const sessions = pgTable('sessions', {
           attachmentUrl?: string;
           attachmentName?: string;
           submittedAt: string;
+          status?: SessionExcuseStatus;
+          reviewedByUid?: string;
+          reviewedByName?: string;
+          reviewedAt?: string;
+          reviewNote?: string;
         }
       >
     >()
@@ -307,11 +333,53 @@ export const sessions = pgTable('sessions', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
+export const attendanceRecords = pgTable(
+  'attendance_records',
+  {
+    id: text('id').primaryKey(),
+    sessionId: text('session_id').notNull(),
+    uid: text('uid').notNull(),
+    status: text('status').$type<AttendanceStatus>().notNull(),
+    channel: text('channel').$type<AttendanceChannel>().notNull().default('manual'),
+    checkInAt: text('check_in_at').notNull().default(''),
+    recordedByUid: text('recorded_by_uid').notNull().default(''),
+    recordedByName: text('recorded_by_name').notNull().default(''),
+    reason: text('reason').notNull().default(''),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => ({
+    sessionUidIdx: uniqueIndex('attendance_records_session_uid_idx').on(table.sessionId, table.uid),
+    uidIdx: index('attendance_records_uid_idx').on(table.uid),
+  })
+);
+
+export const attendanceHistory = pgTable(
+  'attendance_history',
+  {
+    id: text('id').primaryKey(),
+    sessionId: text('session_id').notNull(),
+    uid: text('uid').notNull(),
+    previousStatus: text('previous_status').notNull().default(''),
+    newStatus: text('new_status').$type<AttendanceStatus>().notNull(),
+    channel: text('channel').$type<AttendanceChannel>().notNull().default('manual'),
+    actorUid: text('actor_uid').notNull(),
+    actorName: text('actor_name').notNull(),
+    reason: text('reason').notNull().default(''),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => ({
+    sessionIdx: index('attendance_history_session_idx').on(table.sessionId),
+    uidIdx: index('attendance_history_uid_idx').on(table.uid),
+  })
+);
+
 export const actas = pgTable('actas', {
   id: text('id').primaryKey(),
   consecutive: text('consecutive').notNull(),
   year: integer('year').notNull(),
   title: text('title').notNull(),
+  templateType: text('template_type').$type<ActaTemplateType>().notNull().default('plenaria_ordinaria'),
   sessionId: text('session_id').notNull().default(''),
   commissionId: text('commission_id').notNull().default(''),
   location: text('location').notNull().default(''),
@@ -323,8 +391,20 @@ export const actas = pgTable('actas', {
   development: text('development').notNull().default(''),
   propositions: text('propositions').notNull().default(''),
   commitmentsSummary: text('commitments_summary').notNull().default(''),
+  closingNotes: text('closing_notes').notNull().default(''),
   linkedVoteIds: jsonb('linked_vote_ids').$type<string[]>().notNull().default([]),
   status: text('status').notNull().default('borrador'),
+  parentActaId: text('parent_acta_id').notNull().default(''),
+  isCorrection: boolean('is_correction').notNull().default(false),
+  correctionReason: text('correction_reason').notNull().default(''),
+  publicVisibility: text('public_visibility').$type<ActaPublicVisibility>().notNull().default('oculto'),
+  publicPublishAt: text('public_publish_at').notNull().default(''),
+  publicPublishedAt: text('public_published_at').notNull().default(''),
+  redactSensitive: boolean('redact_sensitive').notNull().default(false),
+  scannedPdfUrl: text('scanned_pdf_url').notNull().default(''),
+  scannedPdfName: text('scanned_pdf_name').notNull().default(''),
+  aiGeneratedSections: jsonb('ai_generated_sections').$type<string[]>().notNull().default([]),
+  requiredSignatoryRoles: jsonb('required_signatory_roles').$type<RoleLabel[]>().notNull().default([]),
   authorUid: text('author_uid').notNull(),
   authorName: text('author_name').notNull(),
   signatures: jsonb('signatures')
@@ -346,6 +426,8 @@ export const actas = pgTable('actas', {
         authorUid: string;
         authorName: string;
         authorRoleLabel: string;
+        section?: ActaSectionKey;
+        mentions?: Array<{ uid: string; name: string }>;
         body: string;
         createdAt: string;
       }>
@@ -353,7 +435,15 @@ export const actas = pgTable('actas', {
     .notNull()
     .default([]),
   history: jsonb('history')
-    .$type<Array<{ at: string; actorName: string; action: string }>>()
+    .$type<
+      Array<{
+        at: string;
+        actorName: string;
+        action: string;
+        changedFields?: string[];
+        snapshot?: Record<string, string>;
+      }>
+    >()
     .notNull()
     .default([]),
   verificationHash: text('verification_hash').notNull().default(''),
@@ -366,6 +456,7 @@ export const votes = pgTable('votes', {
   title: text('title').notNull(),
   description: text('description').notNull(),
   kind: text('kind').notNull().default('general'),
+  voteScope: text('vote_scope').notNull().default('plenaria'),
   targetRole: text('target_role').notNull().default(''),
   targetCommissionId: text('target_commission_id').notNull().default(''),
   candidates: jsonb('candidates')
@@ -381,6 +472,8 @@ export const votes = pgTable('votes', {
   sessionId: text('session_id').notNull().default(''),
   voteMode: text('vote_mode').notNull().default('nominal'),
   majorityType: text('majority_type').notNull().default('simple'),
+  eligibleRoles: jsonb('eligible_roles').$type<RoleLabel[]>().notNull().default([]),
+  attachments: jsonb('attachments').$type<VoteAttachment[]>().notNull().default([]),
   options: jsonb('options').$type<string[]>().notNull().default([]),
   tallies: jsonb('tallies').$type<Record<string, number>>().notNull().default({}),
   nominalBallots: jsonb('nominal_ballots').$type<Record<string, string>>().notNull().default({}),
@@ -391,6 +484,12 @@ export const votes = pgTable('votes', {
   status: text('status').notNull().default('abierta'),
   resultSummary: text('result_summary').notNull().default(''),
   deadline: text('deadline').notNull().default(''),
+  publicVisibility: text('public_visibility').notNull().default('oculto'),
+  publicPublishAt: text('public_publish_at').notNull().default(''),
+  publicPublishedAt: text('public_published_at').notNull().default(''),
+  publicScheduledByUid: text('public_scheduled_by_uid').notNull().default(''),
+  publicScheduledByName: text('public_scheduled_by_name').notNull().default(''),
+  auditHistory: jsonb('audit_history').$type<VoteAuditEntry[]>().notNull().default([]),
   createdByUid: text('created_by_uid').notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
@@ -400,6 +499,8 @@ export const commitments = pgTable('commitments', {
   id: text('id').primaryKey(),
   title: text('title').notNull(),
   description: text('description').notNull().default(''),
+  origin: text('origin').notNull().default('plenaria'),
+  notes: text('notes').notNull().default(''),
   responsibleUid: text('responsible_uid').notNull(),
   responsibleName: text('responsible_name').notNull(),
   commissionId: text('commission_id').notNull(),
@@ -1074,4 +1175,28 @@ export const customThemes = pgTable('custom_themes', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
+// Matriz dinámica de permisos por rol editable desde el portal
+export const rolePermissionOverrides = pgTable('role_permission_overrides', {
+  roleLabel: text('role_label').primaryKey(),
+  permissions: jsonb('permissions').$type<PermissionKey[]>().notNull().default([]),
+  updatedByUid: text('updated_by_uid').notNull().default(''),
+  updatedByName: text('updated_by_name').notNull().default(''),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
 
+// Historial de cambios de cargo/rol institucional
+export const roleChangeHistory = pgTable(
+  'role_change_history',
+  {
+    id: text('id').primaryKey(),
+    targetUid: text('target_uid').notNull(),
+    targetName: text('target_name').notNull(),
+    previousRole: text('previous_role').notNull(),
+    newRole: text('new_role').notNull(),
+    actorUid: text('actor_uid').notNull(),
+    actorName: text('actor_name').notNull(),
+    reason: text('reason').notNull().default(''),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [index('role_change_history_target_idx').on(table.targetUid)]
+);

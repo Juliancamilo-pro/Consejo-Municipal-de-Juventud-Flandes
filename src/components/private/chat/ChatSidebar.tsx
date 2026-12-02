@@ -19,6 +19,7 @@ import {
   Shield,
   Users,
   UsersRound,
+  X,
 } from 'lucide-react';
 import { apiRequest } from '../../../lib/apiClient';
 import { formatRelativeTime } from '../../../lib/formatters';
@@ -33,13 +34,13 @@ function GroupRoomAvatar({ room }: { room: ChatRoom }) {
       <img
         src={src}
         alt={room.name}
-        className="h-9 w-9 rounded-2xl object-cover shrink-0 border border-[var(--cmj-border)] shadow-xs"
+        className="h-11 w-11 rounded-2xl object-cover shrink-0 border border-[var(--cmj-border)]"
       />
     );
   }
   return (
     <div
-      className="h-9 w-9 rounded-2xl flex items-center justify-center shrink-0 text-white shadow-sm"
+      className="h-11 w-11 rounded-2xl flex items-center justify-center shrink-0 text-white shadow-xs"
       style={{
         backgroundColor:
           room.type === 'general'
@@ -54,15 +55,15 @@ function GroupRoomAvatar({ room }: { room: ChatRoom }) {
       }}
     >
       {room.type === 'general' ? (
-        <Globe2 className="h-4 w-4" />
+        <Globe2 className="h-5 w-5" />
       ) : room.type === 'board' ? (
-        <Shield className="h-4 w-4" />
+        <Shield className="h-5 w-5" />
       ) : room.type === 'citizen' ? (
-        <Inbox className="h-4 w-4" />
+        <Inbox className="h-5 w-5" />
       ) : room.type === 'group' ? (
-        <UsersRound className="h-4 w-4" />
+        <UsersRound className="h-5 w-5" />
       ) : (
-        <FolderKanban className="h-4 w-4" />
+        <FolderKanban className="h-5 w-5" />
       )}
     </div>
   );
@@ -235,18 +236,23 @@ export function ChatSidebar({
   return (
     <aside className="flex flex-col h-full bg-[var(--cmj-surface)] border-r border-[var(--cmj-border)]">
       {/* Header Sidebar */}
-      <div className="p-3.5 border-b border-[var(--cmj-border)] space-y-2.5 shrink-0">
+      <div className="p-3.5 sm:p-4 border-b border-[var(--cmj-border)] space-y-3 shrink-0 bg-[var(--cmj-surface)]/95 backdrop-blur-sm">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-sm font-extrabold text-[var(--cmj-text)] truncate">
-            Chat CMJ
-          </h2>
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="min-w-0">
+            <h2 className="text-sm font-extrabold tracking-tight text-[var(--cmj-text)] truncate">
+              Chat CMJ
+            </h2>
+            <p className="text-[11px] text-[var(--cmj-text-muted)] font-mono-num truncate">
+              {rooms.filter((r) => !r.archivedAt).length} conversaciones activas
+            </p>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
             {isLeadership && onOpenCitizenAdmin && (
               <button
                 type="button"
                 onClick={onOpenCitizenAdmin}
                 title="Cuentas ciudadanas y avisos legales"
-                className="min-h-[34px] px-2 rounded-xl border border-teal-300 dark:border-teal-800 bg-teal-50 dark:bg-teal-950/40 text-teal-800 dark:text-teal-300 hover:bg-teal-100 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                className="min-h-[38px] px-2.5 rounded-xl border border-teal-300/80 dark:border-teal-800/80 bg-teal-50/80 dark:bg-teal-950/40 text-teal-800 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-950/60 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
               >
                 <Users className="h-3.5 w-3.5" />
                 <span className="hidden xl:inline">Ciudadanía</span>
@@ -258,7 +264,7 @@ export function ChatSidebar({
                 onClick={onOpenNewGroup}
                 title="Crear grupo o unirse con código"
                 aria-label="Crear grupo o unirse con código"
-                className="min-h-[34px] px-2.5 rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] hover:bg-slate-200 dark:hover:bg-slate-800 text-[var(--cmj-text)] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                className="min-h-[38px] px-2.5 rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] hover:bg-slate-200/80 dark:hover:bg-slate-800 text-[var(--cmj-text)] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap transition-colors"
               >
                 <UsersRound className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />
                 <span className="hidden sm:inline">Grupo</span>
@@ -267,7 +273,7 @@ export function ChatSidebar({
             <button
               type="button"
               onClick={onOpenNewChat}
-              className="min-h-[34px] px-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
+              className="min-h-[38px] px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap transition-colors"
             >
               <MessageSquarePlus className="h-3.5 w-3.5" />
               Chat
@@ -288,8 +294,18 @@ export function ChatSidebar({
                 : 'Buscar salas, consejeros o mensajes...'
             }
             aria-label="Buscar conversación o mensajes"
-            className="w-full rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] pl-8 pr-3 py-2 text-xs text-[var(--cmj-text)] placeholder:text-[var(--cmj-text-muted)] focus:outline-none focus:ring-2 focus:ring-emerald-600"
+            className="w-full min-h-[38px] rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] pl-8 pr-8 py-2 text-xs text-[var(--cmj-text)] placeholder:text-[var(--cmj-text-muted)] focus:outline-none focus:ring-2 focus:ring-emerald-600/40 focus:border-emerald-600 transition-colors"
           />
+          {query && (
+            <button
+              type="button"
+              onClick={() => setQuery('')}
+              aria-label="Limpiar búsqueda"
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 h-7 w-7 rounded-lg flex items-center justify-center text-[var(--cmj-text-muted)] hover:text-[var(--cmj-text)] hover:bg-[var(--cmj-surface)] cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
         </div>
 
         {/* Filtros por pestaña con scroll horizontal suave */}
@@ -308,16 +324,16 @@ export function ChatSidebar({
               key={t.id}
               type="button"
               onClick={() => setTab(t.id)}
-              className={`shrink-0 py-1.5 px-2.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap inline-flex items-center gap-1 ${
+              className={`shrink-0 min-h-[32px] py-1 px-2.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5 ${
                 tab === t.id
-                  ? 'bg-emerald-700 text-white shadow-xs'
-                  : 'bg-[var(--cmj-surface-muted)] text-[var(--cmj-text-muted)] hover:text-[var(--cmj-text)]'
+                  ? 'bg-emerald-700 text-white'
+                  : 'bg-[var(--cmj-surface-muted)] text-[var(--cmj-text-muted)] hover:text-[var(--cmj-text)] hover:bg-slate-200/70 dark:hover:bg-slate-800'
               }`}
             >
               <span>{t.label}</span>
               {t.badge > 0 && (
                 <span
-                  className={`min-w-[16px] h-[16px] rounded-full px-1 text-[9px] font-bold font-mono-num flex items-center justify-center ${
+                  className={`min-w-[17px] h-[17px] rounded-full px-1 text-[9px] font-bold font-mono-num flex items-center justify-center ${
                     tab === t.id
                       ? 'bg-white text-emerald-800'
                       : t.id === 'ciudadanos'
@@ -396,16 +412,17 @@ export function ChatSidebar({
             const statusMeta = cCase ? CASE_STATUS_LABEL[cCase.status] : null;
             const draftText = (draftsByRoom[room.id] || '').trim();
             const isMenuOpen = menuRoomId === room.id;
+            const hasUnread = room.unreadCount > 0 || Boolean(room.markedUnread);
 
             return (
               <div key={room.id} className="relative group/row">
                 <button
                   type="button"
                   onClick={() => onSelectRoom(room.id)}
-                  className={`w-full flex items-center gap-3 rounded-xl px-3 py-2.5 pr-8 text-left transition-colors cursor-pointer min-h-[58px] ${
+                  className={`w-full flex items-center gap-3 rounded-xl px-3 py-2.5 pr-10 text-left transition-colors cursor-pointer min-h-[64px] border ${
                     active
-                      ? 'bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70'
-                      : 'hover:bg-[var(--cmj-surface-muted)] border border-transparent'
+                      ? 'bg-emerald-50/90 dark:bg-emerald-950/45 border-emerald-200/80 dark:border-emerald-800/60'
+                      : 'hover:bg-[var(--cmj-surface-muted)]/85 border-transparent'
                   }`}
                 >
                   {/* Avatar o Ícono de Sala */}
@@ -416,15 +433,15 @@ export function ChatSidebar({
                       thumbUrl={room.otherMember.thumbUrl}
                       accentColor={room.otherMember.accentColor}
                       statusIndicator={room.otherMember.online ? 'active' : 'inactive'}
-                      size="sm"
+                      size="md"
                     />
                   ) : (
                     <GroupRoomAvatar room={room} />
                   )}
 
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-1.5">
-                      <span className="text-xs font-bold text-[var(--cmj-text)] truncate inline-flex items-center gap-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[13px] font-bold text-[var(--cmj-text)] truncate inline-flex items-center gap-1">
                         {room.pinnedAt && (
                           <Pin className="h-3 w-3 text-amber-500 shrink-0" aria-label="Fijado" />
                         )}
@@ -432,29 +449,45 @@ export function ChatSidebar({
                           {room.type === 'citizen' && cCase ? cCase.citizenName : room.name}
                         </span>
                       </span>
-                      <span className="text-[10px] text-[var(--cmj-text-muted)] font-mono-num shrink-0">
+                      <span
+                        className={`text-[10px] font-mono-num shrink-0 ${
+                          room.unreadCount > 0 && !room.muted
+                            ? 'font-bold text-emerald-700 dark:text-emerald-400'
+                            : 'text-[var(--cmj-text-muted)]'
+                        }`}
+                      >
                         {formatRelativeTime(room.lastMessageAt)}
                       </span>
                     </div>
 
                     {room.type === 'citizen' && cCase && (
-                      <div className="flex flex-wrap items-center gap-1 mt-0.5">
-                        <span className="rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide bg-teal-100 text-teal-800 dark:bg-teal-950/70 dark:text-teal-300">
+                      <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[10px] leading-tight">
+                        <span className="font-semibold text-teal-700 dark:text-teal-400">
                           Ciudadano
                         </span>
-                        <span className="font-mono-num text-[10px] font-semibold text-[var(--cmj-text-muted)]">
+                        <span aria-hidden="true" className="text-[var(--cmj-text-muted)]">·</span>
+                        <span className="font-mono-num font-semibold text-[var(--cmj-text-muted)]">
                           {cCase.radicado}
                         </span>
                         {statusMeta && (
-                          <span className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${statusMeta.cls}`}>
-                            {statusMeta.label}
-                          </span>
+                          <>
+                            <span aria-hidden="true" className="text-[var(--cmj-text-muted)]">·</span>
+                            <span className="font-semibold text-[var(--cmj-text)]">
+                              {statusMeta.label}
+                            </span>
+                          </>
                         )}
                       </div>
                     )}
 
-                    <div className="flex items-center justify-between gap-1.5 mt-0.5">
-                      <p className="text-[11px] text-[var(--cmj-text-muted)] truncate">
+                    <div className="flex items-center justify-between gap-2 mt-0.5">
+                      <p
+                        className={`text-xs truncate ${
+                          hasUnread
+                            ? 'font-semibold text-[var(--cmj-text)]'
+                            : 'text-[var(--cmj-text-muted)]'
+                        }`}
+                      >
                         {draftText ? (
                           <span>
                             <span className="font-bold text-rose-600 dark:text-rose-400">
@@ -476,7 +509,7 @@ export function ChatSidebar({
                           `${room.memberCount} integrantes`
                         )}
                       </p>
-                      <div className="flex items-center gap-1 shrink-0">
+                      <div className="flex items-center gap-1.5 shrink-0">
                         {Boolean(room.disappearingSec && room.disappearingSec > 0) && (
                           <Clock
                             className="h-3 w-3 text-emerald-600 dark:text-emerald-400"
@@ -491,7 +524,7 @@ export function ChatSidebar({
                         )}
                         {room.unreadCount > 0 ? (
                           <span
-                            className={`min-w-[18px] h-[18px] rounded-full px-1 text-[10px] font-bold font-mono-num flex items-center justify-center ${
+                            className={`min-w-[19px] h-[19px] rounded-full px-1.5 text-[10px] font-bold font-mono-num flex items-center justify-center ${
                               room.muted
                                 ? 'bg-slate-400 text-white'
                                 : room.type === 'citizen'
@@ -520,19 +553,19 @@ export function ChatSidebar({
                     setMenuRoomId((prev) => (prev === room.id ? null : room.id));
                   }}
                   aria-label={`Opciones de ${room.name}`}
-                  className={`absolute right-1.5 top-1/2 -translate-y-1/2 h-7 w-7 rounded-lg flex items-center justify-center cursor-pointer transition-opacity ${
+                  className={`absolute right-1.5 top-1/2 -translate-y-1/2 h-9 w-9 rounded-lg flex items-center justify-center cursor-pointer transition-opacity ${
                     isMenuOpen
                       ? 'opacity-100 bg-emerald-700 text-white'
-                      : 'opacity-80 sm:opacity-0 sm:group-hover/row:opacity-100 hover:bg-slate-200 dark:hover:bg-slate-700 text-[var(--cmj-text-muted)]'
+                      : 'opacity-80 sm:opacity-0 sm:group-hover/row:opacity-100 focus-visible:opacity-100 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-[var(--cmj-text-muted)]'
                   }`}
                 >
-                  <MoreVertical className="h-3.5 w-3.5" />
+                  <MoreVertical className="h-4 w-4" />
                 </button>
 
                 {isMenuOpen && (
                   <div
                     ref={menuContainerRef}
-                    className="absolute right-2 top-full mt-0.5 z-40 w-48 rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface)] shadow-xl p-1 space-y-0.5 text-xs"
+                    className="absolute right-2 top-12 z-40 w-48 rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface)] shadow-xl p-1 space-y-0.5 text-xs"
                   >
                     {onTogglePinRoom && (
                       <button

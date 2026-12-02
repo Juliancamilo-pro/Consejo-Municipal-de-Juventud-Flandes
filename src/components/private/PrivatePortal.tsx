@@ -6,6 +6,8 @@ import { hasPermission, isGrantActive } from '../../lib/permissions';
 import { formatBogotaDateTime, requiresCommissionForRole } from '../../lib/roleTerms';
 import { useBusyActivityGuard } from '../../lib/unsavedChanges';
 import type {
+  AttendanceHistoryEntry,
+  AttendanceRecord,
   AuditLog,
   CallOrSurvey,
   Commission,
@@ -34,6 +36,7 @@ import type {
   PortalSettings,
   PrivateModule,
   PublicCouncilor,
+  RoleChangeHistoryEntry,
   RoleTerm,
   SessionAgendaProposal,
   ThemeScheduleEntry,
@@ -135,6 +138,8 @@ export function PrivatePortal({
   callsSurveys,
   contactMessages,
   sessions,
+  attendanceRecords = [],
+  attendanceHistory = [],
   votes,
   commitments,
   ideas,
@@ -150,6 +155,8 @@ export function PrivatePortal({
   deptReports = [],
   roleTerms = [],
   sessionAgendaProposals = [],
+  rolePermissionOverrides = {},
+  roleChangeHistory = [],
   coordinatorCommissionIds = [],
   effectivePermissions = [],
   chatUnreadTotal = 0,
@@ -178,6 +185,8 @@ export function PrivatePortal({
   callsSurveys: CallOrSurvey[];
   contactMessages: ContactMessage[];
   sessions: CouncilSession[];
+  attendanceRecords?: AttendanceRecord[];
+  attendanceHistory?: AttendanceHistoryEntry[];
   votes: CouncilVote[];
   commitments: Commitment[];
   ideas: IdeaItem[];
@@ -193,6 +202,8 @@ export function PrivatePortal({
   deptReports?: DeptInterlocutionReport[];
   roleTerms?: RoleTerm[];
   sessionAgendaProposals?: SessionAgendaProposal[];
+  rolePermissionOverrides?: Record<string, PermissionKey[]>;
+  roleChangeHistory?: RoleChangeHistoryEntry[];
   coordinatorCommissionIds?: string[];
   effectivePermissions?: PermissionKey[];
   chatUnreadTotal?: number;
@@ -207,6 +218,7 @@ export function PrivatePortal({
 }) {
   const [activeModule, setActiveModule] = useState<PrivateModule>('resumen');
   const [preselectedSessionForActa, setPreselectedSessionForActa] = useState<string | null>(null);
+  const [preselectedActaId, setPreselectedActaId] = useState<string | null>(null);
   const [chatTargetRoomId, setChatTargetRoomId] = useState<string | null>(null);
   const [liveChatUnread, setLiveChatUnread] = useState<number>(chatUnreadTotal);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
@@ -254,12 +266,20 @@ export function PrivatePortal({
           active: privateRecord?.active ?? true,
           coordinatorCommissionIds: computedCoordinatorIds,
           grantedPermissions: myActiveGrants,
+          rolePermissionOverrides,
           effectivePermissions,
         },
         permission,
         targetCommissionId
       ),
-    [roleLabel, privateRecord?.active, computedCoordinatorIds, myActiveGrants, effectivePermissions]
+    [
+      roleLabel,
+      privateRecord?.active,
+      computedCoordinatorIds,
+      myActiveGrants,
+      rolePermissionOverrides,
+      effectivePermissions,
+    ]
   );
 
   const pendingApprovalsForMe = useMemo(() => {
@@ -285,13 +305,18 @@ export function PrivatePortal({
     setActiveModule('permisos');
   }, []);
 
-  const handleOpenActasFromSession = useCallback((sessionId: string) => {
-    setPreselectedSessionForActa(sessionId);
-    setActiveModule('actas');
-  }, []);
+  const handleOpenActasFromSession = useCallback(
+    (sessionId: string, existingActaId?: string) => {
+      setPreselectedSessionForActa(sessionId);
+      setPreselectedActaId(existingActaId || null);
+      setActiveModule('actas');
+    },
+    []
+  );
 
   const handleClearPreselectedSession = useCallback(() => {
     setPreselectedSessionForActa(null);
+    setPreselectedActaId(null);
   }, []);
 
   const handleClearPrefill = useCallback(() => {
@@ -613,7 +638,10 @@ export function PrivatePortal({
         !q ||
         a.title.toLowerCase().includes(q) ||
         a.consecutive.toLowerCase().includes(q) ||
-        a.status.toLowerCase().includes(q)
+        a.status.toLowerCase().includes(q) ||
+        (a.development || '').toLowerCase().includes(q) ||
+        (a.propositions || '').toLowerCase().includes(q) ||
+        (a.verificationHash || '').toLowerCase().includes(q)
       ) {
         hits.push({
           id: `a-${a.id}`,
@@ -776,6 +804,7 @@ export function PrivatePortal({
       roleLabel={roleLabel}
       coordinatorCommissionIds={computedCoordinatorIds}
       grantedPermissions={myActiveGrants}
+      rolePermissionOverrides={rolePermissionOverrides}
       effectivePermissions={effectivePermissions}
       onRequestPermission={handleOpenRequestPermission}
     >
@@ -852,6 +881,8 @@ export function PrivatePortal({
                         commissionTasks={commissionTasks}
                         commitments={commitments}
                         sessions={sessions}
+                        attendanceRecords={attendanceRecords}
+                        actas={actas}
                         votes={votes}
                         newsEvents={newsEvents}
                         documents={documents}
@@ -860,6 +891,8 @@ export function PrivatePortal({
                         contactMessages={contactMessages}
                         chatUnreadCount={liveChatUnread}
                         auditLogs={auditLogs}
+                        publicCouncilors={publicCouncilors}
+                        roleTerms={roleTerms}
                         onNavigate={setActiveModule}
                         onOpenPasswordChange={onOpenPasswordChange}
                       />
@@ -890,6 +923,10 @@ export function PrivatePortal({
                         publicCouncilors={publicCouncilors}
                         documents={documents}
                         galleryItems={galleryItems}
+                        sessions={sessions}
+                        attendanceRecords={attendanceRecords}
+                        actas={actas}
+                        roleTerms={roleTerms}
                       />
                     )}
 
@@ -900,8 +937,12 @@ export function PrivatePortal({
                         actorRoleLabel={roleLabel}
                         accessTier={accessTier}
                         sessions={sessions}
+                        attendanceRecords={attendanceRecords}
+                        attendanceHistory={attendanceHistory}
+                        actas={actas}
                         commissions={commissions}
                         publicCouncilors={publicCouncilors}
+                        roleTerms={roleTerms}
                         sessionAgendaProposals={sessionAgendaProposals}
                         onOpenActas={handleOpenActasFromSession}
                       />
@@ -915,10 +956,14 @@ export function PrivatePortal({
                         accessTier={accessTier}
                         actas={actas}
                         sessions={sessions}
+                        attendanceRecords={attendanceRecords}
                         votes={votes}
+                        commitments={commitments}
                         commissions={commissions}
                         publicCouncilors={publicCouncilors}
+                        roleTerms={roleTerms}
                         preselectedSessionId={preselectedSessionForActa}
+                        preselectedActaId={preselectedActaId}
                         onClearPreselectedSession={handleClearPreselectedSession}
                       />
                     )}
@@ -931,6 +976,7 @@ export function PrivatePortal({
                         accessTier={accessTier}
                         commissions={commissions}
                         sessions={sessions}
+                        actas={actas}
                         publicCouncilors={publicCouncilors}
                         votes={votes}
                         commitments={commitments}
@@ -948,8 +994,11 @@ export function PrivatePortal({
                         publicCouncilors={publicCouncilors}
                         privateCouncilors={privateCouncilors}
                         sessions={sessions}
+                        attendanceRecords={attendanceRecords}
+                        actas={actas}
                         votes={votes}
                         commitments={commitments}
+                        roleTerms={roleTerms}
                       />
                     )}
 
@@ -961,6 +1010,9 @@ export function PrivatePortal({
                         accessTier={accessTier}
                         commissions={commissions}
                         documents={documents}
+                        actas={actas}
+                        publicCouncilors={publicCouncilors}
+                        roleTerms={roleTerms}
                       />
                     )}
 
@@ -972,6 +1024,8 @@ export function PrivatePortal({
                         accessTier={accessTier}
                         callsSurveys={callsSurveys}
                         contactMessages={contactMessages}
+                        publicCouncilors={publicCouncilors}
+                        roleTerms={roleTerms}
                       />
                     )}
 
@@ -980,6 +1034,8 @@ export function PrivatePortal({
                         sessions={sessions}
                         newsEvents={newsEvents}
                         commitments={commitments}
+                        publicCouncilors={publicCouncilors}
+                        roleTerms={roleTerms}
                       />
                     )}
 
@@ -992,6 +1048,7 @@ export function PrivatePortal({
                         commissions={commissions}
                         ideas={ideas}
                         publicCouncilors={publicCouncilors}
+                        roleTerms={roleTerms}
                       />
                     )}
 
@@ -1001,6 +1058,9 @@ export function PrivatePortal({
                         actorName={fullName}
                         accessTier={accessTier}
                         templates={templates}
+                        commissions={commissions}
+                        publicCouncilors={publicCouncilors}
+                        roleTerms={roleTerms}
                       />
                     )}
 
@@ -1009,11 +1069,17 @@ export function PrivatePortal({
                         actorName={fullName}
                         commissions={commissions}
                         workPlans={workPlans}
+                        publicCouncilors={publicCouncilors}
+                        roleTerms={roleTerms}
                       />
                     )}
 
                     {activeModule === 'auditoria' && can('auditoria.ver') && (
-                      <AuditLogModule auditLogs={auditLogs} />
+                      <AuditLogModule
+                        auditLogs={auditLogs}
+                        publicCouncilors={publicCouncilors}
+                        roleTerms={roleTerms}
+                      />
                     )}
 
                     {activeModule === 'permisos' && (
@@ -1026,6 +1092,9 @@ export function PrivatePortal({
                         permissionRequests={permissionRequests}
                         permissionApprovalSteps={permissionApprovalSteps}
                         grantedPermissions={grantedPermissions}
+                        rolePermissionOverrides={rolePermissionOverrides}
+                        roleChangeHistory={roleChangeHistory}
+                        roleTerms={roleTerms}
                         prefill={permissionPrefill}
                         onClearPrefill={handleClearPrefill}
                       />
@@ -1056,6 +1125,8 @@ export function PrivatePortal({
                           deptProposals={deptProposals}
                           deptOversight={deptOversight}
                           deptReports={deptReports}
+                          publicCouncilors={publicCouncilors}
+                          roleTerms={roleTerms}
                         />
                       )}
 

@@ -1,5 +1,12 @@
 import React from 'react';
-import type { CouncilSession, PublicCouncilor } from '../../../types/cmj';
+import type {
+  AttendanceStatus,
+  Commission,
+  CouncilSession,
+  PublicCouncilor,
+  RoleTerm,
+} from '../../../types/cmj';
+import { ExportSignatureBlock } from '../../ExportSignatureBlock';
 import { MediaUploader } from '../../MediaUploader';
 import { ResponsiveModal } from '../../ui/DataTableUI';
 
@@ -34,11 +41,14 @@ export function SessionExcuseModal({
     <ResponsiveModal
       open={open}
       onClose={onClose}
-      title="Registrar Excusa Formal"
+      title="Radicar Excusa Formal"
       subtitle={`${councilorName} · ${session.title}`}
       maxWidthClass="sm:max-w-lg"
     >
       <form onSubmit={onSubmit} className="space-y-4">
+        <p className="text-[11px] text-slate-500">
+          La excusa quedará en estado <strong>pendiente de revisión</strong> por parte de Secretaría General o Mesa Directiva.
+        </p>
         <div>
           <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
             Motivo de inasistencia o incapacidad *
@@ -82,7 +92,7 @@ export function SessionExcuseModal({
             disabled={submitting}
             className="min-h-[42px] sm:min-h-[38px] rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-60 cursor-pointer whitespace-nowrap"
           >
-            {submitting ? 'Guardando...' : 'Guardar excusa'}
+            {submitting ? 'Enviando...' : 'Radicar excusa'}
           </button>
         </div>
       </form>
@@ -94,6 +104,9 @@ export function SessionPrintableModal({
   open,
   session,
   activeCouncilors,
+  commissions = [],
+  roleTerms = [],
+  effectiveMap,
   presentCount,
   requiredQuorum,
   onClose,
@@ -101,6 +114,9 @@ export function SessionPrintableModal({
   open: boolean;
   session: CouncilSession | null;
   activeCouncilors: PublicCouncilor[];
+  commissions?: Commission[];
+  roleTerms?: RoleTerm[];
+  effectiveMap: Record<string, AttendanceStatus>;
   presentCount: number;
   requiredQuorum: number;
   onClose: () => void;
@@ -169,7 +185,7 @@ export function SessionPrintableModal({
               </thead>
               <tbody>
                 {activeCouncilors.map((c) => {
-                  const st = session.attendance?.[c.uid] || 'ausente';
+                  const st = effectiveMap[c.uid] || 'ausente';
                   const exc = session.excuses?.[c.uid];
                   return (
                     <tr key={c.uid}>
@@ -177,7 +193,9 @@ export function SessionPrintableModal({
                       <td className="border border-slate-300 p-2">{c.roleLabel}</td>
                       <td className="border border-slate-300 p-2 font-semibold capitalize">{st}</td>
                       <td className="border border-slate-300 p-2 text-slate-600">
-                        {exc?.reason || '—'}
+                        {exc?.reason
+                          ? `${exc.reason}${exc.status ? ` (${exc.status})` : ''}`
+                          : '—'}
                       </td>
                     </tr>
                   );
@@ -187,16 +205,14 @@ export function SessionPrintableModal({
           </div>
         </div>
 
-        <div className="pt-8 grid grid-cols-1 sm:grid-cols-2 gap-6 sm:gap-8 text-xs text-center">
-          <div className="border-t border-slate-400 pt-2">
-            <p className="font-bold">Presidencia CMJ Flandes</p>
-            <p className="text-slate-500">Firma</p>
-          </div>
-          <div className="border-t border-slate-400 pt-2">
-            <p className="font-bold">Secretaría General CMJ Flandes</p>
-            <p className="text-slate-500">Firma y Fe Pública</p>
-          </div>
-        </div>
+        <ExportSignatureBlock
+          scope={session.commissionId ? 'commission' : 'cmj'}
+          commissionId={session.commissionId}
+          roleTerms={roleTerms}
+          publicCouncilors={activeCouncilors}
+          commissions={commissions}
+          title="Firmas Institucionales"
+        />
       </div>
     </div>
   );

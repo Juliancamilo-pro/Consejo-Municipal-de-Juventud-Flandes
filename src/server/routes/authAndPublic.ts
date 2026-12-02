@@ -22,6 +22,7 @@ import {
   surveyResponses,
   themeSchedules,
   users,
+  votes,
 } from '../../db/schema.ts';
 import {
   APP_DEFAULT_URGENCY,
@@ -61,13 +62,17 @@ import {
   requireAuth,
   resolveAuthUser,
   roleDefaultDisplayOrder,
+  sanitizePublicVotes,
   setSessionCookie,
 } from '../helpers.ts';
 import {
   checkAndIncrementHourlyRateLimit,
   getClientIpAddress,
 } from '../services/captchaAndRateLimit.ts';
-import { syncElectionsAndTransitionsIfNeeded } from '../services/roleTransitions.ts';
+import {
+  closeExpiredVotes,
+  syncElectionsAndTransitionsIfNeeded,
+} from '../services/roleTransitions.ts';
 import { syncUserChatMemberships } from '../services/chatSync.ts';
 import type {
   CustomFestiveTheme,
@@ -643,6 +648,10 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
       const body = req.body || {};
       const fullName = sanitizePlainText(body.fullName, 120);
       const cleanEmail = sanitizePlainText(body.email, 180).toLowerCase();
+      const phone = sanitizePlainText(body.phone, 40);
+      const documentNumber = sanitizePlainText(body.documentNumber, 40);
+      const neighborhood = sanitizePlainText(body.neighborhood, 120);
+      const birthDate = sanitizePlainText(body.birthDate, 20);
       const cargoDeclarado = sanitizePlainText(body.cargo || 'Consejero', 80) || 'Consejero';
       const commissionId = sanitizePlainText(body.commissionId, 64);
       const isCoordinatorDeclared = body.isCoordinator === true || body.isCoordinator === 'si';
@@ -655,6 +664,12 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
       }
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
         res.status(400).json({ error: 'Ingresa un correo electrónico válido.' });
+        return;
+      }
+      if (isCoordinatorDeclared && !commissionId) {
+        res.status(400).json({
+          error: 'Si marcaste que eres coordinador(a) de una comisión, selecciona cuál comisión coordinas.',
+        });
         return;
       }
       if (!initialPassword || !activationCode) {
@@ -756,7 +771,7 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
         uid,
         email: cleanEmail,
         passwordHash,
-        phone: '',
+        phone,
         accessTier: forcedTier,
         roleLabel: forcedRole,
         commissionId,
@@ -766,6 +781,9 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
         cargoDeclarado,
         coordDeclaradaPendiente,
         coordDeclaradaComisionId,
+        documentNumber,
+        neighborhood,
+        birthDate,
         mustChangePassword: true,
       });
 
@@ -792,7 +810,7 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
         affiliationType: '',
         affiliationName: '',
         email: cleanEmail,
-        phone: '',
+        phone,
         bio: '',
         photoUrl: '',
         storagePath: '',
@@ -802,6 +820,9 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
         cargoDeclarado,
         coordDeclaradaPendiente,
         coordDeclaradaComisionId,
+        documentNumber,
+        neighborhood,
+        birthDate,
         displayOrder: roleDefaultDisplayOrder(forcedRole),
       });
 
@@ -987,6 +1008,7 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
       await ensureMinimalStructure();
       await syncElectionsAndTransitionsIfNeeded();
       const { voterKey } = await resolveHeartContext(req);
+      await closeExpiredVotes();
       const [
         settingsRows,
         commRows,
@@ -1004,6 +1026,7 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
         myHeartRows,
         themeScheduleRows,
         customThemeRows,
+        voteRows,
       ] = await Promise.all([
         db.select().from(portalSettings).where(eq(portalSettings.id, 'site_content')).limit(1),
         db.select().from(commissions),
@@ -1066,6 +1089,7 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
           .where(eq(themeSchedules.enabled, true))
           .orderBy(desc(themeSchedules.priority)),
         db.select().from(customThemes).orderBy(desc(customThemes.createdAt)),
+        db.select().from(votes).orderBy(desc(votes.createdAt)),
       ]);
 
       const heartCounts: Record<string, number> = {};
@@ -1080,11 +1104,25 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
         return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
       });
 
-      const publicActas = publicActaRows.map((a) => ({
+      const nowIso = new Date().toISOString();
+      const isPublicActa = (a: typeof publicActaRows[number]) => {
+        if (a.publicVisibility === 'publicado') return true;
+        if (a.publicVisibility === 'programado' && a.publicPublishAt && a.publicPublishAt <= nowIso) {
+          return true;
+        }
+        return false;
+      };
+
+      const sanitizePublicActa = (a: typeof publicActaRows[number]) => ({
         ...a,
+        development: a.redactSensitive
+          ? 'Detalle reservado para protección de datos personales (Ley 1581 de 2012). Consulta el orden del día, proposiciones, compromisos, firmas y código de verificación.'
+          : a.development,
         comments: [],
         history: [],
-      }));
+      });
+
+      const publicActas = publicActaRows.filter(isPublicActa).map(sanitizePublicActa);
 
       const rawSettings = settingsRows[0] || null;
       const typedSchedules = themeScheduleRows as ThemeScheduleEntry[];
@@ -1120,6 +1158,7 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
         documents: docRows,
         callsSurveys: surveyRows,
         actas: publicActas,
+        publicVotes: sanitizePublicVotes(voteRows, commRows, pubRows),
         heartCounts,
         myHeartedUids,
         publicDepartamental: {
@@ -1131,6 +1170,63 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
     } catch (error) {
       console.error('Public state fetch failed:', error);
       res.status(500).json({ error: 'Error al cargar datos públicos del portal.' });
+    }
+  });
+
+  app.get('/api/public/actas/verify', async (req, res) => {
+    try {
+      await ensureMinimalStructure();
+      const rawCode = String(req.query.code || '').trim().toUpperCase();
+      if (!rawCode) {
+        res.status(400).json({ verified: false, error: 'Ingresa el código SHA-256 o consecutivo del acta.' });
+        return;
+      }
+      const candidates = await db
+        .select()
+        .from(actas)
+        .where(inArray(actas.status, ['aprobada', 'firmada', 'archivada']));
+
+      const nowIso = new Date().toISOString();
+      const match = candidates.find((a) => {
+        const isPub =
+          a.publicVisibility === 'publicado' ||
+          (a.publicVisibility === 'programado' && Boolean(a.publicPublishAt) && a.publicPublishAt <= nowIso);
+        if (!isPub) return false;
+        return (
+          a.verificationHash.toUpperCase() === rawCode ||
+          a.consecutive.toUpperCase() === rawCode
+        );
+      });
+
+      if (!match) {
+        res.json({ verified: false });
+        return;
+      }
+
+      res.json({
+        verified: true,
+        acta: {
+          id: match.id,
+          consecutive: match.consecutive,
+          year: match.year,
+          title: match.title,
+          meetingDate: match.meetingDate,
+          location: match.location,
+          status: match.status,
+          verificationHash: match.verificationHash,
+          isCorrection: Boolean(match.isCorrection),
+          scannedPdfUrl: match.scannedPdfUrl || '',
+          signatures: (match.signatures || []).map((s) => ({
+            name: s.name,
+            roleLabel: s.roleLabel,
+            signedAt: s.signedAt,
+            hash: s.hash,
+          })),
+        },
+      });
+    } catch (error) {
+      console.error('Public acta verification failed:', error);
+      res.status(500).json({ verified: false, error: 'No fue posible verificar el acta.' });
     }
   });
 

@@ -6,11 +6,15 @@ import {
   CalendarClock,
   Check,
   CheckCircle2,
+  ClipboardList,
   Clock,
   Edit3,
   FileSpreadsheet,
+  FileText,
   Hand,
+  History,
   Lock,
+  Play,
   Plus,
   Printer,
   RotateCcw,
@@ -22,13 +26,8 @@ import {
 } from 'lucide-react';
 import { ApiRequestError, apiRequest, triggerPortalRefresh } from '../../lib/apiClient';
 import { exportStyledWorkbook } from '../../lib/excelExport';
-import {
-  BLANK_VOTE_OPTION,
-  ELECTIVE_ROLE_OPTIONS,
-  bogotaLocalInputToUtcIso,
-  formatBogotaDateTime,
-  requiresCommissionForRole,
-} from '../../lib/roleTerms';
+import { buildCleanExportFileName } from '../../lib/exportSignatures';
+import { formatBogotaDateTime } from '../../lib/roleTerms';
 import { useUnsavedChangesGuard } from '../../lib/unsavedChanges';
 import type {
   AccessTier,
@@ -36,26 +35,31 @@ import type {
   Commitment,
   CouncilSession,
   CouncilVote,
-  ElectiveRoleLabel,
   MajorityType,
+  PortalActa,
   PublicCouncilor,
   RoleLabel,
   RoleTerm,
-  VoteKind,
   VoteMode,
+  VoteScope,
+  VoteStatus,
 } from '../../types/cmj';
 import { AvatarBadge } from '../public/AvatarBadge';
 import { useToast } from '../ToastProvider';
 import { AnimatedCounter, ConfettiBurst, EmptyState } from '../ui/AnimatedPrimitives';
 import { ConfirmDialog, DataToolbar, PaginationBar } from '../ui/DataTableUI';
-import { recordAudit } from './auditHelper';
 import { CommitmentsSection } from './votes/CommitmentsSection';
 import { PrintableVoteModal } from './votes/PrintableVoteModal';
+import { VoteAuditDrawer } from './votes/VoteAuditDrawer';
+import { VoteCreateWizard } from './votes/VoteCreateWizard';
+import { VotePublicPublishPanel } from './votes/VotePublicPublishPanel';
 import {
   MAJORITY_LABELS,
   MODE_LABELS,
   VOTE_COLORS,
+  VOTE_SCOPE_LABELS,
   VOTE_STATUS_META,
+  VoteComparisonBarSvg,
   VoteDonutChart,
 } from './votes/voteShared';
 import { PermissionDeniedBanner, usePermissions } from './PermissionGate';
@@ -68,6 +72,7 @@ export function VotesAndCommitmentsModule({
   commissions,
   publicCouncilors,
   sessions = [],
+  actas = [],
   votes,
   commitments,
   roleTerms = [],
@@ -79,6 +84,7 @@ export function VotesAndCommitmentsModule({
   commissions: Commission[];
   publicCouncilors: PublicCouncilor[];
   sessions?: CouncilSession[];
+  actas?: PortalActa[];
   votes: CouncilVote[];
   commitments: Commitment[];
   roleTerms?: RoleTerm[];
@@ -89,37 +95,32 @@ export function VotesAndCommitmentsModule({
   const canEditVote = can('votaciones.editar');
   const canCloseVote = can('votaciones.cerrar');
   const canDeleteVote = can('votaciones.eliminar');
+  const canPublishResults =
+    ['Presidente', 'Vicepresidente', 'Secretario'].includes(actorRoleLabel) ||
+    can('votaciones.publicar');
+  const isTechAdmin = actorRoleLabel === 'Administrador técnico';
+  const canCastAnyVote = !isTechAdmin && can('votaciones.votar');
+
   const activeCouncilors = useMemo(
     () => publicCouncilors.filter((c) => c.active),
     [publicCouncilors]
   );
 
-  // Nueva votación
+  // Asistente y modales
   const [showCreateForm, setShowCreateForm] = useState(false);
-  const [voteKind, setVoteKind] = useState<VoteKind>('general');
-  const [targetRole, setTargetRole] = useState<ElectiveRoleLabel>('Presidente');
-  const [targetCommissionId, setTargetCommissionId] = useState('');
-  const [selectedCandidateUids, setSelectedCandidateUids] = useState<string[]>([]);
-  const [allowSelfVote, setAllowSelfVote] = useState(false);
-  const [voteTitle, setVoteTitle] = useState('');
-  const [voteDesc, setVoteDesc] = useState('');
-  const [voteMode, setVoteMode] = useState<VoteMode>('nominal');
-  const [majorityType, setMajorityType] = useState<MajorityType>('simple');
-  const [sessionId, setSessionId] = useState('');
-  const [optionsText, setOptionsText] = useState('Sí\nNo\nAbstención\nEn blanco');
-  const [quorumReq, setQuorumReq] = useState(() =>
-    Math.max(1, Math.floor(activeCouncilors.length / 2) + 1)
-  );
-  const [opensAt, setOpensAt] = useState('');
-  const [closesAt, setClosesAt] = useState('');
   const [printableVote, setPrintableVote] = useState<CouncilVote | null>(null);
+  const [auditVoteTarget, setAuditVoteTarget] = useState<CouncilVote | null>(null);
   const [confettiActive, setConfettiActive] = useState(false);
   const [creatingRunoffId, setCreatingRunoffId] = useState<string | null>(null);
+  const [exportingVoteId, setExportingVoteId] = useState<string | null>(null);
+  const [exportingAll, setExportingAll] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
 
-  // Buscador y paginación de votaciones
+  // Buscador, filtros y paginación
   const [voteSearch, setVoteSearch] = useState('');
-  const [voteStatusFilter, setVoteStatusFilter] = useState<'todas' | 'abierta' | 'cerrada'>('todas');
+  const [voteStatusFilter, setVoteStatusFilter] = useState<'todas' | VoteStatus>('todas');
+  const [voteScopeFilter, setVoteScopeFilter] = useState<'todos' | VoteScope>('todos');
+  const [voteModeFilter, setVoteModeFilter] = useState<'todas' | VoteMode>('todas');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(6);
 
@@ -127,7 +128,7 @@ export function VotesAndCommitmentsModule({
   const [deleteVoteTarget, setDeleteVoteTarget] = useState<CouncilVote | null>(null);
   const [deletingVote, setDeletingVote] = useState(false);
 
-  // Editar votación
+  // Editar votación (solo antes de cierre)
   const [editingVoteId, setEditingVoteId] = useState<string | null>(null);
   const [editVoteTitle, setEditVoteTitle] = useState('');
   const [editVoteDesc, setEditVoteDesc] = useState('');
@@ -143,34 +144,35 @@ export function VotesAndCommitmentsModule({
     return () => window.clearInterval(id);
   }, []);
 
-  useUnsavedChangesGuard(
-    'votes-editor',
-    (showCreateForm && Boolean(voteTitle.trim() || voteDesc.trim())) || Boolean(editingVoteId)
-  );
+  useUnsavedChangesGuard('votes-editor', showCreateForm || Boolean(editingVoteId));
 
   const triggerConfetti = () => {
     setConfettiActive(true);
     window.setTimeout(() => setConfettiActive(false), 1600);
   };
 
-  const linkedSessionObj = sessions.find((s) => s.id === sessionId);
-  const linkedSessionPresent = linkedSessionObj
-    ? Object.values(linkedSessionObj.attendance || {}).filter(
-        (v) => v === 'presente' || v === 'tarde'
-      ).length
-    : null;
-  const linkedSessionQuorumMet =
-    linkedSessionObj && linkedSessionPresent !== null
-      ? linkedSessionPresent >= (linkedSessionObj.quorumRequired || 1)
-      : true;
-
-  const openPendingVotes = votes.filter((v) => v.status === 'abierta' && !v.voterUids.includes(uid));
+  const openPendingVotes = useMemo(
+    () =>
+      canCastAnyVote
+        ? votes.filter(
+            (v) =>
+              v.status === 'abierta' &&
+              !v.voterUids.includes(uid) &&
+              (!v.eligibleRoles?.length || v.eligibleRoles.includes(actorRoleLabel))
+          )
+        : [],
+    [votes, uid, canCastAnyVote, actorRoleLabel]
+  );
 
   const filteredVotes = useMemo(() => {
     const q = voteSearch.trim().toLowerCase();
     return votes.filter((v) => {
-      if (voteStatusFilter === 'abierta' && v.status !== 'abierta') return false;
-      if (voteStatusFilter === 'cerrada' && v.status === 'abierta') return false;
+      if (voteStatusFilter !== 'todas' && v.status !== voteStatusFilter) return false;
+      const scope: VoteScope =
+        v.voteScope || (v.kind === 'eleccion_cargo' ? 'eleccion_cargo' : 'plenaria');
+      if (voteScopeFilter !== 'todos' && scope !== voteScopeFilter) return false;
+      const mode: VoteMode = v.voteMode || 'nominal';
+      if (voteModeFilter !== 'todas' && mode !== voteModeFilter) return false;
       if (!q) return true;
       return (
         v.title.toLowerCase().includes(q) ||
@@ -180,107 +182,23 @@ export function VotesAndCommitmentsModule({
         (v.winnerName || '').toLowerCase().includes(q)
       );
     });
-  }, [votes, voteSearch, voteStatusFilter]);
+  }, [votes, voteSearch, voteStatusFilter, voteScopeFilter, voteModeFilter]);
 
   const paginatedVotes = useMemo(() => {
     const start = (page - 1) * pageSize;
     return filteredVotes.slice(start, start + pageSize);
   }, [filteredVotes, page, pageSize]);
 
-  const handleCreateVote = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const isElection = voteKind === 'eleccion_cargo';
-    const opts = isElection
-      ? []
-      : optionsText
-          .split('\n')
-          .map((s) => s.trim())
-          .filter(Boolean);
-
-    if (!voteTitle.trim()) {
-      showToast('Ingresa el título de la votación', 'error');
-      return;
-    }
-
-    if (isElection) {
-      if (requiresCommissionForRole(targetRole) && !targetCommissionId) {
-        showToast('Selecciona la comisión para la elección de Coordinador', 'error');
-        return;
-      }
-      if (selectedCandidateUids.length < 1) {
-        showToast('Selecciona al menos 1 candidato activo para la elección', 'error');
-        return;
-      }
-    } else if (opts.length < 2) {
-      showToast('Ingresa al menos 2 opciones', 'error');
-      return;
-    }
-
-    if (linkedSessionObj && !linkedSessionQuorumMet) {
-      showToast(
-        'Quórum insuficiente en la sesión vinculada',
-        'error',
-        `Asistencia actual ${linkedSessionPresent}/${linkedSessionObj.quorumRequired || 1}. Verifica el llamado a lista primero.`
-      );
-      return;
-    }
-
-    const opensAtIso = opensAt ? bogotaLocalInputToUtcIso(opensAt) : '';
-    const closesAtIso = closesAt ? bogotaLocalInputToUtcIso(closesAt) : '';
-
-    try {
-      await apiRequest('/api/votes', {
-        method: 'POST',
-        body: {
-          title: voteTitle.trim(),
-          description:
-            voteDesc.trim() ||
-            (isElection
-              ? `Elección democrática para el cargo de ${targetRole}`
-              : 'Votación oficial de plenaria CMJ Flandes'),
-          kind: voteKind,
-          targetRole: isElection ? targetRole : '',
-          targetCommissionId:
-            isElection && requiresCommissionForRole(targetRole) ? targetCommissionId : '',
-          candidateUids: isElection ? selectedCandidateUids : undefined,
-          allowSelfVote: isElection ? allowSelfVote : true,
-          sessionId,
-          voteMode,
-          majorityType,
-          options: opts,
-          quorumRequired: Math.max(1, Number(quorumReq) || 1),
-          opensAt: opensAtIso,
-          closesAt: closesAtIso,
-          deadline: closesAtIso,
-        },
-      });
-      await recordAudit({
-        uid,
-        actorName,
-        actorRoleLabel,
-        action: isElection
-          ? `Abrió elección de cargo (${targetRole} · ${MODE_LABELS[voteMode]})`
-          : `Abrió votación (${MODE_LABELS[voteMode]})`,
-        module: 'Votaciones',
-        targetTitle: voteTitle.trim(),
-      });
-      setVoteTitle('');
-      setVoteDesc('');
-      setSelectedCandidateUids([]);
-      setVoteKind('general');
-      setAllowSelfVote(false);
-      setShowCreateForm(false);
-      triggerPortalRefresh();
-      showToast('Votación abierta y notificada a los consejeros', 'success');
-    } catch (err) {
-      const msg =
-        err instanceof ApiRequestError ? err.message : 'No se pudo crear la votación';
-      showToast(msg, 'error');
-    }
-  };
-
   const handleCastVote = async (vote: CouncilVote, option: string) => {
+    if (isTechAdmin || !canCastAnyVote) {
+      showToast('El perfil Administrador técnico no tiene derecho a voto en mociones ni elecciones.', 'info');
+      return;
+    }
     if (vote.status !== 'abierta') return;
+    if (vote.eligibleRoles?.length && !vote.eligibleRoles.includes(actorRoleLabel)) {
+      showToast('Tu cargo actual no hace parte de los roles habilitados para esta votación.', 'error');
+      return;
+    }
     if (vote.voterUids.includes(uid)) {
       showToast('Ya registraste tu voto en esta consulta', 'info');
       return;
@@ -304,15 +222,14 @@ export function VotesAndCommitmentsModule({
     }
   };
 
-  const handleToggleVoteStatus = async (vote: CouncilVote) => {
-    const next = vote.status === 'abierta' ? 'cerrada' : 'abierta';
+  const handleSetVoteStatus = async (vote: CouncilVote, nextStatus: VoteStatus) => {
     try {
       await apiRequest(`/api/votes/${encodeURIComponent(vote.id)}`, {
         method: 'PATCH',
-        body: { status: next },
+        body: { status: nextStatus },
       });
       triggerPortalRefresh();
-      if (next === 'cerrada') {
+      if (nextStatus === 'cerrada') {
         const total = vote.voterUids.length;
         const quorumMet = total >= (vote.quorumRequired || 1);
         const yesVotes = vote.tallies?.['Sí'] || vote.tallies?.['A favor'] || 0;
@@ -323,10 +240,15 @@ export function VotesAndCommitmentsModule({
           triggerConfetti();
         }
       }
-      showToast(
-        next === 'cerrada' ? 'Votación cerrada y escrutada' : 'Votación reabierta',
-        'info'
-      );
+      const msg =
+        nextStatus === 'abierta'
+          ? vote.status === 'programada'
+            ? 'Votación abierta ahora'
+            : 'Votación reabierta'
+          : nextStatus === 'en_escrutinio'
+          ? 'Votación pasada a escrutinio oficial'
+          : 'Votación cerrada y escrutada definitivamente';
+      showToast(msg, 'info');
     } catch (err) {
       showToast(
         err instanceof ApiRequestError ? err.message : 'Error al actualizar votación',
@@ -391,6 +313,7 @@ export function VotesAndCommitmentsModule({
         body: payload,
       });
       setEditingVoteId(null);
+      triggerPortalRefresh();
       showToast('Votación actualizada', 'success');
     } catch {
       showToast('No se pudo actualizar la votación', 'error');
@@ -404,6 +327,7 @@ export function VotesAndCommitmentsModule({
       await apiRequest(`/api/votes/${encodeURIComponent(deleteVoteTarget.id)}`, {
         method: 'DELETE',
       });
+      triggerPortalRefresh();
       showToast('Votación eliminada', 'info');
       setDeleteVoteTarget(null);
     } catch {
@@ -414,128 +338,165 @@ export function VotesAndCommitmentsModule({
   };
 
   const handleExportVoteExcel = async (v: CouncilVote) => {
-    const total = v.voterUids.length;
-    const escrutinioRows = v.options.map((opt) => {
-      const count = v.tallies?.[opt] || 0;
-      const pctFraction = total > 0 ? count / total : 0;
-      return {
-        mocion: v.title,
-        modalidad: MODE_LABELS[v.voteMode || 'nominal'],
-        mayoria: MAJORITY_LABELS[v.majorityType || 'simple'],
-        opcion: opt,
-        votos: count,
-        porcentaje: pctFraction,
-        resultado: v.resultSummary || 'En curso',
-      };
-    });
-
-    const sheets = [
-      {
-        name: 'Escrutinio',
-        title: `Escrutinio: ${v.title}`,
-          kpis: [
-          { label: 'Total sufragantes', value: total },
-          { label: 'Quórum requerido', value: v.quorumRequired || 1 },
-          { label: 'Estado', value: (VOTE_STATUS_META[v.status] || VOTE_STATUS_META.cerrada).label },
-        ],
-        columns: [
-          { key: 'mocion', header: 'Moción / Acuerdo', type: 'text' as const, minWidth: 28, wrap: true },
-          { key: 'modalidad', header: 'Modalidad', type: 'text' as const, minWidth: 20 },
-          { key: 'mayoria', header: 'Mayoría', type: 'text' as const, minWidth: 22 },
-          { key: 'opcion', header: 'Opción', type: 'text' as const, minWidth: 16 },
-          { key: 'votos', header: 'Votos', type: 'integer' as const, minWidth: 10 },
-          { key: 'porcentaje', header: 'Porcentaje', type: 'percent' as const, minWidth: 13 },
-          { key: 'resultado', header: 'Dictamen', type: 'text' as const, minWidth: 24 },
-        ],
-        rows: escrutinioRows,
-      },
-    ];
-
-    if (v.voteMode !== 'secreto' && v.nominalBallots && Object.keys(v.nominalBallots).length > 0) {
-      sheets.push({
-        name: 'Voto Nominal',
-        title: 'Registro Nominal por Consejero',
-        kpis: [],
-        columns: [
-          { key: 'consejero', header: 'Consejero(a)', type: 'text' as const, minWidth: 24, wrap: false },
-          { key: 'cargo', header: 'Cargo', type: 'text' as const, minWidth: 16, wrap: false },
-          { key: 'comision', header: 'Comisión', type: 'text' as const, minWidth: 22, wrap: false },
-          { key: 'voto', header: 'Decisión emitida', type: 'text' as const, minWidth: 16, wrap: false },
-        ] as never,
-        rows: Object.entries(v.nominalBallots).map(([voterUid, choice]) => {
-          const c = publicCouncilors.find((u) => u.uid === voterUid);
-          return {
-            consejero: c?.fullName || 'Consejero',
-            cargo: c?.roleLabel || 'Consejero',
-            comision: c?.commissionName || 'Sin comisión',
-            voto: choice,
-          };
-        }) as never,
+    setExportingVoteId(v.id);
+    try {
+      const total = v.voterUids.length;
+      const scope = v.voteScope || (v.kind === 'eleccion_cargo' ? 'eleccion_cargo' : 'plenaria');
+      const escrutinioRows = v.options.map((opt) => {
+        const count = v.tallies?.[opt] || 0;
+        const pctFraction = total > 0 ? count / total : 0;
+        return {
+          mocion: v.title,
+          ambito: VOTE_SCOPE_LABELS[scope],
+          modalidad: MODE_LABELS[v.voteMode || 'nominal'],
+          mayoria: MAJORITY_LABELS[v.majorityType || 'simple'],
+          opcion: opt,
+          votos: count,
+          porcentaje: pctFraction,
+          resultado: v.resultSummary || 'En curso',
+        };
       });
-    }
 
-    await exportStyledWorkbook({
-      fileName: `Escrutinio_${v.title.slice(0, 24).replace(/\s+/g, '_')}.xlsx`,
-      reportTitle: 'Acta de Escrutinio CMJ Flandes',
-      moduleName: 'Votaciones de Plenaria',
-      generatedBy: actorName,
-      includeSummarySheet: sheets.length > 1,
-      sheets,
-    });
-    showToast('Escrutinio exportado a Excel', 'success');
+      const sheets = [
+        {
+          name: 'Escrutinio',
+          title: `Escrutinio: ${v.title}`,
+          kpis: [
+            { label: 'Total sufragantes', value: total },
+            { label: 'Quórum requerido', value: v.quorumRequired || 1 },
+            { label: 'Estado', value: (VOTE_STATUS_META[v.status] || VOTE_STATUS_META.cerrada).label },
+          ],
+          columns: [
+            { key: 'mocion', header: 'Moción / Acuerdo', type: 'text' as const, minWidth: 28, wrap: true },
+            { key: 'ambito', header: 'Ámbito', type: 'text' as const, minWidth: 16 },
+            { key: 'modalidad', header: 'Modalidad', type: 'text' as const, minWidth: 20 },
+            { key: 'mayoria', header: 'Mayoría', type: 'text' as const, minWidth: 22 },
+            { key: 'opcion', header: 'Opción', type: 'text' as const, minWidth: 16 },
+            { key: 'votos', header: 'Votos', type: 'integer' as const, minWidth: 10 },
+            { key: 'porcentaje', header: 'Porcentaje', type: 'percent' as const, minWidth: 13 },
+            { key: 'resultado', header: 'Dictamen', type: 'text' as const, minWidth: 24 },
+          ],
+          rows: escrutinioRows,
+        },
+      ];
+
+      if (v.voteMode !== 'secreto' && v.nominalBallots && Object.keys(v.nominalBallots).length > 0) {
+        sheets.push({
+          name: 'Voto Nominal',
+          title: 'Registro Nominal por Consejero',
+          kpis: [],
+          columns: [
+            { key: 'consejero', header: 'Consejero(a)', type: 'text' as const, minWidth: 24, wrap: false },
+            { key: 'cargo', header: 'Cargo', type: 'text' as const, minWidth: 16, wrap: false },
+            { key: 'comision', header: 'Comisión', type: 'text' as const, minWidth: 22, wrap: false },
+            { key: 'voto', header: 'Decisión emitida', type: 'text' as const, minWidth: 16, wrap: false },
+          ] as never,
+          rows: Object.entries(v.nominalBallots).map(([voterUid, choice]) => {
+            const c = publicCouncilors.find((u) => u.uid === voterUid);
+            return {
+              consejero: c?.fullName || 'Consejero',
+              cargo: c?.roleLabel || 'Consejero',
+              comision: c?.commissionName || 'Sin comisión',
+              voto: choice,
+            };
+          }) as never,
+        });
+      }
+
+      await exportStyledWorkbook({
+        fileName: buildCleanExportFileName('Escrutinio', 'xlsx', v.title.slice(0, 24)),
+        reportTitle: 'Acta de Escrutinio CMJ Flandes',
+        moduleName: 'Votaciones de Plenaria',
+        generatedBy: actorName,
+        includeSummarySheet: sheets.length > 1,
+        signatures: {
+          scope: v.commissionId ? 'commission' : 'cmj',
+          commissionId: v.commissionId,
+          roleTerms,
+          publicCouncilors,
+          commissions,
+        },
+        sheets,
+      });
+      showToast('Escrutinio exportado a Excel', 'success');
+    } catch {
+      showToast('No se pudo generar el archivo Excel del escrutinio', 'error');
+    } finally {
+      setExportingVoteId(null);
+    }
   };
 
   const handleExportAllVotesWorkbook = async () => {
-    await exportStyledWorkbook({
-      fileName: `CMJ_Flandes_Votaciones_Compromisos_${new Date().toISOString().slice(0, 10)}.xlsx`,
-      reportTitle: 'Consolidado de Votaciones y Compromisos CMJ',
-      moduleName: 'Votaciones y Compromisos',
-      generatedBy: actorName,
-      includeSummarySheet: true,
-      sheets: [
-        {
-          name: 'Votaciones',
-          title: 'Historial de Votaciones Plenarias',
-          columns: [
-            { key: 'titulo', header: 'Moción / Proposición', type: 'text', minWidth: 30, wrap: true },
-            { key: 'modalidad', header: 'Modalidad', type: 'text', minWidth: 18 },
-            { key: 'mayoria', header: 'Mayoría', type: 'text', minWidth: 20 },
-            { key: 'estado', header: 'Estado', type: 'text', minWidth: 14 },
-            { key: 'votos', header: 'Participantes', type: 'integer', minWidth: 13 },
-            { key: 'quorum', header: 'Quórum req.', type: 'integer', minWidth: 12 },
-            { key: 'resultado', header: 'Dictamen', type: 'text', minWidth: 26, wrap: true },
-          ],
-          rows: votes.map((v) => ({
-            titulo: v.title,
-            modalidad: MODE_LABELS[v.voteMode || 'nominal'],
-            mayoria: MAJORITY_LABELS[v.majorityType || 'simple'],
-            estado: (VOTE_STATUS_META[v.status] || VOTE_STATUS_META.cerrada).label.toUpperCase(),
-            votos: v.voterUids.length,
-            quorum: v.quorumRequired || 1,
-            resultado: v.resultSummary || 'En curso',
-          })),
+    setExportingAll(true);
+    try {
+      await exportStyledWorkbook({
+        fileName: buildCleanExportFileName('Votaciones-Compromisos', 'xlsx'),
+        reportTitle: 'Consolidado de Votaciones y Compromisos CMJ',
+        moduleName: 'Votaciones y Compromisos',
+        generatedBy: actorName,
+        includeSummarySheet: true,
+        signatures: {
+          scope: 'cmj',
+          roleTerms,
+          publicCouncilors,
+          commissions,
         },
-        {
-          name: 'Compromisos',
-          title: 'Matriz de Compromisos Institucionales',
-          columns: [
-            { key: 'titulo', header: 'Compromiso', type: 'text', minWidth: 32, wrap: true },
-            { key: 'responsable', header: 'Responsable', type: 'text', minWidth: 22 },
-            { key: 'estado', header: 'Estado', type: 'text', minWidth: 14 },
-            { key: 'avance', header: 'Avance', type: 'percent', minWidth: 12 },
-            { key: 'limite', header: 'Fecha límite', type: 'date', minWidth: 13 },
-          ],
-          rows: commitments.map((c) => ({
-            titulo: c.title,
-            responsable: c.responsibleName,
-            estado: c.status.replace('_', ' ').toUpperCase(),
-            avance: (c.progress ?? 0) / 100,
-            limite: c.dueDate || '',
-          })),
-        },
-      ],
-    });
-    showToast('Libro de Votaciones y Compromisos exportado', 'success');
+        sheets: [
+          {
+            name: 'Votaciones',
+            title: 'Historial de Votaciones Plenarias y Comisiones',
+            columns: [
+              { key: 'titulo', header: 'Moción / Proposición', type: 'text', minWidth: 30, wrap: true },
+              { key: 'ambito', header: 'Ámbito', type: 'text', minWidth: 16 },
+              { key: 'modalidad', header: 'Modalidad', type: 'text', minWidth: 18 },
+              { key: 'mayoria', header: 'Mayoría', type: 'text', minWidth: 20 },
+              { key: 'estado', header: 'Estado', type: 'text', minWidth: 14 },
+              { key: 'votos', header: 'Participantes', type: 'integer', minWidth: 13 },
+              { key: 'quorum', header: 'Quórum req.', type: 'integer', minWidth: 12 },
+              { key: 'resultado', header: 'Dictamen', type: 'text', minWidth: 26, wrap: true },
+            ],
+            rows: votes.map((v) => {
+              const scope = v.voteScope || (v.kind === 'eleccion_cargo' ? 'eleccion_cargo' : 'plenaria');
+              return {
+                titulo: v.title,
+                ambito: VOTE_SCOPE_LABELS[scope],
+                modalidad: MODE_LABELS[v.voteMode || 'nominal'],
+                mayoria: MAJORITY_LABELS[v.majorityType || 'simple'],
+                estado: (VOTE_STATUS_META[v.status] || VOTE_STATUS_META.cerrada).label.toUpperCase(),
+                votos: v.voterUids.length,
+                quorum: v.quorumRequired || 1,
+                resultado: v.resultSummary || 'En curso',
+              };
+            }),
+          },
+          {
+            name: 'Compromisos',
+            title: 'Matriz de Compromisos Institucionales',
+            columns: [
+              { key: 'titulo', header: 'Compromiso', type: 'text', minWidth: 32, wrap: true },
+              { key: 'origen', header: 'Origen', type: 'text', minWidth: 16 },
+              { key: 'responsable', header: 'Responsable', type: 'text', minWidth: 22 },
+              { key: 'estado', header: 'Estado', type: 'text', minWidth: 14 },
+              { key: 'avance', header: 'Avance', type: 'percent', minWidth: 12 },
+              { key: 'limite', header: 'Fecha límite', type: 'date', minWidth: 13 },
+            ],
+            rows: commitments.map((c) => ({
+              titulo: c.title,
+              origen: c.origin === 'comision' ? 'Comisión' : c.origin === 'mesa_directiva' ? 'Mesa Directiva' : 'Plenaria',
+              responsable: c.responsibleName,
+              estado: c.status.replace('_', ' ').toUpperCase(),
+              avance: (c.progress ?? 0) / 100,
+              limite: c.dueDate || '',
+            })),
+          },
+        ],
+      });
+      showToast('Libro de Votaciones y Compromisos exportado', 'success');
+    } catch {
+      showToast('No se pudo exportar el consolidado a Excel', 'error');
+    } finally {
+      setExportingAll(false);
+    }
   };
 
   const formatCountdown = (targetIso?: string) => {
@@ -554,6 +515,15 @@ export function VotesAndCommitmentsModule({
   return (
     <div className="space-y-6">
       <ConfettiBurst active={confettiActive} />
+
+      {isTechAdmin && (
+        <div className="rounded-2xl border border-violet-200 dark:border-violet-900/60 bg-violet-50/80 dark:bg-violet-950/30 p-4 flex items-center gap-3 no-print">
+          <ShieldAlert className="h-5 w-5 text-violet-700 dark:text-violet-400 shrink-0" />
+          <p className="text-xs font-semibold text-violet-900 dark:text-violet-100">
+            Rol Administrador técnico: puedes supervisar el escrutinio y la trazabilidad operativa, sin derecho a voto en mociones ni elecciones del CMJ.
+          </p>
+        </div>
+      )}
 
       {openPendingVotes.length > 0 && (
         <div className="rounded-2xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/80 dark:bg-emerald-950/30 p-4 flex items-center gap-3 no-print">
@@ -575,28 +545,30 @@ export function VotesAndCommitmentsModule({
             <div>
               <h2 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
                 <Vote className="h-5 w-5 text-emerald-700 dark:text-emerald-400" />
-                Votaciones de Plenaria y Escrutinio
+                Sistema Unificado de Votaciones y Escrutinio
               </h2>
               <p className="text-xs text-slate-500">
-                Modalidad nominal, secreta o mano alzada, mayoría reglamentaria y escrutinio en tiempo real.
+                Plenarias, acuerdos de comisión y elecciones de cargos bajo mayoría reglamentaria y control público.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
+                disabled={exportingAll}
                 onClick={handleExportAllVotesWorkbook}
-                className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-3.5 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 cursor-pointer whitespace-nowrap"
+                className="min-h-[44px] sm:min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-3.5 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 disabled:opacity-60 cursor-pointer whitespace-nowrap"
               >
-                <FileSpreadsheet className="h-3.5 w-3.5" /> Consolidado Excel
+                <FileSpreadsheet className="h-3.5 w-3.5" />
+                {exportingAll ? 'Generando...' : 'Consolidado Excel'}
               </button>
               {canCreateVote ? (
                 <button
                   type="button"
                   onClick={() => setShowCreateForm((v) => !v)}
-                  className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800 cursor-pointer whitespace-nowrap"
+                  className="min-h-[44px] sm:min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800 cursor-pointer whitespace-nowrap"
                 >
                   <Plus className="h-4 w-4" />
-                  {showCreateForm ? 'Cerrar formulario' : 'Abrir votación'}
+                  {showCreateForm ? 'Cerrar asistente' : 'Nueva votación'}
                 </button>
               ) : (
                 <PermissionDeniedBanner
@@ -609,295 +581,16 @@ export function VotesAndCommitmentsModule({
           </div>
 
           {canCreateVote && showCreateForm && (
-            <form
-              onSubmit={handleCreateVote}
-              className="rounded-2xl border border-emerald-200 dark:border-emerald-900/50 bg-emerald-50/40 dark:bg-slate-950 p-4 space-y-3"
-            >
-              {/* Tipo de votación: General vs Elección de Cargo */}
-              <div className="flex flex-wrap items-center justify-between gap-3 pb-2 border-b border-emerald-200/70 dark:border-emerald-900/40">
-                <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1">
-                  <button
-                    type="button"
-                    onClick={() => setVoteKind('general')}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
-                      voteKind === 'general'
-                        ? 'bg-emerald-700 text-white'
-                        : 'text-slate-600 dark:text-slate-300'
-                    }`}
-                  >
-                    Votación general
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setVoteKind('eleccion_cargo');
-                      if (!voteTitle.trim()) {
-                        setVoteTitle(`Elección de ${targetRole}`);
-                      }
-                    }}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
-                      voteKind === 'eleccion_cargo'
-                        ? 'bg-emerald-700 text-white'
-                        : 'text-slate-600 dark:text-slate-300'
-                    }`}
-                  >
-                    <Award className="h-3.5 w-3.5" />
-                    Elección de cargo
-                  </button>
-                </div>
-
-                {voteKind === 'eleccion_cargo' && (
-                  <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={!allowSelfVote}
-                      onChange={(e) => setAllowSelfVote(!e.target.checked)}
-                      className="h-4 w-4 accent-emerald-600"
-                    />
-                    <span>Impedir autovoto (candidatos no votan por sí mismos)</span>
-                  </label>
-                )}
-              </div>
-
-              {voteKind === 'eleccion_cargo' && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl border border-emerald-200/70 dark:border-emerald-900/50 bg-white/80 dark:bg-slate-900/70 p-3">
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-                      Cargo a elegir *
-                    </label>
-                    <select
-                      aria-label="Cargo a elegir"
-                      value={targetRole}
-                      onChange={(e) => {
-                        const nextRole = e.target.value as ElectiveRoleLabel;
-                        setTargetRole(nextRole);
-                        if (!voteTitle.trim() || voteTitle.startsWith('Elección de ')) {
-                          setVoteTitle(`Elección de ${nextRole}`);
-                        }
-                      }}
-                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold"
-                    >
-                      {ELECTIVE_ROLE_OPTIONS.map((opt) => (
-                        <option key={opt.roleLabel} value={opt.roleLabel}>
-                          {opt.roleLabel}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  {requiresCommissionForRole(targetRole) && (
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-                        Comisión a coordinar *
-                      </label>
-                      <select
-                        aria-label="Comisión a coordinar"
-                        value={targetCommissionId}
-                        onChange={(e) => setTargetCommissionId(e.target.value)}
-                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold"
-                      >
-                        <option value="">Selecciona una comisión...</option>
-                        {commissions.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            Comisión {c.number}: {c.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                <input
-                  type="text"
-                  required
-                  value={voteTitle}
-                  onChange={(e) => setVoteTitle(e.target.value)}
-                  placeholder={
-                    voteKind === 'eleccion_cargo'
-                      ? `Ej. Elección de ${targetRole} 2026`
-                      : 'Proposición o acuerdo a votar'
-                  }
-                  className="lg:col-span-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2.5 text-sm"
-                />
-                <select
-                  aria-label="Modalidad de votación"
-                  value={voteMode}
-                  onChange={(e) => setVoteMode(e.target.value as VoteMode)}
-                  className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2.5 text-sm"
-                >
-                  <option value="nominal">Votación Nominal (pública)</option>
-                  <option value="secreto">Votación Secreta (anónima)</option>
-                  <option value="mano_alzada">Mano Alzada (plenario)</option>
-                </select>
-                <select
-                  aria-label="Tipo de mayoría"
-                  value={majorityType}
-                  onChange={(e) => setMajorityType(e.target.value as MajorityType)}
-                  className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2.5 text-sm"
-                >
-                  <option value="simple">Mayoría simple</option>
-                  <option value="absoluta">Mayoría absoluta (50%+1)</option>
-                  <option value="dos_tercios">Mayoría calificada (2/3)</option>
-                  <option value="unanimidad">Unanimidad (100%)</option>
-                </select>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-                {voteKind === 'eleccion_cargo' ? (
-                  <div className="sm:col-span-5 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                        Candidatos postulados ({selectedCandidateUids.length}) + {BLANK_VOTE_OPTION}
-                      </span>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedCandidateUids(activeCouncilors.map((c) => c.uid))}
-                          className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
-                        >
-                          Todos
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setSelectedCandidateUids([])}
-                          className="text-[11px] font-semibold text-slate-500 hover:underline cursor-pointer"
-                        >
-                          Limpiar
-                        </button>
-                      </div>
-                    </div>
-                    <div className="max-h-36 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2 space-y-1">
-                      {activeCouncilors.map((c) => {
-                        const checked = selectedCandidateUids.includes(c.uid);
-                        return (
-                          <label
-                            key={c.uid}
-                            className={`flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs cursor-pointer transition-colors ${
-                              checked
-                                ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-200 font-semibold'
-                                : 'hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-700 dark:text-slate-300'
-                            }`}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={(e) =>
-                                setSelectedCandidateUids((prev) =>
-                                  e.target.checked
-                                    ? [...prev, c.uid]
-                                    : prev.filter((id) => id !== c.uid)
-                                )
-                              }
-                              className="h-3.5 w-3.5 accent-emerald-600 shrink-0"
-                            />
-                            <AvatarBadge
-                              name={c.fullName}
-                              photoUrl={c.photoUrl}
-                              thumbUrl={c.photoThumbUrl}
-                              size="xs"
-                            />
-                            <span className="truncate flex-1">{c.fullName}</span>
-                            <span className="text-[10px] text-slate-400 shrink-0">{c.roleLabel}</span>
-                          </label>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ) : (
-                  <div className="sm:col-span-5 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-semibold text-slate-500">
-                        Opciones (1 por línea)
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setOptionsText('Sí\nNo\nAbstención\nEn blanco')}
-                        className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
-                      >
-                        Plantilla estándar
-                      </button>
-                    </div>
-                    <textarea
-                      rows={3}
-                      value={optionsText}
-                      onChange={(e) => setOptionsText(e.target.value)}
-                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs"
-                    />
-                  </div>
-                )}
-
-                <div className="sm:col-span-5 space-y-2">
-                  <input
-                    type="text"
-                    value={voteDesc}
-                    onChange={(e) => setVoteDesc(e.target.value)}
-                    placeholder="Contexto breve o número de proposición"
-                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs"
-                  />
-                  <div className="grid grid-cols-2 gap-2">
-                    <select
-                      aria-label="Sesión vinculada"
-                      value={sessionId}
-                      onChange={(e) => setSessionId(e.target.value)}
-                      className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 text-xs"
-                    >
-                      <option value="">Sin sesión vinculada</option>
-                      {sessions.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.dateIso} · {s.title}
-                        </option>
-                      ))}
-                    </select>
-                    <div className="flex items-center gap-1.5 text-xs">
-                      <span className="text-slate-500 shrink-0">Quórum:</span>
-                      <input
-                        type="number"
-                        min={1}
-                        max={100}
-                        value={quorumReq}
-                        onChange={(e) => setQuorumReq(Number(e.target.value))}
-                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 text-xs font-mono-num"
-                      />
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <input
-                      type="datetime-local"
-                      title="Apertura programada en hora Colombia (opcional)"
-                      value={opensAt}
-                      onChange={(e) => setOpensAt(e.target.value)}
-                      className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-[11px]"
-                    />
-                    <input
-                      type="datetime-local"
-                      title="Cierre programado en hora Colombia (opcional)"
-                      value={closesAt}
-                      onChange={(e) => setClosesAt(e.target.value)}
-                      className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-[11px]"
-                    />
-                  </div>
-                </div>
-
-                <div className="sm:col-span-2 flex items-end">
-                  <button
-                    type="submit"
-                    className="w-full min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2.5 text-xs font-semibold text-white hover:bg-emerald-800 cursor-pointer whitespace-nowrap"
-                  >
-                    <Plus className="h-4 w-4" /> Publicar
-                  </button>
-                </div>
-              </div>
-
-              {linkedSessionObj && !linkedSessionQuorumMet && (
-                <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-700 dark:text-amber-400">
-                  <ShieldAlert className="h-4 w-4" />
-                  Advertencia: la sesión seleccionada tiene {linkedSessionPresent}/
-                  {linkedSessionObj.quorumRequired || 1} presentes (sin quórum aún).
-                </p>
-              )}
-            </form>
+            <VoteCreateWizard
+              uid={uid}
+              actorName={actorName}
+              actorRoleLabel={actorRoleLabel}
+              commissions={commissions}
+              sessions={sessions}
+              activeCouncilors={activeCouncilors}
+              onCreated={() => setShowCreateForm(false)}
+              onCancel={() => setShowCreateForm(false)}
+            />
           )}
 
           <DataToolbar
@@ -906,7 +599,7 @@ export function VotesAndCommitmentsModule({
               setVoteSearch(v);
               setPage(1);
             }}
-            searchPlaceholder="Buscar votación o proposición..."
+            searchPlaceholder="Buscar votación, cargo o proposición..."
           >
             <select
               aria-label="Filtrar estado de votación"
@@ -917,9 +610,41 @@ export function VotesAndCommitmentsModule({
               }}
               className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs"
             >
-              <option value="todas">Todas</option>
+              <option value="todas">Todos los estados</option>
+              <option value="programada">Programadas</option>
               <option value="abierta">Abiertas</option>
+              <option value="en_escrutinio">En escrutinio</option>
               <option value="cerrada">Cerradas</option>
+              <option value="empate">Empates</option>
+              <option value="sin_resultado">Sin resultado</option>
+            </select>
+            <select
+              aria-label="Filtrar ámbito de votación"
+              value={voteScopeFilter}
+              onChange={(e) => {
+                setVoteScopeFilter(e.target.value as typeof voteScopeFilter);
+                setPage(1);
+              }}
+              className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs"
+            >
+              <option value="todos">Todos los ámbitos</option>
+              <option value="plenaria">Plenaria CMJ</option>
+              <option value="comision">De Comisión</option>
+              <option value="eleccion_cargo">Elección de Cargo</option>
+            </select>
+            <select
+              aria-label="Filtrar modalidad de votación"
+              value={voteModeFilter}
+              onChange={(e) => {
+                setVoteModeFilter(e.target.value as typeof voteModeFilter);
+                setPage(1);
+              }}
+              className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs"
+            >
+              <option value="todas">Todas las modalidades</option>
+              <option value="nominal">Nominal</option>
+              <option value="secreto">Secreta</option>
+              <option value="mano_alzada">Mano alzada</option>
             </select>
           </DataToolbar>
         </div>
@@ -928,7 +653,7 @@ export function VotesAndCommitmentsModule({
           <EmptyState
             icon={Vote}
             title="Sin votaciones coincidentes"
-            description="Ajusta el filtro o convoca una nueva votación de plenaria."
+            description="Ajusta los filtros o abre una nueva votación desde el asistente."
           />
         ) : (
           <div className="space-y-4">
@@ -938,40 +663,62 @@ export function VotesAndCommitmentsModule({
                 const alreadyVoted = v.voterUids.includes(uid);
                 const quorumMet = totalVotes >= (v.quorumRequired || 1);
                 const countdown =
-                  v.status === 'abierta' ? formatCountdown(v.closesAt || v.deadline) : null;
+                  v.status === 'abierta'
+                    ? formatCountdown(v.closesAt || v.deadline)
+                    : v.status === 'programada'
+                    ? formatCountdown(v.opensAt)
+                    : null;
                 const linkedSess = v.sessionId
                   ? sessions.find((s) => s.id === v.sessionId)
                   : null;
                 const mode = v.voteMode || 'nominal';
                 const statusMeta = VOTE_STATUS_META[v.status] || VOTE_STATUS_META.cerrada;
                 const isElection = v.kind === 'eleccion_cargo';
+                const resolvedScope: VoteScope =
+                  v.voteScope || (isElection ? 'eleccion_cargo' : 'plenaria');
+                const scopeCommName = v.commissionId
+                  ? commissions.find((c) => c.id === v.commissionId)?.name
+                  : undefined;
                 const linkedTerm = isElection
                   ? roleTerms.find((t) => t.electedByVoteId === v.id)
                   : undefined;
                 const targetCommName = v.targetCommissionId
                   ? commissions.find((c) => c.id === v.targetCommissionId)?.name
                   : undefined;
-                const canReopenThis =
-                  v.status === 'cerrada' && !isElection;
+                const isLockedClosed = ['cerrada', 'empate', 'sin_resultado'].includes(v.status);
+                const isRoleEligible =
+                  canCastAnyVote &&
+                  (!v.eligibleRoles?.length || v.eligibleRoles.includes(actorRoleLabel));
+                const linkedActa = actas.find(
+                  (a) =>
+                    (Array.isArray(a.linkedVoteIds) && a.linkedVoteIds.includes(v.id)) ||
+                    (Boolean(v.sessionId) && a.sessionId === v.sessionId)
+                );
 
                 return (
-                  <div key={v.id} className="cmj-card p-6 space-y-4">
+                  <div key={v.id} className="cmj-card p-5 sm:p-6 space-y-4">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
                           <span className={`rounded-md px-2 py-0.5 ${statusMeta.badgeClass}`}>
                             {statusMeta.label}
                           </span>
+                          <span className="rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 px-2 py-0.5">
+                            {VOTE_SCOPE_LABELS[resolvedScope]}
+                            {resolvedScope === 'comision' && scopeCommName
+                              ? ` · ${scopeCommName}`
+                              : ''}
+                          </span>
                           {isElection && v.targetRole && (
                             <span className="inline-flex items-center gap-1 rounded-md bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-cyan-300 px-2 py-0.5">
                               <Award className="h-3 w-3" />
-                              Elección: {v.targetRole}
+                              {v.targetRole}
                               {targetCommName ? ` (${targetCommName})` : ''}
                             </span>
                           )}
                           {v.parentVoteId && (
                             <span className="rounded-md bg-purple-50 dark:bg-purple-950/50 text-purple-700 dark:text-purple-300 px-2 py-0.5">
-                              2.ª vuelta (desempate)
+                              2.ª vuelta
                             </span>
                           )}
                           {isElection && v.allowSelfVote === false && (
@@ -999,12 +746,18 @@ export function VotesAndCommitmentsModule({
                           </span>
                           {countdown && (
                             <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400">
-                              <Clock className="h-3 w-3" /> {countdown}
+                              <Clock className="h-3 w-3" />
+                              {v.status === 'programada' ? `Abre en ${countdown}` : countdown}
                             </span>
                           )}
                           {linkedSess && (
                             <span className="text-emerald-700 dark:text-emerald-400 font-sans">
                               Sesión: {linkedSess.title}
+                            </span>
+                          )}
+                          {linkedActa && (
+                            <span className="rounded-md bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-900 px-2 py-0.5 font-mono-num text-[10px] font-bold text-emerald-800 dark:text-emerald-300">
+                              Acta: {linkedActa.consecutive}
                             </span>
                           )}
                         </div>
@@ -1013,10 +766,20 @@ export function VotesAndCommitmentsModule({
                       <div className="flex items-center gap-1 shrink-0">
                         <button
                           type="button"
+                          onClick={() => setAuditVoteTarget(v)}
+                          title="Ver bitácora de votación"
+                          aria-label="Ver bitácora de votación"
+                          className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                        >
+                          <History className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={exportingVoteId === v.id}
                           onClick={() => handleExportVoteExcel(v)}
                           title="Exportar escrutinio a Excel"
                           aria-label="Exportar escrutinio a Excel"
-                          className="rounded-lg p-1.5 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 cursor-pointer"
+                          className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg p-1.5 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 disabled:opacity-50 cursor-pointer"
                         >
                           <FileSpreadsheet className="h-4 w-4" />
                         </button>
@@ -1025,11 +788,11 @@ export function VotesAndCommitmentsModule({
                           onClick={() => setPrintableVote(v)}
                           title="Imprimir acta de resultados"
                           aria-label="Imprimir acta de resultados"
-                          className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                          className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                         >
                           <Printer className="h-4 w-4" />
                         </button>
-                        {canEditVote && (
+                        {canEditVote && !isLockedClosed && (
                           <button
                             type="button"
                             onClick={() =>
@@ -1039,26 +802,9 @@ export function VotesAndCommitmentsModule({
                             }
                             title="Editar votación"
                             aria-label="Editar votación"
-                            className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-emerald-700 cursor-pointer"
+                            className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-emerald-700 cursor-pointer"
                           >
                             <Edit3 className="h-4 w-4" />
-                          </button>
-                        )}
-                        {canCloseVote && (v.status === 'abierta' || canReopenThis) && (
-                          <button
-                            type="button"
-                            onClick={() => handleToggleVoteStatus(v)}
-                            title={v.status === 'abierta' ? 'Cerrar votación' : 'Reabrir votación'}
-                            aria-label={
-                              v.status === 'abierta' ? 'Cerrar votación' : 'Reabrir votación'
-                            }
-                            className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                          >
-                            {v.status === 'abierta' ? (
-                              <Lock className="h-4 w-4" />
-                            ) : (
-                              <Unlock className="h-4 w-4" />
-                            )}
                           </button>
                         )}
                         {canDeleteVote && (
@@ -1067,13 +813,82 @@ export function VotesAndCommitmentsModule({
                             onClick={() => setDeleteVoteTarget(v)}
                             title="Eliminar votación"
                             aria-label="Eliminar votación"
-                            className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                            className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
                           >
                             <Trash2 className="h-4 w-4" />
                           </button>
                         )}
                       </div>
                     </div>
+
+                    {/* Acciones de flujo de estado */}
+                    {canCloseVote && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        {v.status === 'programada' && (
+                          <button
+                            type="button"
+                            onClick={() => handleSetVoteStatus(v, 'abierta')}
+                            className="min-h-[34px] inline-flex items-center gap-1 rounded-xl bg-emerald-700 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-800 cursor-pointer"
+                          >
+                            <Play className="h-3.5 w-3.5" /> Abrir ahora
+                          </button>
+                        )}
+                        {v.status === 'abierta' && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleSetVoteStatus(v, 'en_escrutinio')}
+                              className="min-h-[34px] inline-flex items-center gap-1 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/40 px-3 py-1.5 text-[11px] font-bold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 cursor-pointer"
+                            >
+                              <ClipboardList className="h-3.5 w-3.5" /> Pasar a escrutinio
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleSetVoteStatus(v, 'cerrada')}
+                              className="min-h-[34px] inline-flex items-center gap-1 rounded-xl bg-slate-900 dark:bg-white px-3 py-1.5 text-[11px] font-bold text-white dark:text-slate-900 hover:opacity-90 cursor-pointer"
+                            >
+                              <Lock className="h-3.5 w-3.5" /> Cerrar definitivo
+                            </button>
+                          </>
+                        )}
+                        {v.status === 'en_escrutinio' && (
+                          <button
+                            type="button"
+                            onClick={() => handleSetVoteStatus(v, 'cerrada')}
+                            className="min-h-[34px] inline-flex items-center gap-1 rounded-xl bg-slate-900 dark:bg-white px-3 py-1.5 text-[11px] font-bold text-white dark:text-slate-900 hover:opacity-90 cursor-pointer"
+                          >
+                            <Lock className="h-3.5 w-3.5" /> Cerrar definitivo
+                          </button>
+                        )}
+                        {v.status === 'cerrada' && !isElection && (
+                          <button
+                            type="button"
+                            onClick={() => handleSetVoteStatus(v, 'abierta')}
+                            className="min-h-[34px] inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                          >
+                            <Unlock className="h-3.5 w-3.5" /> Reabrir moción
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Soportes adjuntos */}
+                    {Array.isArray(v.attachments) && v.attachments.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        {v.attachments.map((att) => (
+                          <a
+                            key={att.id || att.url}
+                            href={att.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 hover:underline"
+                          >
+                            <FileText className="h-3 w-3 shrink-0" />
+                            <span className="truncate max-w-[180px]">{att.name}</span>
+                          </a>
+                        ))}
+                      </div>
+                    )}
 
                     {v.resultSummary && (
                       <div
@@ -1100,7 +915,7 @@ export function VotesAndCommitmentsModule({
                           type="button"
                           disabled={creatingRunoffId === v.id}
                           onClick={() => handleCreateRunoff(v)}
-                          className="min-h-[34px] inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 cursor-pointer disabled:opacity-60"
+                          className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 cursor-pointer disabled:opacity-60"
                         >
                           <RotateCcw className="h-3.5 w-3.5" />
                           {creatingRunoffId === v.id ? 'Creando...' : 'Crear desempate'}
@@ -1125,7 +940,7 @@ export function VotesAndCommitmentsModule({
                       </div>
                     )}
 
-                    {editingVoteId === v.id && canEditVote && (
+                    {editingVoteId === v.id && canEditVote && !isLockedClosed && (
                       <div className="rounded-2xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/40 dark:bg-slate-950 p-3.5 space-y-2.5">
                         <input
                           type="text"
@@ -1235,7 +1050,10 @@ export function VotesAndCommitmentsModule({
                                 opt.trim().toLowerCase()
                           );
                           const optionDisabled =
-                            v.status !== 'abierta' || alreadyVoted || isBlockedSelfOption;
+                            v.status !== 'abierta' ||
+                            alreadyVoted ||
+                            isBlockedSelfOption ||
+                            !isRoleEligible;
 
                           return (
                             <div key={opt} className="space-y-1">
@@ -1244,12 +1062,16 @@ export function VotesAndCommitmentsModule({
                                   type="button"
                                   disabled={optionDisabled}
                                   title={
-                                    isBlockedSelfOption
-                                      ? 'El autovoto está deshabilitado en esta elección'
-                                      : undefined
+                                    isTechAdmin
+                                      ? 'Administrador técnico no vota en mociones'
+                                      : !isRoleEligible
+                                        ? 'Tu rol no está habilitado en esta votación'
+                                        : isBlockedSelfOption
+                                          ? 'El autovoto está deshabilitado en esta elección'
+                                          : undefined
                                   }
                                   onClick={() => handleCastVote(v, opt)}
-                                  className="font-semibold text-left text-slate-800 dark:text-slate-100 hover:text-emerald-700 disabled:cursor-default disabled:opacity-70 cursor-pointer inline-flex items-center gap-1.5"
+                                  className="min-h-[32px] font-semibold text-left text-slate-800 dark:text-slate-100 hover:text-emerald-700 disabled:cursor-default disabled:opacity-70 cursor-pointer inline-flex items-center gap-1.5"
                                 >
                                   <span
                                     className="h-2.5 w-2.5 rounded-full inline-block shrink-0"
@@ -1270,9 +1092,11 @@ export function VotesAndCommitmentsModule({
                                 type="button"
                                 disabled={optionDisabled}
                                 title={
-                                  isBlockedSelfOption
-                                    ? 'El autovoto está deshabilitado en esta elección'
-                                    : undefined
+                                  isTechAdmin
+                                    ? 'Administrador técnico no vota en mociones'
+                                    : isBlockedSelfOption
+                                      ? 'El autovoto está deshabilitado en esta elección'
+                                      : undefined
                                 }
                                 onClick={() => handleCastVote(v, opt)}
                                 className="w-full h-3 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden cursor-pointer disabled:cursor-default text-left"
@@ -1294,15 +1118,39 @@ export function VotesAndCommitmentsModule({
                       </div>
                     </div>
 
-                    {alreadyVoted ? (
+                    {totalVotes > 0 && (
+                      <div className="rounded-xl border border-slate-100 dark:border-slate-800/80 bg-slate-50/60 dark:bg-slate-950/40 p-3">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-2">
+                          Comparativa de escrutinio
+                        </p>
+                        <VoteComparisonBarSvg options={v.options} tallies={v.tallies} />
+                      </div>
+                    )}
+
+                    {isTechAdmin ? (
+                      <p className="text-[11px] font-semibold text-violet-700 dark:text-violet-300">
+                        Rol técnico sin voto en mociones ni elecciones.
+                      </p>
+                    ) : alreadyVoted ? (
                       <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 inline-flex items-center gap-1">
                         <CheckCircle2 className="h-3.5 w-3.5" /> Tu voto ya quedó registrado
+                      </p>
+                    ) : !isRoleEligible ? (
+                      <p className="text-[11px] text-slate-500">
+                        Tu cargo ({actorRoleLabel}) no está incluido en los roles habilitados para esta consulta.
                       </p>
                     ) : v.status === 'abierta' ? (
                       <p className="text-[11px] text-slate-500">
                         Haz clic en una barra u opción para emitir tu voto único.
                       </p>
+                    ) : isLockedClosed ? (
+                      <p className="text-[11px] text-slate-500 inline-flex items-center gap-1">
+                        <Lock className="h-3 w-3" /> Votación cerrada: boletas bloqueadas.
+                      </p>
                     ) : null}
+
+                    {/* Control de visibilidad pública (solo Mesa Directiva / votaciones.publicar) */}
+                    {canPublishResults && <VotePublicPublishPanel vote={v} />}
 
                     {mode !== 'secreto' &&
                       v.nominalBallots &&
@@ -1363,12 +1211,20 @@ export function VotesAndCommitmentsModule({
         activeCouncilors={activeCouncilors}
         publicCouncilors={publicCouncilors}
         commitments={commitments}
+        roleTerms={roleTerms}
       />
 
       <PrintableVoteModal
         vote={printableVote}
         publicCouncilors={publicCouncilors}
+        commissions={commissions}
+        roleTerms={roleTerms}
         onClose={() => setPrintableVote(null)}
+      />
+
+      <VoteAuditDrawer
+        vote={auditVoteTarget}
+        onClose={() => setAuditVoteTarget(null)}
       />
 
       <ConfirmDialog

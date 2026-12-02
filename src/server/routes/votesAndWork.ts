@@ -23,6 +23,7 @@ import {
   logServerAudit,
   newId,
   requireAuth,
+  requireLeader,
   requirePermission,
   sendPermissionDenied,
   userHasPermission,
@@ -32,7 +33,14 @@ import {
   computeVoteOutcomeServer,
   handleElectionClosure,
 } from '../services/roleTransitions.ts';
-import type { VoteCandidate } from '../../types/cmj.ts';
+import type {
+  RoleLabel,
+  VoteAttachment,
+  VoteAuditEntry,
+  VoteCandidate,
+  VotePublicVisibility,
+  VoteScope,
+} from '../../types/cmj.ts';
 
 function computeVoteResultSummary(v: {
   options: string[];
@@ -134,6 +142,7 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
         title,
         description,
         kind,
+        voteScope,
         targetRole,
         targetCommissionId,
         candidateUids,
@@ -142,6 +151,8 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
         sessionId,
         voteMode,
         majorityType,
+        eligibleRoles,
+        attachments,
         options,
         quorumRequired,
         opensAt,
@@ -150,6 +161,12 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
       } = req.body || {};
 
       const resolvedKind = kind === 'eleccion_cargo' ? 'eleccion_cargo' : 'general';
+      const resolvedScope: VoteScope =
+        resolvedKind === 'eleccion_cargo'
+          ? 'eleccion_cargo'
+          : voteScope === 'comision'
+            ? 'comision'
+            : 'plenaria';
       const resolvedMode =
         voteMode === 'secreto' || voteMode === 'mano_alzada' ? voteMode : 'nominal';
       const resolvedMajority = ['simple', 'absoluta', 'dos_tercios', 'unanimidad'].includes(
@@ -157,6 +174,25 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
       )
         ? String(majorityType)
         : 'simple';
+
+      const validVotingRoles: RoleLabel[] = [
+        'Presidente',
+        'Vicepresidente',
+        'Secretario',
+        'Consejero Departamental',
+        'Consejero',
+      ];
+      const resolvedEligibleRoles: RoleLabel[] = Array.isArray(eligibleRoles)
+        ? eligibleRoles.filter((r): r is RoleLabel => validVotingRoles.includes(r))
+        : [];
+      const resolvedAttachments: VoteAttachment[] = Array.isArray(attachments)
+        ? attachments
+            .filter(
+              (a: unknown): a is VoteAttachment =>
+                Boolean(a && typeof a === 'object' && typeof (a as VoteAttachment).name === 'string' && typeof (a as VoteAttachment).url === 'string')
+            )
+            .slice(0, 6)
+        : [];
 
       let cleanOpts: string[] = [];
       let resolvedTargetRole = '';
@@ -227,6 +263,21 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
       const tallies: Record<string, number> = {};
       for (const opt of cleanOpts) tallies[opt] = 0;
 
+      const cleanOpensAt = typeof opensAt === 'string' ? opensAt.slice(0, 40) : '';
+      const cleanClosesAt = typeof closesAt === 'string' ? closesAt.slice(0, 40) : '';
+      const opensMs = cleanOpensAt ? Date.parse(cleanOpensAt) : NaN;
+      const initialStatus = !Number.isNaN(opensMs) && opensMs > Date.now() ? 'programada' : 'abierta';
+      const nowIso = new Date().toISOString();
+      const initialAudit: VoteAuditEntry[] = [
+        {
+          at: nowIso,
+          actorUid: req.authUser!.uid,
+          actorName: req.authUser!.fullName,
+          action: initialStatus === 'programada' ? 'Votación programada' : 'Votación abierta',
+          details: `Modalidad: ${resolvedMode} · Mayoría: ${resolvedMajority} · Alcance: ${resolvedScope}`,
+        },
+      ];
+
       const id = newId('vote');
       await db.insert(votes).values({
         id,
@@ -240,6 +291,7 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
           .trim()
           .slice(0, 1000),
         kind: resolvedKind,
+        voteScope: resolvedScope,
         targetRole: resolvedTargetRole,
         targetCommissionId: resolvedTargetCommissionId,
         candidates: resolvedCandidates,
@@ -254,16 +306,24 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
         sessionId: typeof sessionId === 'string' ? sessionId.trim().slice(0, 64) : '',
         voteMode: resolvedMode,
         majorityType: resolvedMajority,
+        eligibleRoles: resolvedEligibleRoles,
+        attachments: resolvedAttachments,
         options: cleanOpts,
         tallies,
         nominalBallots: {},
         voterUids: [],
         quorumRequired: Math.max(1, Number(quorumRequired || 1)),
-        opensAt: typeof opensAt === 'string' ? opensAt.slice(0, 40) : '',
-        closesAt: typeof closesAt === 'string' ? closesAt.slice(0, 40) : '',
-        status: 'abierta',
+        opensAt: cleanOpensAt,
+        closesAt: cleanClosesAt,
+        status: initialStatus,
         resultSummary: '',
-        deadline: String(deadline || closesAt || '').slice(0, 40),
+        deadline: String(deadline || cleanClosesAt || '').slice(0, 40),
+        publicVisibility: 'oculto',
+        publicPublishAt: '',
+        publicPublishedAt: '',
+        publicScheduledByUid: '',
+        publicScheduledByName: '',
+        auditHistory: initialAudit,
         createdByUid: req.authUser!.uid,
       });
 
@@ -271,7 +331,7 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
         req.authUser!,
         resolvedKind === 'eleccion_cargo'
           ? `Abrió elección de cargo (${resolvedTargetRole})`
-          : `Abrió votación (${resolvedMode})`,
+          : `Creó votación (${resolvedMode} · ${resolvedScope})`,
         'Votaciones',
         String(title).trim().slice(0, 180)
       );
@@ -289,6 +349,13 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
       const option = String(req.body?.option || '');
       const me = req.authUser!;
 
+      if (me.roleLabel === 'Administrador técnico') {
+        res.status(403).json({
+          error: 'El perfil Administrador técnico gestiona la plataforma pero no tiene voto en mociones ni elecciones.',
+        });
+        return;
+      }
+
       await closeExpiredVotes();
 
       const txOutcome = await db.transaction(async (tx) => {
@@ -301,7 +368,14 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
 
         const [vote] = await tx.select().from(votes).where(eq(votes.id, id)).limit(1);
         if (!vote || vote.status !== 'abierta') {
-          return { status: 400, error: 'La votación no está abierta.' } as const;
+          return { status: 400, error: 'La votación no está abierta para recibir votos.' } as const;
+        }
+        const allowedRoles = Array.isArray(vote.eligibleRoles) ? vote.eligibleRoles : [];
+        if (allowedRoles.length > 0 && !allowedRoles.includes(me.roleLabel)) {
+          return {
+            status: 403,
+            error: `Solo los roles habilitados (${allowedRoles.join(', ')}) pueden votar en esta moción.`,
+          } as const;
         }
         if (vote.opensAt) {
           const openTs = Date.parse(vote.opensAt);
@@ -361,6 +435,15 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
                 majorityType: vote.majorityType,
               });
 
+        const prevAudit = Array.isArray(vote.auditHistory) ? vote.auditHistory : [];
+        const auditEntry: VoteAuditEntry = {
+          at: new Date().toISOString(),
+          actorUid: vote.voteMode === 'secreto' ? undefined : me.uid,
+          actorName: vote.voteMode === 'secreto' ? 'Consejero habilitado (voto secreto)' : me.fullName,
+          action: 'Voto emitido',
+          details: vote.voteMode === 'secreto' ? 'Papeleta secreta registrada' : `Opción: ${option}`,
+        };
+
         await tx
           .update(votes)
           .set({
@@ -368,6 +451,7 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
             tallies: nextTallies,
             nominalBallots: nextNominal,
             resultSummary: summary,
+            auditHistory: [...prevAudit, auditEntry].slice(-80),
             updatedAt: new Date(),
           })
           .where(eq(votes.id, id));
@@ -562,6 +646,7 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
         }
       }
 
+      const prevAudit = Array.isArray(existing.auditHistory) ? existing.auditHistory : [];
       if (body.status === 'cerrada') {
         const candidateSnapshot: typeof votes.$inferSelect = {
           ...existing,
@@ -576,6 +661,16 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
         patch.winnerName = outcome.winnerName;
         patch.tiedCandidateUids = outcome.tiedCandidateUids;
         patch.resultSummary = outcome.resultSummary;
+        patch.auditHistory = [
+          ...prevAudit,
+          {
+            at: new Date().toISOString(),
+            actorUid: me.uid,
+            actorName: me.fullName,
+            action: `Votación cerrada (${outcome.status})`,
+            details: outcome.resultSummary,
+          },
+        ].slice(-80);
 
         await db.update(votes).set(patch).where(eq(votes.id, id));
 
@@ -631,8 +726,27 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
         return;
       }
 
-      if (body.status === 'abierta') {
-        patch.status = 'abierta';
+      if (body.status === 'abierta' || body.status === 'programada' || body.status === 'en_escrutinio') {
+        patch.status = body.status;
+        patch.auditHistory = [
+          ...prevAudit,
+          {
+            at: new Date().toISOString(),
+            actorUid: me.uid,
+            actorName: me.fullName,
+            action: `Cambio de estado a "${body.status}"`,
+          },
+        ].slice(-80);
+      } else {
+        patch.auditHistory = [
+          ...prevAudit,
+          {
+            at: new Date().toISOString(),
+            actorUid: me.uid,
+            actorName: me.fullName,
+            action: 'Configuración de votación actualizada',
+          },
+        ].slice(-80);
       }
 
       if (existing.kind !== 'eleccion_cargo') {
@@ -653,6 +767,92 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
     }
   });
 
+  // Control exclusivo de publicación pública de resultados (solo Presidente, Vicepresidente, Secretario)
+  app.patch(
+    '/api/votes/:id/publication',
+    requireAuth,
+    requireLeader,
+    requirePermission('votaciones.publicar'),
+    async (req: AuthedRequest, res) => {
+      try {
+        const me = req.authUser!;
+        if (!['Presidente', 'Vicepresidente', 'Secretario'].includes(me.roleLabel)) {
+          res.status(403).json({
+            error: 'Solo Presidente, Vicepresidente o Secretario pueden publicar o programar resultados al portal público.',
+          });
+          return;
+        }
+
+        const id = String(req.params.id);
+        const [existing] = await db.select().from(votes).where(eq(votes.id, id)).limit(1);
+        if (!existing) {
+          res.status(404).json({ error: 'Votación no encontrada.' });
+          return;
+        }
+
+        const rawVis = String(req.body?.visibility || 'oculto') as VotePublicVisibility;
+        if (!['oculto', 'publicado', 'programado'].includes(rawVis)) {
+          res.status(400).json({ error: 'Modo de visibilidad inválido (oculto, publicado, programado).' });
+          return;
+        }
+
+        const rawPublishAt =
+          typeof req.body?.publishAt === 'string' ? req.body.publishAt.trim().slice(0, 48) : '';
+        if (rawVis === 'programado') {
+          const ms = rawPublishAt ? Date.parse(rawPublishAt) : NaN;
+          if (Number.isNaN(ms)) {
+            res.status(400).json({
+              error: 'Indica una fecha y hora válida para programar la publicación.',
+            });
+            return;
+          }
+        }
+
+        const nowIso = new Date().toISOString();
+        const prevAudit = Array.isArray(existing.auditHistory) ? existing.auditHistory : [];
+        const auditAction =
+          rawVis === 'publicado'
+            ? 'Resultados publicados al portal ciudadano'
+            : rawVis === 'programado'
+              ? `Publicación programada para ${rawPublishAt}`
+              : 'Resultados ocultados del portal ciudadano';
+
+        await db
+          .update(votes)
+          .set({
+            publicVisibility: rawVis,
+            publicPublishAt: rawVis === 'programado' ? rawPublishAt : '',
+            publicPublishedAt: rawVis === 'publicado' ? existing.publicPublishedAt || nowIso : '',
+            publicScheduledByUid: me.uid,
+            publicScheduledByName: me.fullName,
+            auditHistory: [
+              ...prevAudit,
+              {
+                at: nowIso,
+                actorUid: me.uid,
+                actorName: me.fullName,
+                action: auditAction,
+              },
+            ].slice(-80),
+            updatedAt: new Date(),
+          })
+          .where(eq(votes.id, id));
+
+        await logServerAudit(
+          me,
+          auditAction,
+          'Transparencia y Votaciones',
+          existing.title
+        );
+
+        res.json({ ok: true, publicVisibility: rawVis, publicPublishAt: rawVis === 'programado' ? rawPublishAt : '' });
+      } catch (error) {
+        console.error('Update vote publication failed:', error);
+        res.status(500).json({ error: 'No fue posible actualizar la publicación pública de resultados.' });
+      }
+    }
+  );
+
   app.delete('/api/votes/:id', requireAuth, requirePermission('votaciones.eliminar'), async (req: AuthedRequest, res) => {
     try {
       const id = String(req.params.id);
@@ -667,17 +867,21 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
 
   app.post('/api/commitments', requireAuth, requirePermission('compromisos.crear'), async (req: AuthedRequest, res) => {
     try {
-      const { title, description, responsibleUid, responsibleName, commissionId, dueDate } =
+      const { title, description, origin, notes, responsibleUid, responsibleName, commissionId, dueDate } =
         req.body || {};
       if (!title || !responsibleUid || !responsibleName) {
         res.status(400).json({ error: 'Completa título y responsable.' });
         return;
       }
+      const cleanOrigin =
+        origin === 'comision' || origin === 'mesa_directiva' ? origin : 'plenaria';
       const id = newId('commt');
       await db.insert(commitments).values({
         id,
         title: String(title).trim().slice(0, 180),
         description: String(description || '').slice(0, 800),
+        origin: cleanOrigin,
+        notes: String(notes || '').trim().slice(0, 1000),
         responsibleUid: String(responsibleUid),
         responsibleName: String(responsibleName).slice(0, 120),
         commissionId: typeof commissionId === 'string' ? commissionId.trim() : '',
@@ -716,12 +920,18 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
       if (typeof body.progress === 'number') {
         patch.progress = Math.max(0, Math.min(100, Math.round(body.progress)));
       }
+      if (typeof body.notes === 'string') {
+        patch.notes = body.notes.trim().slice(0, 1000);
+      }
       if (canEditAll) {
         if (typeof body.title === 'string' && body.title.trim()) {
           patch.title = body.title.trim().slice(0, 180);
         }
         if (typeof body.description === 'string') {
           patch.description = body.description.trim().slice(0, 800);
+        }
+        if (body.origin === 'plenaria' || body.origin === 'comision' || body.origin === 'mesa_directiva') {
+          patch.origin = body.origin;
         }
         if (typeof body.responsibleUid === 'string' && body.responsibleUid.trim()) {
           patch.responsibleUid = body.responsibleUid.trim();

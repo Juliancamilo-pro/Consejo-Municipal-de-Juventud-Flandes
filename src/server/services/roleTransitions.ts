@@ -436,13 +436,26 @@ export async function handleElectionClosure(
 }
 
 /**
- * Cierra automáticamente votaciones cuya fecha límite (closesAt) ya se cumplió.
+ * Activa votaciones programadas cuya fecha de apertura (opensAt) ya llegó
+ * y cierra automáticamente votaciones abiertas cuya fecha límite (closesAt) ya se cumplió.
  */
 export async function closeExpiredVotes(): Promise<number> {
+  const nowMs = Date.now();
+  const scheduledVotes = await db.select().from(votes).where(eq(votes.status, 'programada'));
+  for (const sv of scheduledVotes) {
+    if (!sv.opensAt) continue;
+    const openMs = Date.parse(sv.opensAt);
+    if (!Number.isNaN(openMs) && openMs <= nowMs) {
+      await db
+        .update(votes)
+        .set({ status: 'abierta', updatedAt: new Date() })
+        .where(and(eq(votes.id, sv.id), eq(votes.status, 'programada')));
+    }
+  }
+
   const openVotes = await db.select().from(votes).where(eq(votes.status, 'abierta'));
   if (openVotes.length === 0) return 0;
 
-  const nowMs = Date.now();
   let closedCount = 0;
 
   for (const v of openVotes) {

@@ -1,16 +1,85 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { usePortalTheme } from './theme/ThemeProvider';
 
 export const CMJ_LOGO_SRC =
   '/assets/aistudio/751360231_18083936480402166_5535085692637315625_n__1__996feb43.jpg';
 
+function FlandesShieldSvg({ size }: { size: 'sm' | 'md' | 'lg' | 'xl' | 'hero' }) {
+  const isHero = size === 'hero' || size === 'xl';
+  return (
+    <svg
+      viewBox="0 0 120 120"
+      role="img"
+      aria-label="Escudo institucional del Consejo Municipal de Juventudes de Flandes, Tolima"
+      className="h-full w-full select-none"
+    >
+      <defs>
+        <linearGradient id="cmj-shield-bg" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#065f46" />
+          <stop offset="55%" stopColor="#047857" />
+          <stop offset="100%" stopColor="#022c22" />
+        </linearGradient>
+        <linearGradient id="cmj-river" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stopColor="#38bdf8" />
+          <stop offset="100%" stopColor="#0284c7" />
+        </linearGradient>
+      </defs>
+      <rect width="120" height="120" fill="url(#cmj-shield-bg)" />
+      {/* Banda superior tricolor colombiana sutil */}
+      <rect x="0" y="0" width="60" height="8" fill="#fcd116" />
+      <rect x="60" y="0" width="30" height="8" fill="#003893" />
+      <rect x="90" y="0" width="30" height="8" fill="#ce1126" />
+
+      {/* Silueta heráldica de escudo municipal */}
+      <path
+        d="M24 22 H96 V62 C96 86 60 104 60 104 C60 104 24 86 24 62 Z"
+        fill="#022c22"
+        fillOpacity="0.45"
+        stroke="#fcd116"
+        strokeWidth="2.5"
+      />
+      {/* Montañas del Tolima y sol naciente */}
+      <circle cx="60" cy="40" r="10" fill="#fbbf24" fillOpacity="0.92" />
+      <path d="M27 72 L46 47 L60 63 L75 45 L93 72 Z" fill="#10b981" fillOpacity="0.88" />
+      {/* Ondas del río Magdalena */}
+      <path
+        d="M28 76 Q44 70 60 76 T92 76 V84 Q75 94 60 99 Q45 94 28 84 Z"
+        fill="url(#cmj-river)"
+        fillOpacity="0.92"
+      />
+      {isHero && (
+        <text
+          x="60"
+          y="96"
+          textAnchor="middle"
+          fill="#ffffff"
+          fontSize="8.5"
+          fontWeight="800"
+          letterSpacing="1.1"
+        >
+          FLANDES
+        </text>
+      )}
+    </svg>
+  );
+}
+
 export function BrandLogo({
   size = 'md',
+  src,
   className = '',
 }: {
   size?: 'sm' | 'md' | 'lg' | 'xl' | 'hero';
+  src?: string;
   className?: string;
 }) {
+  const { customEmblemUrl } = usePortalTheme();
+  const effectiveSrc = (src || customEmblemUrl || CMJ_LOGO_SRC).trim();
   const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [effectiveSrc]);
 
   const sizeCls =
     size === 'sm'
@@ -23,26 +92,24 @@ export function BrandLogo({
       ? 'w-44 h-44 sm:w-56 sm:h-56 rounded-3xl'
       : 'h-11 w-11 rounded-xl';
 
-  if (failed) {
+  if (failed || !effectiveSrc) {
     return (
       <div
         aria-label="Escudo oficial CMJ Flandes"
-        className={`${sizeCls} aspect-square shrink-0 bg-gradient-to-b from-emerald-700 via-white to-emerald-700 border border-emerald-800/30 flex items-center justify-center shadow-sm ${className}`}
+        className={`${sizeCls} aspect-square shrink-0 overflow-hidden ring-1 ring-emerald-900/20 dark:ring-white/15 shadow-sm ${className}`}
       >
-        <span className="rounded-lg bg-emerald-800 px-2 py-0.5 text-xs font-extrabold tracking-tight text-white">
-          CMJ
-        </span>
+        <FlandesShieldSvg size={size} />
       </div>
     );
   }
 
   return (
     <div
-      className={`${sizeCls} aspect-square shrink-0 overflow-hidden bg-emerald-800 ring-1 ring-slate-900/10 dark:ring-white/15 shadow-sm ${className}`}
+      className={`${sizeCls} aspect-square shrink-0 overflow-hidden bg-emerald-900 ring-1 ring-slate-900/10 dark:ring-white/15 shadow-sm ${className}`}
     >
       <img
-        src={CMJ_LOGO_SRC}
-        alt="Consejo Municipal de Juventudes de Flandes"
+        src={effectiveSrc}
+        alt="Escudo Consejo Municipal de Juventudes de Flandes, Tolima"
         onError={() => setFailed(true)}
         referrerPolicy="no-referrer"
         className="h-full w-full object-cover object-center select-none"

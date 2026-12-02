@@ -152,16 +152,20 @@ export function ChatModule({
   const handleErrorToast = useCallback((msg: string) => showToast(msg, 'error'), [showToast]);
 
   return (
-    <div className="cmj-card overflow-hidden h-[calc(100dvh-9.5rem)] lg:h-[calc(100dvh-7.5rem)] min-h-[480px] flex relative">
+    <div
+      data-cmj-chat-root
+      className="cmj-card overflow-hidden rounded-2xl sm:rounded-3xl h-[calc(100dvh-8.75rem)] lg:h-[calc(100dvh-6.75rem)] min-h-[500px] flex relative bg-[var(--cmj-surface)]"
+    >
       {/* Sidebar */}
       <div
         className={`${
           chat.selectedRoom ? 'hidden lg:block' : 'block w-full'
-        } lg:w-80 shrink-0 h-full`}
+        } lg:w-[336px] xl:w-[356px] shrink-0 h-full`}
       >
         {chat.loadingRooms && chat.rooms.length === 0 ? (
-          <div className="h-full flex items-center justify-center">
+          <div className="h-full flex flex-col items-center justify-center gap-2.5 border-r border-[var(--cmj-border)] bg-[var(--cmj-surface)]">
             <Loader2 className="h-6 w-6 animate-spin text-emerald-600" />
+            <p className="text-xs font-medium text-[var(--cmj-text-muted)]">Cargando salas...</p>
           </div>
         ) : (
           <ChatSidebar
@@ -348,16 +352,36 @@ export function ChatModule({
           )}
         </div>
       ) : (
-        <div className="hidden lg:flex flex-1 flex-col items-center justify-center text-center p-8 space-y-3 bg-[var(--cmj-bg)]">
-          <div className="h-14 w-14 rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400 flex items-center justify-center">
-            <MessageCircle className="h-7 w-7" />
+        <div className="hidden lg:flex flex-1 flex-col items-center justify-center text-center p-10 bg-slate-50/70 dark:bg-slate-950/50">
+          <div className="max-w-md w-full rounded-2xl border border-[var(--cmj-border)] bg-[var(--cmj-surface)] p-8 space-y-5">
+            <div className="h-14 w-14 mx-auto rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/80 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-400 flex items-center justify-center">
+              <MessageCircle className="h-7 w-7" />
+            </div>
+            <div className="space-y-1.5">
+              <h3 className="text-base font-extrabold text-[var(--cmj-text)] text-balance">
+                Chat Interno CMJ Flandes
+              </h3>
+              <p className="text-xs leading-relaxed text-[var(--cmj-text-muted)]">
+                Selecciona una sala de comisión, el canal general, un grupo de trabajo o inicia una conversación privada con otros consejeros.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setNewChatOpen(true)}
+                className="min-h-[40px] px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap"
+              >
+                Nuevo chat 1 a 1
+              </button>
+              <button
+                type="button"
+                onClick={() => setNewGroupOpen(true)}
+                className="min-h-[40px] px-4 py-2 rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] hover:bg-slate-200/70 dark:hover:bg-slate-800 text-[var(--cmj-text)] text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap"
+              >
+                Crear / unirse a grupo
+              </button>
+            </div>
           </div>
-          <h3 className="text-base font-extrabold text-[var(--cmj-text)]">
-            Chat Interno CMJ Flandes
-          </h3>
-          <p className="text-xs text-[var(--cmj-text-muted)] max-w-sm">
-            Selecciona una sala de comisión, el canal general, un grupo de trabajo o inicia una conversación privada 1 a 1.
-          </p>
         </div>
       )}
 

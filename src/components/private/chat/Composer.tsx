@@ -212,6 +212,10 @@ export function Composer({
     (p) => p.status === 'uploading' || p.status === 'processing'
   );
   useBusyActivityGuard('chat-composer-busy', recordingVoice || hasActiveUpload);
+  useBusyActivityGuard(
+    'chat-composer-typing',
+    text.trim().length > 0 || Boolean(editingMessage)
+  );
 
   useEffect(() => {
     return registerDraftFlusher('chat-composer-draft', () => {
@@ -758,7 +762,7 @@ export function Composer({
         const dropped = Array.from(e.dataTransfer.files || []);
         if (dropped.length > 0) setStagedFiles(dropped.slice(0, 8));
       }}
-      className={`relative border-t border-[var(--cmj-border)] bg-[var(--cmj-surface)] p-2.5 sm:p-3 space-y-2 transition-colors ${
+      className={`relative border-t border-[var(--cmj-border)] bg-[var(--cmj-surface)]/95 backdrop-blur-sm px-2.5 sm:px-4 py-2.5 sm:py-3 space-y-2 transition-colors ${
         draggingOver ? 'ring-2 ring-inset ring-emerald-500 bg-emerald-50/40 dark:bg-emerald-950/20' : ''
       }`}
     >
@@ -815,25 +819,33 @@ export function Composer({
       {/* Reply or Edit Context Banner */}
       {(replyingTo || editingMessage) && (
         <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] px-3 py-2 text-xs">
-          <div className="flex items-center gap-2 min-w-0">
-            {editingMessage ? (
-              <Pencil className="h-3.5 w-3.5 text-amber-600 shrink-0" />
-            ) : (
-              <Reply className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" />
-            )}
-            <div className="min-w-0">
-              <p className="font-bold truncate">
-                {editingMessage
-                  ? 'Editando mensaje'
-                  : `Respondiendo a ${replyingTo?.senderName}`}
-              </p>
-              <p className="text-[11px] text-[var(--cmj-text-muted)] truncate">
-                {editingMessage
-                  ? editingMessage.body
-                  : replyingTo?.viewOnce
-                  ? 'Mensaje para ver una vez'
-                  : replyingTo?.body || 'Archivo adjunto'}
-              </p>
+          <div className="flex items-stretch gap-2.5 min-w-0 flex-1">
+            <span
+              aria-hidden="true"
+              className={`w-0.5 rounded-full shrink-0 ${
+                editingMessage ? 'bg-amber-500' : 'bg-emerald-600'
+              }`}
+            />
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              {editingMessage ? (
+                <Pencil className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+              ) : (
+                <Reply className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" />
+              )}
+              <div className="min-w-0 flex-1">
+                <p className="font-bold truncate">
+                  {editingMessage
+                    ? 'Editando mensaje'
+                    : `Respondiendo a ${replyingTo?.senderName}`}
+                </p>
+                <p className="text-[11px] text-[var(--cmj-text-muted)] truncate">
+                  {editingMessage
+                    ? editingMessage.body
+                    : replyingTo?.viewOnce
+                    ? 'Mensaje para ver una vez'
+                    : replyingTo?.body || 'Archivo adjunto'}
+                </p>
+              </div>
             </div>
           </div>
           <button
@@ -847,7 +859,7 @@ export function Composer({
               }
             }}
             aria-label="Cancelar"
-            className="h-7 w-7 rounded-lg flex items-center justify-center hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer shrink-0"
+            className="h-8 w-8 rounded-lg flex items-center justify-center hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer shrink-0 transition-colors"
           >
             <X className="h-4 w-4" />
           </button>
@@ -977,251 +989,261 @@ export function Composer({
         />
       ) : (
         <div className="flex items-end gap-1.5 sm:gap-2">
-          {/* Botón Adjuntar (+) */}
-          {!editingMessage && (
-            <div ref={attachMenuRef} className="relative shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  setAttachMenuOpen((v) => !v);
-                  setEmojiOpen(false);
-                  setQuickRepliesOpen(false);
-                }}
-                aria-label="Adjuntar archivo o contenido"
-                title="Adjuntar foto, video, documento, encuesta o ubicación"
-                className="min-h-[44px] min-w-[44px] sm:min-h-[40px] sm:min-w-[40px] rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] hover:bg-slate-200 dark:hover:bg-slate-800 flex items-center justify-center text-[var(--cmj-text)] cursor-pointer"
-              >
-                <Plus className={`h-4 w-4 transition-transform ${attachMenuOpen ? 'rotate-45' : ''}`} />
-              </button>
+          <div className="flex-1 min-w-0 flex items-end gap-1 rounded-2xl border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)]/75 p-1.5 focus-within:ring-2 focus-within:ring-emerald-600/35 focus-within:border-emerald-600 transition-all">
+            {/* Botón Adjuntar (+) */}
+            {!editingMessage && (
+              <div ref={attachMenuRef} className="relative shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAttachMenuOpen((v) => !v);
+                    setEmojiOpen(false);
+                    setQuickRepliesOpen(false);
+                  }}
+                  aria-label="Adjuntar archivo o contenido"
+                  title="Adjuntar foto, video, documento, encuesta o ubicación"
+                  className={`min-h-[44px] min-w-[44px] sm:min-h-[38px] sm:min-w-[38px] rounded-xl flex items-center justify-center cursor-pointer transition-colors ${
+                    attachMenuOpen
+                      ? 'bg-emerald-700 text-white'
+                      : 'hover:bg-[var(--cmj-surface)] text-[var(--cmj-text-muted)] hover:text-[var(--cmj-text)]'
+                  }`}
+                >
+                  <Plus className={`h-4 w-4 transition-transform ${attachMenuOpen ? 'rotate-45' : ''}`} />
+                </button>
 
-              {attachMenuOpen && (
-                <div className="absolute bottom-full left-0 mb-2 z-40 w-60 rounded-2xl border border-[var(--cmj-border)] bg-[var(--cmj-surface)] shadow-xl p-1.5 space-y-0.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAttachMenuOpen(false);
-                      mediaInputRef.current?.click();
-                    }}
-                    className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold hover:bg-[var(--cmj-surface-muted)] cursor-pointer text-left"
-                  >
-                    <ImageIcon className="h-4 w-4 text-emerald-600" />
-                    Fotos o videos
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAttachMenuOpen(false);
-                      docInputRef.current?.click();
-                    }}
-                    className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold hover:bg-[var(--cmj-surface-muted)] cursor-pointer text-left"
-                  >
-                    <FileText className="h-4 w-4 text-blue-600" />
-                    Documentos (PDF / Office)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAttachMenuOpen(false);
-                      audioInputRef.current?.click();
-                    }}
-                    className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold hover:bg-[var(--cmj-surface-muted)] cursor-pointer text-left"
-                  >
-                    <Music2 className="h-4 w-4 text-amber-600" />
-                    Archivo de audio
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAttachMenuOpen(false);
-                      cameraInputRef.current?.click();
-                    }}
-                    className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold hover:bg-[var(--cmj-surface-muted)] cursor-pointer text-left sm:hidden"
-                  >
-                    <Camera className="h-4 w-4 text-rose-600" />
-                    Tomar foto (Cámara)
-                  </button>
-
-                  <div className="my-1 border-t border-[var(--cmj-border)]" />
-
-                  {roomType !== 'citizen' && (
+                {attachMenuOpen && (
+                  <div className="absolute bottom-full left-0 mb-3 z-40 w-60 rounded-2xl border border-[var(--cmj-border)] bg-[var(--cmj-surface)] shadow-xl p-1.5 space-y-0.5">
                     <button
                       type="button"
                       onClick={() => {
                         setAttachMenuOpen(false);
-                        setPollOpen(true);
+                        mediaInputRef.current?.click();
                       }}
                       className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold hover:bg-[var(--cmj-surface-muted)] cursor-pointer text-left"
                     >
-                      <BarChart3 className="h-4 w-4 text-teal-600" />
-                      Crear encuesta
+                      <ImageIcon className="h-4 w-4 text-emerald-600" />
+                      Fotos o videos
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAttachMenuOpen(false);
-                      setLocationOpen(true);
-                    }}
-                    className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold hover:bg-[var(--cmj-surface-muted)] cursor-pointer text-left"
-                  >
-                    <MapPin className="h-4 w-4 text-rose-600" />
-                    Compartir ubicación
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAttachMenuOpen(false);
-                      setContactOpen(true);
-                    }}
-                    className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold hover:bg-[var(--cmj-surface-muted)] cursor-pointer text-left"
-                  >
-                    <Contact className="h-4 w-4 text-sky-600" />
-                    Contacto de consejero
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAttachMenuOpen(false);
+                        docInputRef.current?.click();
+                      }}
+                      className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold hover:bg-[var(--cmj-surface-muted)] cursor-pointer text-left"
+                    >
+                      <FileText className="h-4 w-4 text-blue-600" />
+                      Documentos (PDF / Office)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAttachMenuOpen(false);
+                        audioInputRef.current?.click();
+                      }}
+                      className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold hover:bg-[var(--cmj-surface-muted)] cursor-pointer text-left"
+                    >
+                      <Music2 className="h-4 w-4 text-amber-600" />
+                      Archivo de audio
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAttachMenuOpen(false);
+                        cameraInputRef.current?.click();
+                      }}
+                      className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold hover:bg-[var(--cmj-surface-muted)] cursor-pointer text-left sm:hidden"
+                    >
+                      <Camera className="h-4 w-4 text-rose-600" />
+                      Tomar foto (Cámara)
+                    </button>
 
-          {/* Botón Emojis CMJ */}
-          <div className="relative shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                setEmojiOpen((v) => !v);
-                setAttachMenuOpen(false);
-                setQuickRepliesOpen(false);
-              }}
-              aria-label="Insertar emoji CMJ"
-              title="Stickers y emojis CMJ"
-              className="min-h-[44px] min-w-[44px] sm:min-h-[40px] sm:min-w-[40px] rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] hover:bg-slate-200 dark:hover:bg-slate-800 flex items-center justify-center text-[var(--cmj-text)] cursor-pointer"
-            >
-              <Smile className="h-4 w-4" />
-            </button>
-            <EmojiPicker
-              open={emojiOpen}
-              onSelect={insertEmoji}
-              onClose={() => setEmojiOpen(false)}
-              title="Emojis institucionales CMJ"
-            />
-          </div>
+                    <div className="my-1 border-t border-[var(--cmj-border)]" />
 
-          {/* Botón Respuestas Rápidas */}
-          {!editingMessage && quickReplies.length > 0 && (
-            <div ref={quickRepliesRef} className="relative shrink-0">
+                    {roomType !== 'citizen' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAttachMenuOpen(false);
+                          setPollOpen(true);
+                        }}
+                        className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold hover:bg-[var(--cmj-surface-muted)] cursor-pointer text-left"
+                      >
+                        <BarChart3 className="h-4 w-4 text-teal-600" />
+                        Crear encuesta
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAttachMenuOpen(false);
+                        setLocationOpen(true);
+                      }}
+                      className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold hover:bg-[var(--cmj-surface-muted)] cursor-pointer text-left"
+                    >
+                      <MapPin className="h-4 w-4 text-rose-600" />
+                      Compartir ubicación
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAttachMenuOpen(false);
+                        setContactOpen(true);
+                      }}
+                      className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold hover:bg-[var(--cmj-surface-muted)] cursor-pointer text-left"
+                    >
+                      <Contact className="h-4 w-4 text-sky-600" />
+                      Contacto de consejero
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Botón Emojis CMJ */}
+            <div className="relative shrink-0">
               <button
                 type="button"
                 onClick={() => {
-                  setQuickRepliesOpen((v) => !v);
-                  setEmojiOpen(false);
+                  setEmojiOpen((v) => !v);
                   setAttachMenuOpen(false);
+                  setQuickRepliesOpen(false);
                 }}
-                aria-label="Respuestas rápidas"
-                title="Respuestas rápidas institucionales"
-                className={`min-h-[44px] min-w-[44px] sm:min-h-[40px] sm:min-w-[40px] rounded-xl border border-[var(--cmj-border)] flex items-center justify-center cursor-pointer ${
-                  quickRepliesOpen
+                aria-label="Insertar emoji CMJ"
+                title="Stickers y emojis CMJ"
+                className={`min-h-[44px] min-w-[44px] sm:min-h-[38px] sm:min-w-[38px] rounded-xl flex items-center justify-center cursor-pointer transition-colors ${
+                  emojiOpen
                     ? 'bg-emerald-700 text-white'
-                    : 'bg-[var(--cmj-surface-muted)] hover:bg-slate-200 dark:hover:bg-slate-800 text-[var(--cmj-text)]'
+                    : 'hover:bg-[var(--cmj-surface)] text-[var(--cmj-text-muted)] hover:text-[var(--cmj-text)]'
                 }`}
               >
-                <Zap className="h-4 w-4" />
+                <Smile className="h-4 w-4" />
               </button>
-
-              {quickRepliesOpen && (
-                <div className="absolute bottom-full left-0 mb-2 z-40 w-72 max-w-[85vw] rounded-2xl border border-[var(--cmj-border)] bg-[var(--cmj-surface)] shadow-xl p-2 space-y-1 max-h-64 overflow-y-auto">
-                  <p className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
-                    Respuestas rápidas CMJ
-                  </p>
-                  {quickReplies.map((qr) => (
-                    <button
-                      key={qr.id}
-                      type="button"
-                      onClick={() => {
-                        setText((prev) => (prev.trim() ? `${prev.trim()}\n${qr.body}` : qr.body));
-                        setQuickRepliesOpen(false);
-                        window.setTimeout(() => textareaRef.current?.focus(), 0);
-                      }}
-                      className="w-full text-left rounded-xl px-2.5 py-2 hover:bg-[var(--cmj-surface-muted)] cursor-pointer space-y-0.5"
-                    >
-                      <p className="text-xs font-bold text-[var(--cmj-text)]">{qr.label}</p>
-                      <p className="text-[11px] text-[var(--cmj-text-muted)] line-clamp-2">
-                        {qr.body}
-                      </p>
-                    </button>
-                  ))}
-                </div>
-              )}
+              <EmojiPicker
+                open={emojiOpen}
+                onSelect={insertEmoji}
+                onClose={() => setEmojiOpen(false)}
+                title="Emojis institucionales CMJ"
+              />
             </div>
-          )}
 
-          {/* Textarea */}
-          <textarea
-            ref={textareaRef}
-            rows={1}
-            value={text}
-            onChange={(e) => handleTextChange(e.target.value)}
-            onPaste={(e) => {
-              const items = Array.from(e.clipboardData?.items || []);
-              const imageFiles: File[] = [];
-              for (const item of items) {
-                if (item.kind === 'file' && item.type.startsWith('image/')) {
-                  const f = item.getAsFile();
-                  if (f) imageFiles.push(f);
-                }
-              }
-              if (imageFiles.length > 0 && !editingMessage) {
-                e.preventDefault();
-                setStagedFiles(imageFiles.slice(0, 8));
-              }
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault();
-                handleSubmit();
-              } else if (e.key === 'Escape') {
-                if (editingMessage) {
-                  setText(readChatDraft(myUid, roomId));
-                  onCancelEdit();
-                } else if (replyingTo) {
-                  onCancelReply();
-                }
-              }
-            }}
-            placeholder={
-              editingMessage
-                ? 'Edita el contenido del mensaje...'
-                : 'Escribe un mensaje o usa @ para mencionar...'
-            }
-            aria-label="Escribir mensaje"
-            className="flex-1 min-w-0 resize-none rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] px-3.5 py-2.5 text-sm text-[var(--cmj-text)] placeholder:text-[var(--cmj-text-muted)] focus:outline-none focus:ring-2 focus:ring-emerald-600 max-h-[136px] leading-snug"
-          />
+            {/* Botón Respuestas Rápidas */}
+            {!editingMessage && quickReplies.length > 0 && (
+              <div ref={quickRepliesRef} className="relative shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuickRepliesOpen((v) => !v);
+                    setEmojiOpen(false);
+                    setAttachMenuOpen(false);
+                  }}
+                  aria-label="Respuestas rápidas"
+                  title="Respuestas rápidas institucionales"
+                  className={`min-h-[44px] min-w-[44px] sm:min-h-[38px] sm:min-w-[38px] rounded-xl flex items-center justify-center cursor-pointer transition-colors ${
+                    quickRepliesOpen
+                      ? 'bg-emerald-700 text-white'
+                      : 'hover:bg-[var(--cmj-surface)] text-[var(--cmj-text-muted)] hover:text-[var(--cmj-text)]'
+                  }`}
+                >
+                  <Zap className="h-4 w-4" />
+                </button>
 
-          {/* Botón Ver una vez */}
-          {allowViewOnce && !editingMessage && (
-            <button
-              type="button"
-              onClick={() => setViewOnce((v) => !v)}
-              aria-pressed={viewOnce}
-              aria-label={viewOnce ? 'Desactivar ver una vez' : 'Activar ver una vez'}
-              title="Enviar para ver una vez (texto, foto, audio, video, PDF o archivo)"
-              className={`min-h-[44px] min-w-[44px] sm:min-h-[40px] sm:px-2.5 rounded-xl border flex items-center justify-center gap-1 cursor-pointer shrink-0 transition-colors ${
-                viewOnce
-                  ? 'border-amber-500 bg-amber-500 text-white shadow-sm'
-                  : 'border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] hover:bg-slate-200 dark:hover:bg-slate-800 text-[var(--cmj-text)]'
-              }`}
-            >
-              <span
-                className={`inline-flex h-5 w-5 items-center justify-center rounded-full border-2 border-dashed text-[11px] font-extrabold leading-none ${
+                {quickRepliesOpen && (
+                  <div className="absolute bottom-full left-0 mb-3 z-40 w-72 max-w-[85vw] rounded-2xl border border-[var(--cmj-border)] bg-[var(--cmj-surface)] shadow-xl p-2 space-y-1 max-h-64 overflow-y-auto">
+                    <p className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                      Respuestas rápidas CMJ
+                    </p>
+                    {quickReplies.map((qr) => (
+                      <button
+                        key={qr.id}
+                        type="button"
+                        onClick={() => {
+                          setText((prev) => (prev.trim() ? `${prev.trim()}\n${qr.body}` : qr.body));
+                          setQuickRepliesOpen(false);
+                          window.setTimeout(() => textareaRef.current?.focus(), 0);
+                        }}
+                        className="w-full text-left rounded-xl px-2.5 py-2 hover:bg-[var(--cmj-surface-muted)] cursor-pointer space-y-0.5"
+                      >
+                        <p className="text-xs font-bold text-[var(--cmj-text)]">{qr.label}</p>
+                        <p className="text-[11px] text-[var(--cmj-text-muted)] line-clamp-2">
+                          {qr.body}
+                        </p>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Textarea */}
+            <textarea
+              ref={textareaRef}
+              rows={1}
+              value={text}
+              onChange={(e) => handleTextChange(e.target.value)}
+              onPaste={(e) => {
+                const items = Array.from(e.clipboardData?.items || []);
+                const imageFiles: File[] = [];
+                for (const item of items) {
+                  if (item.kind === 'file' && item.type.startsWith('image/')) {
+                    const f = item.getAsFile();
+                    if (f) imageFiles.push(f);
+                  }
+                }
+                if (imageFiles.length > 0 && !editingMessage) {
+                  e.preventDefault();
+                  setStagedFiles(imageFiles.slice(0, 8));
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  handleSubmit();
+                } else if (e.key === 'Escape') {
+                  if (editingMessage) {
+                    setText(readChatDraft(myUid, roomId));
+                    onCancelEdit();
+                  } else if (replyingTo) {
+                    onCancelReply();
+                  }
+                }
+              }}
+              placeholder={
+                editingMessage
+                  ? 'Edita el contenido del mensaje...'
+                  : 'Escribe un mensaje o usa @ para mencionar...'
+              }
+              aria-label="Escribir mensaje"
+              className="flex-1 min-w-0 resize-none bg-transparent px-2 py-2.5 sm:py-2 text-sm text-[var(--cmj-text)] placeholder:text-[var(--cmj-text-muted)] focus:outline-none max-h-[136px] leading-snug"
+            />
+
+            {/* Botón Ver una vez */}
+            {allowViewOnce && !editingMessage && (
+              <button
+                type="button"
+                onClick={() => setViewOnce((v) => !v)}
+                aria-pressed={viewOnce}
+                aria-label={viewOnce ? 'Desactivar ver una vez' : 'Activar ver una vez'}
+                title="Enviar para ver una vez (texto, foto, audio, video, PDF o archivo)"
+                className={`min-h-[44px] min-w-[44px] sm:min-h-[38px] sm:px-2.5 rounded-xl flex items-center justify-center gap-1 cursor-pointer shrink-0 transition-colors ${
                   viewOnce
-                    ? 'border-white text-white'
-                    : 'border-amber-600 dark:border-amber-400 text-amber-700 dark:text-amber-400'
+                    ? 'bg-amber-500 text-white shadow-xs'
+                    : 'hover:bg-[var(--cmj-surface)] text-[var(--cmj-text-muted)] hover:text-[var(--cmj-text)]'
                 }`}
               >
-                1
-              </span>
-              <span className="hidden md:inline text-[11px] font-bold">1 vez</span>
-            </button>
-          )}
+                <span
+                  className={`inline-flex h-5 w-5 items-center justify-center rounded-full border-2 border-dashed text-[11px] font-extrabold leading-none ${
+                    viewOnce
+                      ? 'border-white text-white'
+                      : 'border-amber-600 dark:border-amber-400 text-amber-700 dark:text-amber-400'
+                  }`}
+                >
+                  1
+                </span>
+                <span className="hidden md:inline text-[11px] font-bold whitespace-nowrap">1 vez</span>
+              </button>
+            )}
+          </div>
 
           {/* Enviar o Nota de voz */}
           {hasContentOrQueue ? (
@@ -1230,7 +1252,7 @@ export function Composer({
               disabled={sending}
               onClick={handleSubmit}
               aria-label={editingMessage ? 'Guardar cambios' : 'Enviar mensaje'}
-              className="min-h-[44px] min-w-[44px] sm:min-h-[40px] sm:px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0 whitespace-nowrap"
+              className="min-h-[44px] min-w-[44px] sm:min-h-[44px] sm:px-4 rounded-2xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0 whitespace-nowrap transition-colors shadow-xs"
             >
               {sending ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -1247,7 +1269,7 @@ export function Composer({
               onClick={() => setRecordingVoice(true)}
               aria-label="Grabar nota de voz"
               title="Grabar nota de voz"
-              className="min-h-[44px] min-w-[44px] sm:min-h-[40px] sm:min-w-[40px] rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white flex items-center justify-center cursor-pointer shrink-0"
+              className="min-h-[44px] min-w-[44px] rounded-2xl bg-emerald-700 hover:bg-emerald-800 text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors shadow-xs"
             >
               <Mic className="h-4 w-4" />
             </button>

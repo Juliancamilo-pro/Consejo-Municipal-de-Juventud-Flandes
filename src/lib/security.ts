@@ -12,6 +12,8 @@ export function roleLabelToAccessTier(roleLabel: RoleLabel): AccessTier {
       return 'tier_3_sec';
     case 'Consejero Departamental':
       return 'tier_5_dept';
+    case 'Administrador técnico':
+      return 'tier_admin_tech';
     default:
       return 'tier_4_member';
   }

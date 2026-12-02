@@ -1,7 +1,14 @@
 import React, { useMemo, useState } from 'react';
 import { BellRing, Calendar, CalendarDays, FileSpreadsheet, List } from 'lucide-react';
 import { exportStyledWorkbook } from '../../lib/excelExport';
-import type { Commitment, CouncilSession, NewsEvent } from '../../types/cmj';
+import { buildCleanExportFileName } from '../../lib/exportSignatures';
+import type {
+  Commitment,
+  CouncilSession,
+  NewsEvent,
+  PublicCouncilor,
+  RoleTerm,
+} from '../../types/cmj';
 import { useToast } from '../ToastProvider';
 
 interface AgendaEntry {
@@ -18,10 +25,14 @@ export function AgendaCalendarModule({
   sessions,
   newsEvents,
   commitments = [],
+  publicCouncilors = [],
+  roleTerms = [],
 }: {
   sessions: CouncilSession[];
   newsEvents: NewsEvent[];
   commitments?: Commitment[];
+  publicCouncilors?: PublicCouncilor[];
+  roleTerms?: RoleTerm[];
 }) {
   const { showToast } = useToast();
   const [viewMode, setViewMode] = useState<'month' | 'week' | 'list'>('month');
@@ -118,9 +129,14 @@ export function AgendaCalendarModule({
     setExporting(true);
     try {
       await exportStyledWorkbook({
-        fileName: `Agenda_CMJ_${yearMonth}.xlsx`,
+        fileName: buildCleanExportFileName('Agenda', 'xlsx', yearMonth),
         reportTitle: 'Agenda y Cronograma Oficial CMJ',
         moduleName: 'Agenda y Calendario',
+        signatures: {
+          scope: 'cmj',
+          roleTerms,
+          publicCouncilors,
+        },
         sheets: [
           {
             name: 'Cronograma',
@@ -242,7 +258,7 @@ export function AgendaCalendarModule({
               className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 cursor-pointer whitespace-nowrap"
             >
               <FileSpreadsheet className="h-3.5 w-3.5" />
-              {exporting ? 'Exportando...' : 'Excel (.xlsx)'}
+              {exporting ? 'Generando...' : 'Excel (.xlsx)'}
             </button>
           </div>
         </div>

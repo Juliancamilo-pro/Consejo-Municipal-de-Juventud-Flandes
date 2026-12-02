@@ -1,8 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Building2,
   Calendar,
+  CheckCircle2,
   Download,
+  ExternalLink,
+  FileDown,
   FileText,
   Film,
   FolderOpen,
@@ -24,6 +28,7 @@ import {
   Vote,
   X,
 } from 'lucide-react';
+import { downloadActaDocx } from '../../lib/actaDocxExport';
 import { apiRequest } from '../../lib/apiClient';
 import { CitizenApiError, citizenApiRequest } from '../../lib/citizenApiClient';
 import { formatBytes } from '../../lib/mediaProcessor';
@@ -41,9 +46,11 @@ import type {
   PortalActa,
   PortalDocument,
   PortalSettings,
+  PublicCouncilor,
   PublicDepartamentalBundle,
 } from '../../types/cmj';
 import { BrandLogo } from '../BrandLogo';
+import { ExportSignatureBlock } from '../ExportSignatureBlock';
 import { MediaPreviewModal, type PreviewMediaPayload } from '../MediaPreviewModal';
 import { usePortalTheme } from '../theme/ThemeProvider';
 import { useToast } from '../ToastProvider';
@@ -52,6 +59,7 @@ import { EmptyState, SectionReveal } from '../ui/AnimatedPrimitives';
 export function PublicMediaAndCivic({
   settings,
   commissions,
+  councilors = [],
   newsEvents,
   galleryItems,
   galleryAlbums = [],
@@ -69,6 +77,7 @@ export function PublicMediaAndCivic({
 }: {
   settings: PortalSettings;
   commissions: Commission[];
+  councilors?: PublicCouncilor[];
   newsEvents: NewsEvent[];
   galleryItems: GalleryItem[];
   galleryAlbums?: GalleryAlbum[];
@@ -102,6 +111,28 @@ export function PublicMediaAndCivic({
   );
   const [docSearch, setDocSearch] = useState('');
   const [docCategory, setDocCategory] = useState('todas');
+
+  // Verificador público de actas
+  const [verifyCodeInput, setVerifyCodeInput] = useState('');
+  const [verifyingActa, setVerifyingActa] = useState(false);
+  const [verifyResult, setVerifyResult] = useState<{
+    checked: boolean;
+    verified: boolean;
+    acta?: {
+      id: string;
+      consecutive: string;
+      title: string;
+      meetingDate: string;
+      location: string;
+      status: string;
+      verificationHash: string;
+      isCorrection?: boolean;
+      scannedPdfUrl?: string;
+      signatures: { name: string; roleLabel: string; signedAt: string; hash: string }[];
+    };
+    error?: string;
+  } | null>(null);
+  const [downloadingDocx, setDownloadingDocx] = useState(false);
 
   // Respuesta a encuesta/convocatoria
   const [activeSurvey, setActiveSurvey] = useState<CallOrSurvey | null>(null);
@@ -248,6 +279,71 @@ export function PublicMediaAndCivic({
 
   const publicDeptTotal =
     filteredDeptProposals.length + filteredDeptOversight.length + filteredDeptReports.length;
+
+  const handleVerifyActaCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const code = verifyCodeInput.trim();
+    if (!code) {
+      showToast('Ingresa el código SHA-256 o consecutivo del acta', 'info');
+      return;
+    }
+    setVerifyingActa(true);
+    try {
+      const res = await apiRequest<{
+        verified: boolean;
+        acta?: {
+          id: string;
+          consecutive: string;
+          title: string;
+          meetingDate: string;
+          location: string;
+          status: string;
+          verificationHash: string;
+          isCorrection?: boolean;
+          scannedPdfUrl?: string;
+          signatures: { name: string; roleLabel: string; signedAt: string; hash: string }[];
+        };
+        error?: string;
+      }>(`/api/public/actas/verify?code=${encodeURIComponent(code)}`, {
+        skipRefresh: true,
+      });
+      setVerifyResult({
+        checked: true,
+        verified: Boolean(res.verified),
+        acta: res.acta,
+        error: res.error,
+      });
+    } catch {
+      setVerifyResult({
+        checked: true,
+        verified: false,
+        error: 'No se encontró ninguna acta publicada con ese código o consecutivo.',
+      });
+    } finally {
+      setVerifyingActa(false);
+    }
+  };
+
+  const handleDownloadPublicDocx = async (acta: PortalActa) => {
+    setDownloadingDocx(true);
+    try {
+      await downloadActaDocx({
+        acta,
+        commissionName: acta.commissionId
+          ? commissions.find((c) => c.id === acta.commissionId)?.name
+          : undefined,
+        attendanceList: [],
+        votes: [],
+        publicCouncilors: councilors,
+        commissions,
+      });
+      showToast('Documento Word oficial (.docx) descargado', 'success');
+    } catch {
+      showToast('No se pudo generar el documento Word', 'error');
+    } finally {
+      setDownloadingDocx(false);
+    }
+  };
 
   const handleSubmitSurvey = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -843,48 +939,146 @@ export function PublicMediaAndCivic({
               </div>
             )
           ) : transparencyTab === 'actas' ? (
-            publicActas.length === 0 ? (
-              <EmptyState
-                title="No hay actas oficiales publicadas aún"
-                description="Las actas aprobadas y firmadas por la Mesa Directiva del CMJ Flandes se publican aquí con su código de verificación."
-              />
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {publicActas.map((a) => (
-                  <div
-                    key={a.id}
-                    className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 flex flex-col gap-3"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono-num text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
-                        {a.consecutive}
-                      </span>
-                      <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
-                        <ShieldCheck className="h-3.5 w-3.5" /> {a.status}
-                      </span>
-                    </div>
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-white line-clamp-2 text-balance">
-                      {a.title}
-                    </h3>
-                    <p className="font-mono-num text-[11px] text-slate-500 dark:text-slate-400">
-                      {a.meetingDate} · {a.location} · {a.signatures.length} firma(s)
-                    </p>
-                    {a.verificationHash && (
-                      <p className="font-mono-num text-[10px] text-slate-400 truncate">
-                        Sello: {a.verificationHash}
+            <div className="space-y-5">
+              {/* Verificador de Autenticidad de Actas */}
+              <div className="rounded-2xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/40 dark:bg-emerald-950/20 p-4 sm:p-5 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck className="h-5 w-5 text-emerald-700 dark:text-emerald-400 shrink-0" />
+                    <div>
+                      <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                        Verificador de Autenticidad de Actas CMJ
+                      </h3>
+                      <p className="text-xs text-slate-600 dark:text-slate-300">
+                        Valida si un documento impreso o digital es auténtico consultando su consecutivo o código SHA-256.
                       </p>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setSelectedPublicActa(a)}
-                      className="mt-auto rounded-xl bg-slate-100 dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-emerald-700 hover:text-white transition-colors cursor-pointer"
-                    >
-                      Consultar acta y firmas →
-                    </button>
+                    </div>
                   </div>
-                ))}
+                </div>
+
+                <form onSubmit={handleVerifyActaCode} className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    value={verifyCodeInput}
+                    onChange={(e) => setVerifyCodeInput(e.target.value)}
+                    placeholder="Ej: ACTA-2026-001 o código SHA-256..."
+                    aria-label="Código o consecutivo de acta a verificar"
+                    className="flex-1 min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-mono-num"
+                  />
+                  <button
+                    type="submit"
+                    disabled={verifyingActa}
+                    className="min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-4 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                  >
+                    <Search className="h-3.5 w-3.5" />
+                    {verifyingActa ? 'Verificando...' : 'Verificar autenticidad'}
+                  </button>
+                </form>
+
+                {verifyResult?.checked && (
+                  <div
+                    className={`rounded-xl border p-3.5 text-xs space-y-2 ${
+                      verifyResult.verified && verifyResult.acta
+                        ? 'border-emerald-300 dark:border-emerald-800 bg-white dark:bg-slate-900'
+                        : 'border-rose-300 dark:border-rose-800 bg-rose-50/70 dark:bg-rose-950/30'
+                    }`}
+                  >
+                    {verifyResult.verified && verifyResult.acta ? (
+                      <>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5 font-extrabold text-emerald-700 dark:text-emerald-400">
+                            <CheckCircle2 className="h-4 w-4" /> DOCUMENTO AUTÉNTICO VERIFICADO
+                          </span>
+                          <span className="font-mono-num text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                            {verifyResult.acta.consecutive} · {verifyResult.acta.status.toUpperCase()}
+                          </span>
+                        </div>
+                        <p className="font-bold text-slate-900 dark:text-white">
+                          {verifyResult.acta.title}
+                        </p>
+                        <p className="font-mono-num text-[11px] text-slate-500">
+                          {verifyResult.acta.meetingDate} · {verifyResult.acta.location} · SHA-256:{' '}
+                          {verifyResult.acta.verificationHash}
+                        </p>
+                        {verifyResult.acta.signatures.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5 pt-1">
+                            {verifyResult.acta.signatures.map((s, idx) => (
+                              <span
+                                key={`${s.hash}-${idx}`}
+                                className="rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-900 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 dark:text-emerald-300"
+                              >
+                                {s.name} ({s.roleLabel})
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        {verifyResult.acta.scannedPdfUrl && (
+                          <a
+                            href={verifyResult.acta.scannedPdfUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline pt-1"
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" /> Abrir acta escaneada (PDF)
+                          </a>
+                        )}
+                      </>
+                    ) : (
+                      <div className="flex items-center gap-2 font-semibold text-rose-700 dark:text-rose-300">
+                        <AlertTriangle className="h-4 w-4 shrink-0" />
+                        <span>
+                          {verifyResult.error ||
+                            'No verificado: el código ingresado no corresponde a un acta pública vigente del CMJ Flandes.'}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
-            )
+
+              {publicActas.length === 0 ? (
+                <EmptyState
+                  title="No hay actas oficiales publicadas aún"
+                  description="Las actas aprobadas y firmadas por la Mesa Directiva del CMJ Flandes se publican aquí con su código de verificación."
+                />
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {publicActas.map((a) => (
+                    <div
+                      key={a.id}
+                      className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 flex flex-col gap-3"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono-num text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
+                          {a.consecutive}
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                          <ShieldCheck className="h-3.5 w-3.5" /> {a.status}
+                        </span>
+                      </div>
+                      <h3 className="text-sm font-bold text-slate-900 dark:text-white line-clamp-2 text-balance">
+                        {a.title}
+                      </h3>
+                      <p className="font-mono-num text-[11px] text-slate-500 dark:text-slate-400">
+                        {a.meetingDate} · {a.location} · {a.signatures.length} firma(s)
+                      </p>
+                      {a.verificationHash && (
+                        <p className="font-mono-num text-[10px] text-slate-400 truncate">
+                          Sello: {a.verificationHash}
+                        </p>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setSelectedPublicActa(a)}
+                        className="mt-auto rounded-xl bg-slate-100 dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-emerald-700 hover:text-white transition-colors cursor-pointer"
+                      >
+                        Consultar acta y firmas →
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           ) : publicDocuments.length === 0 ? (
             <EmptyState
               title="Aún no hay documentos públicos disponibles"
@@ -1323,7 +1517,26 @@ export function PublicMediaAndCivic({
                   </p>
                 </div>
               </div>
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={downloadingDocx}
+                  onClick={() => void handleDownloadPublicDocx(selectedPublicActa)}
+                  className="no-print min-h-[40px] inline-flex items-center gap-1 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 px-3 py-1.5 text-xs font-semibold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 cursor-pointer disabled:opacity-60"
+                >
+                  <FileDown className="h-3.5 w-3.5" />
+                  {downloadingDocx ? 'Generando...' : 'Descargar Word (.docx)'}
+                </button>
+                {selectedPublicActa.scannedPdfUrl && (
+                  <a
+                    href={selectedPublicActa.scannedPdfUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="no-print min-h-[40px] inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-emerald-500"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" /> PDF escaneado
+                  </a>
+                )}
                 <button
                   type="button"
                   onClick={() => window.print()}
@@ -1341,6 +1554,15 @@ export function PublicMediaAndCivic({
                 </button>
               </div>
             </div>
+
+            {selectedPublicActa.redactSensitive && (
+              <div className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/80 dark:bg-amber-950/30 px-3.5 py-2.5 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2">
+                <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                <span>
+                  Versión pública con reserva legal: algunos detalles sensibles del desarrollo han sido ocultados por disposición de la Mesa Directiva del CMJ.
+                </span>
+              </div>
+            )}
 
             <div className="space-y-4 text-xs leading-relaxed">
               <div>
@@ -1401,6 +1623,14 @@ export function PublicMediaAndCivic({
                 )}
               </div>
             )}
+
+            <ExportSignatureBlock
+              scope={selectedPublicActa.commissionId ? 'commission' : 'cmj'}
+              commissionId={selectedPublicActa.commissionId}
+              publicCouncilors={councilors}
+              commissions={commissions}
+              title="Firmas Institucionales Autógrafas"
+            />
           </div>
         </div>
       )}

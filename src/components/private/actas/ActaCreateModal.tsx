@@ -1,5 +1,13 @@
-import React from 'react';
-import type { Commission, CouncilSession } from '../../../types/cmj';
+import React, { useMemo } from 'react';
+import { CheckCircle2, Sparkles } from 'lucide-react';
+import { computeSessionQuorum, getEffectiveAttendanceMap } from '../../../lib/attendanceUtils';
+import type {
+  ActaTemplateType,
+  AttendanceRecord,
+  Commission,
+  CouncilSession,
+  CouncilVote,
+} from '../../../types/cmj';
 import { ResponsiveModal } from '../../ui/DataTableUI';
 import { ACTA_TEMPLATES } from './actasShared';
 
@@ -7,6 +15,8 @@ export function ActaCreateModal({
   open,
   onClose,
   sessions,
+  attendanceRecords = [],
+  votes = [],
   commissions,
   newTemplateId,
   onTemplateChange,
@@ -28,9 +38,11 @@ export function ActaCreateModal({
   open: boolean;
   onClose: () => void;
   sessions: CouncilSession[];
+  attendanceRecords?: AttendanceRecord[];
+  votes?: CouncilVote[];
   commissions: Commission[];
-  newTemplateId: string;
-  onTemplateChange: (v: string) => void;
+  newTemplateId: ActaTemplateType;
+  onTemplateChange: (v: ActaTemplateType) => void;
   newSessionId: string;
   onSessionSelect: (sid: string) => void;
   newCommissionId: string;
@@ -46,26 +58,41 @@ export function ActaCreateModal({
   creating: boolean;
   onSubmit: (e: React.FormEvent) => void;
 }) {
+  const prefillSummary = useMemo(() => {
+    if (!newSessionId) return null;
+    const sess = sessions.find((s) => s.id === newSessionId);
+    if (!sess) return null;
+    const effMap = getEffectiveAttendanceMap(sess, attendanceRecords);
+    const q = computeSessionQuorum(sess, [], attendanceRecords);
+    const linkedVotes = votes.filter((v) => v.sessionId === sess.id);
+    return {
+      quorumText: `${q.presentForQuorum}/${q.quorumRequired}`,
+      attendanceCount: Object.keys(effMap).length,
+      votesCount: linkedVotes.length,
+      hasAgenda: Boolean(sess.agenda?.trim()),
+    };
+  }, [newSessionId, sessions, attendanceRecords, votes]);
+
   return (
     <ResponsiveModal
       open={open}
       onClose={onClose}
       title="Nueva Acta Oficial"
-      subtitle={`Consecutivo automático vigencia ${newYear}`}
+      subtitle={`Consecutivo secuencial sin colisiones · Vigencia ${newYear}`}
       maxWidthClass="sm:max-w-2xl"
     >
       <form onSubmit={onSubmit} className="space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label className="block text-[11px] font-semibold text-slate-500 mb-1">
-              Plantilla base
+              Plantilla institucional
             </label>
             <select
               value={newTemplateId}
-              onChange={(e) => onTemplateChange(e.target.value)}
+              onChange={(e) => onTemplateChange(e.target.value as ActaTemplateType)}
               className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
             >
-              {ACTA_TEMPLATES.map((t) => (
+              {ACTA_TEMPLATES.filter((t) => t.id !== 'correccion').map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.label}
                 </option>
@@ -89,7 +116,7 @@ export function ActaCreateModal({
 
           <div>
             <label className="block text-[11px] font-semibold text-slate-500 mb-1">
-              Vincular sesión (opcional)
+              Vincular sesión (autocompleta datos)
             </label>
             <select
               value={newSessionId}
@@ -123,6 +150,30 @@ export function ActaCreateModal({
             </select>
           </div>
         </div>
+
+        {prefillSummary && (
+          <div className="rounded-2xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/20 p-3.5 text-xs space-y-1">
+            <p className="font-bold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
+              <Sparkles className="h-3.5 w-3.5" /> Autocompletado automático desde la sesión:
+            </p>
+            <div className="flex flex-wrap gap-3 text-[11px] text-emerald-900 dark:text-emerald-200">
+              <span className="inline-flex items-center gap-1">
+                <CheckCircle2 className="h-3 w-3" /> Quórum {prefillSummary.quorumText}
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <CheckCircle2 className="h-3 w-3" /> {prefillSummary.attendanceCount} registros asistencia
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <CheckCircle2 className="h-3 w-3" /> {prefillSummary.votesCount} votaciones vinculadas
+              </span>
+              {prefillSummary.hasAgenda && (
+                <span className="inline-flex items-center gap-1">
+                  <CheckCircle2 className="h-3 w-3" /> Orden del día copiado
+                </span>
+              )}
+            </div>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div className="sm:col-span-3">

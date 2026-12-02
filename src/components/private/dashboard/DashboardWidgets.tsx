@@ -12,11 +12,13 @@ import {
   EyeOff,
   FileCheck2,
   FileSpreadsheet,
+  FileText,
   FolderKanban,
   Lightbulb,
   MessageCircle,
   MessageSquareText,
   Plus,
+  ShieldCheck,
   Sparkles,
   Upload,
   Users,
@@ -30,6 +32,7 @@ import type {
   ContactMessage,
   CouncilSession,
   DashboardWidgetId,
+  PortalActa,
   PortalDocument,
   PrivateModule,
   RoleLabel,
@@ -175,12 +178,30 @@ export function DashboardWidgetCard({
 export function RoleQuickActionsWidget({
   roleLabel,
   documents,
+  actas = [],
+  sessions = [],
   onNavigate,
 }: {
   roleLabel: RoleLabel;
   documents: PortalDocument[];
+  actas?: PortalActa[];
+  sessions?: CouncilSession[];
   onNavigate: (mod: PrivateModule) => void;
 }) {
+  const pendingActasCount = actas.filter(
+    (a) => a.status === 'revision' || a.status === 'aprobada'
+  ).length;
+  const draftActasCount = actas.filter((a) => a.status === 'borrador').length;
+  const pendingExcusesCount = sessions.reduce(
+    (sum, s) =>
+      sum +
+      Object.values(s.excuses || {}).filter(
+        (ex) => (ex.status || 'pendiente') === 'pendiente'
+      ).length,
+    0
+  );
+  const liveSessionsCount = sessions.filter((s) => s.status === 'en_curso').length;
+
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
       {roleLabel === 'Presidente' && (
@@ -188,15 +209,20 @@ export function RoleQuickActionsWidget({
           <QuickActionButton
             icon={<CalendarClock className="h-5 w-5 text-blue-600 shrink-0" />}
             title="Convocar sesión"
-            subtitle="Presidir y fijar agenda"
+            subtitle={
+              liveSessionsCount > 0
+                ? `${liveSessionsCount} sesión en curso`
+                : 'Presidir y fijar agenda'
+            }
+            monoSubtitle={liveSessionsCount > 0}
             onClick={() => onNavigate('sesiones')}
           />
           <QuickActionButton
             icon={<FileCheck2 className="h-5 w-5 text-emerald-600 shrink-0" />}
-            title="Aprobar oficios y actas"
-            subtitle={`${documents.filter((d) => !d.approvedByPresidente).length} pendientes`}
+            title="Aprobar y firmar actas"
+            subtitle={`${pendingActasCount} actas · ${documents.filter((d) => !d.approvedByPresidente).length} docs`}
             monoSubtitle
-            onClick={() => onNavigate('documentos')}
+            onClick={() => onNavigate(pendingActasCount > 0 ? 'actas' : 'documentos')}
           />
           <QuickActionButton
             icon={<Sparkles className="h-5 w-5 text-pink-600 shrink-0" />}
@@ -236,7 +262,12 @@ export function RoleQuickActionsWidget({
           <QuickActionButton
             icon={<CalendarClock className="h-5 w-5 text-pink-600 shrink-0" />}
             title="Apoyar sesiones"
-            subtitle="Asistencia y reemplazo"
+            subtitle={
+              pendingExcusesCount > 0
+                ? `${pendingExcusesCount} excusa(s) por revisar`
+                : 'Asistencia y reemplazo'
+            }
+            monoSubtitle={pendingExcusesCount > 0}
             onClick={() => onNavigate('sesiones')}
           />
         </>
@@ -253,7 +284,12 @@ export function RoleQuickActionsWidget({
           <QuickActionButton
             icon={<ClipboardCheck className="h-5 w-5 text-emerald-600 shrink-0" />}
             title="Actas y asistencia"
-            subtitle="Quórum y firma digital"
+            subtitle={
+              draftActasCount > 0 || pendingExcusesCount > 0
+                ? `${draftActasCount} borradores · ${pendingExcusesCount} excusas`
+                : 'Quórum y firma digital'
+            }
+            monoSubtitle={draftActasCount > 0 || pendingExcusesCount > 0}
             onClick={() => onNavigate('actas')}
           />
           <QuickActionButton
@@ -325,6 +361,35 @@ export function RoleQuickActionsWidget({
             title="Sesiones y asistencia"
             subtitle="Registrar ingreso QR"
             onClick={() => onNavigate('sesiones')}
+          />
+        </>
+      )}
+
+      {roleLabel === 'Administrador técnico' && (
+        <>
+          <QuickActionButton
+            icon={<Sparkles className="h-5 w-5 text-violet-600 shrink-0" />}
+            title="Editor del Portal"
+            subtitle="Temas festivos, noticias y emblema"
+            onClick={() => onNavigate('portal_editor')}
+          />
+          <QuickActionButton
+            icon={<Users className="h-5 w-5 text-blue-600 shrink-0" />}
+            title="Cuentas y Directorio"
+            subtitle="Soporte de usuarios (sin voto)"
+            onClick={() => onNavigate('usuarios')}
+          />
+          <QuickActionButton
+            icon={<ShieldCheck className="h-5 w-5 text-emerald-600 shrink-0" />}
+            title="Auditoría del sistema"
+            subtitle="Bitácora y trazabilidad"
+            onClick={() => onNavigate('auditoria')}
+          />
+          <QuickActionButton
+            icon={<FileText className="h-5 w-5 text-amber-600 shrink-0" />}
+            title="Plantillas de cartas"
+            subtitle="Formatos institucionales"
+            onClick={() => onNavigate('plantillas')}
           />
         </>
       )}

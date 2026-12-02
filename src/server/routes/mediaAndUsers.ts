@@ -24,6 +24,7 @@ import {
   portalSecurity,
   portalSettings,
   publicCouncilors,
+  roleChangeHistory,
   sessions,
   surveyResponses,
   users,
@@ -37,12 +38,14 @@ import {
 } from '../security.ts';
 import {
   type AuthedRequest,
+  createPortalNotification,
   getSecurityRecord,
   isSafeUrl,
   logServerAudit,
   newId,
   normalizeAffiliationType,
   requireAuth,
+  requireLeader,
   requirePermission,
   resolveAuthUser,
   roleDefaultDisplayOrder,
@@ -52,6 +55,7 @@ import {
 } from '../helpers.ts';
 import {
   ensureDefaultChatRoomsAndBackfill,
+  syncCommissionChatRoom,
   syncUserChatMemberships,
 } from '../services/chatSync.ts';
 import type { RoleLabel } from '../../types/cmj.ts';
@@ -316,6 +320,7 @@ export function registerMediaAndUsersRoutes(app: express.Express) {
         'Secretario',
         'Consejero Departamental',
         'Consejero',
+        'Administrador técnico',
       ].includes(roleLabel)
         ? roleLabel
         : 'Consejero';
@@ -492,6 +497,7 @@ export function registerMediaAndUsersRoutes(app: express.Express) {
           'Secretario',
           'Consejero Departamental',
           'Consejero',
+          'Administrador técnico',
         ].includes(row.roleLabel)
           ? row.roleLabel
           : 'Consejero';
@@ -763,6 +769,7 @@ export function registerMediaAndUsersRoutes(app: express.Express) {
             'Secretario',
             'Consejero Departamental',
             'Consejero',
+            'Administrador técnico',
           ].includes(body.roleLabel)
         ) {
           const validRole = body.roleLabel as RoleLabel;
@@ -792,6 +799,25 @@ export function registerMediaAndUsersRoutes(app: express.Express) {
           allowPatch.roleLabel = validRole;
           allowPatch.accessTier = tier;
           shouldUpdateAllow = true;
+
+          if (existingUser && existingUser.roleLabel !== validRole) {
+            await db.insert(roleChangeHistory).values({
+              id: newId('rolehist'),
+              targetUid,
+              targetName: existingPub?.fullName || existingUser.email,
+              previousRole: existingUser.roleLabel,
+              newRole: validRole,
+              actorUid: me.uid,
+              actorName: me.fullName,
+              reason: typeof body.roleChangeReason === 'string' ? body.roleChangeReason.trim().slice(0, 300) : '',
+            });
+            await logServerAudit(
+              me,
+              `Cambió cargo de ${existingUser.roleLabel} a ${validRole}`,
+              'Usuarios y Mesa',
+              existingPub?.fullName || existingUser.email
+            );
+          }
         }
         if (typeof body.commissionId === 'string') {
           const cleanCommId = body.commissionId.trim();
@@ -991,6 +1017,159 @@ export function registerMediaAndUsersRoutes(app: express.Express) {
     } catch (error) {
       console.error('Delete councilor failed:', error);
       res.status(500).json({ error: 'No fue posible eliminar el registro.' });
+    }
+  });
+
+  // Bandeja de aprobación/rechazo de solicitudes de coordinación declaradas en el registro
+  app.post('/api/coordinator-requests/:uid/decide', requireAuth, requireLeader, async (req: AuthedRequest, res) => {
+    try {
+      const targetUid = String(req.params.uid);
+      const me = req.authUser!;
+      const decision = req.body?.decision === 'rechazar' ? 'rechazar' : 'aprobar';
+      const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 300) : '';
+      const requestedCommissionId =
+        typeof req.body?.commissionId === 'string' ? req.body.commissionId.trim() : '';
+
+      const [[targetUser], [targetPub]] = await Promise.all([
+        db.select().from(users).where(eq(users.uid, targetUid)).limit(1),
+        db.select().from(publicCouncilors).where(eq(publicCouncilors.uid, targetUid)).limit(1),
+      ]);
+
+      if (!targetUser) {
+        res.status(404).json({ error: 'Cuenta de consejero no encontrada.' });
+        return;
+      }
+
+      const targetName = targetPub?.fullName || targetUser.email.split('@')[0] || targetUid;
+
+      if (decision === 'rechazar') {
+        await Promise.all([
+          db
+            .update(users)
+            .set({
+              coordDeclaradaPendiente: false,
+              coordDeclaradaComisionId: '',
+              updatedAt: new Date(),
+            })
+            .where(eq(users.uid, targetUid)),
+          targetPub
+            ? db
+                .update(publicCouncilors)
+                .set({
+                  coordDeclaradaPendiente: false,
+                  coordDeclaradaComisionId: '',
+                  updatedAt: new Date(),
+                })
+                .where(eq(publicCouncilors.uid, targetUid))
+            : Promise.resolve(),
+        ]);
+
+        await createPortalNotification({
+          userUid: targetUid,
+          type: 'comision_coordinador',
+          title: 'Solicitud de coordinación no aprobada',
+          message: reason
+            ? `La Mesa Directiva revisó tu declaración de coordinación: ${reason}. Mantienes tu perfil activo como Consejero.`
+            : 'La Mesa Directiva mantuvo tu perfil como Consejero sin asignar coordinación de comisión.',
+          linkModule: 'comisiones',
+          relatedId: targetUid,
+        });
+
+        await logServerAudit(
+          me,
+          `Rechazó solicitud de coordinación (${reason || 'sin motivo'})`,
+          'Comisiones',
+          targetName
+        );
+
+        res.json({ ok: true, decision: 'rechazar' });
+        return;
+      }
+
+      // Aprobar coordinación
+      const finalCommId =
+        requestedCommissionId ||
+        targetUser.coordDeclaradaComisionId ||
+        targetUser.commissionId;
+      if (!finalCommId) {
+        res.status(400).json({
+          error: 'Selecciona la comisión a la que se asignará la coordinación.',
+        });
+        return;
+      }
+
+      const [comm] = await db
+        .select()
+        .from(commissions)
+        .where(eq(commissions.id, finalCommId))
+        .limit(1);
+      if (!comm) {
+        res.status(404).json({ error: 'La comisión seleccionada no existe.' });
+        return;
+      }
+
+      const nowIso = new Date().toISOString();
+      await db
+        .update(commissions)
+        .set({
+          coordinatorUid: targetUid,
+          coordinatorName: targetName,
+          updatedAt: new Date(),
+        })
+        .where(eq(commissions.id, finalCommId));
+
+      await db
+        .update(users)
+        .set({
+          commissionId: targetUser.commissionId || finalCommId,
+          coordDeclaradaPendiente: false,
+          coordDeclaradaComisionId: '',
+          verificado: true,
+          verificadoAt: targetUser.verificadoAt || nowIso,
+          updatedAt: new Date(),
+        })
+        .where(eq(users.uid, targetUid));
+
+      if (targetPub) {
+        await db
+          .update(publicCouncilors)
+          .set({
+            commissionId: targetPub.commissionId || finalCommId,
+            commissionName: targetPub.commissionId ? targetPub.commissionName : comm.name,
+            coordDeclaradaPendiente: false,
+            coordDeclaradaComisionId: '',
+            verificado: true,
+            verificadoAt: targetPub.verificadoAt || nowIso,
+            updatedAt: new Date(),
+          })
+          .where(eq(publicCouncilors.uid, targetUid));
+      }
+
+      await Promise.all([
+        syncCommissionChatRoom(finalCommId),
+        syncUserChatMemberships(targetUid),
+      ]);
+
+      await createPortalNotification({
+        userUid: targetUid,
+        type: 'comision_coordinador',
+        title: `Coordinación aprobada: ${comm.name}`,
+        message: `${me.fullName} (${me.roleLabel}) aprobó tu designación como coordinador(a) de ${comm.name}. Ya cuentas con los permisos operativos de tu comisión.`,
+        linkModule: 'comisiones',
+        relatedId: finalCommId,
+      });
+
+      await logServerAudit(
+        me,
+        `Aprobó coordinación de ${comm.name}`,
+        'Comisiones',
+        targetName
+      );
+
+      res.json({ ok: true, decision: 'aprobar', commissionId: finalCommId });
+    } catch (error) {
+      console.error('Decide coordinator request failed:', error);
+      res.status(500).json({ error: 'No fue posible procesar la solicitud de coordinación.' });
     }
   });
 

@@ -223,6 +223,8 @@ export function PortalSettingsTab({
           heroSubtitle: heroSubtitle.trim(),
           heroImageUrl: settings.heroImageUrl || '',
           heroStoragePath: settings.heroStoragePath || '',
+          customEmblemUrl: settings.customEmblemUrl || '',
+          customEmblemStoragePath: settings.customEmblemStoragePath || '',
           aboutText: aboutText.trim(),
           missionText: missionText.trim(),
           visionText: visionText.trim(),
@@ -319,6 +321,54 @@ export function PortalSettingsTab({
       showToast('Imagen de portada retirada', 'info');
     } catch {
       showToast('No se pudo retirar la portada', 'error');
+    }
+  };
+
+  const handleEmblemUpload = async (files: UploadedFileInfo[]) => {
+    const f = files[0];
+    if (!f) return;
+    try {
+      if (settings.customEmblemStoragePath) {
+        await deleteStorageFile(settings.customEmblemStoragePath, settings.customEmblemUrl);
+      }
+      await apiRequest('/api/portal-settings', {
+        method: 'PUT',
+        body: {
+          customEmblemUrl: f.url,
+          customEmblemStoragePath: f.storagePath || '',
+        },
+      });
+      await recordAudit({
+        uid,
+        actorName,
+        actorRoleLabel,
+        action: 'Actualizó el escudo o emblema oficial de Flandes',
+        module: 'Editor del Portal',
+        targetTitle: 'Escudo / Emblema institucional',
+      });
+      triggerPortalRefresh();
+      showToast('Escudo de Flandes actualizado en todo el portal', 'success');
+    } catch {
+      showToast('No se pudo actualizar el escudo', 'error');
+    }
+  };
+
+  const handleRemoveEmblem = async () => {
+    try {
+      if (settings.customEmblemStoragePath || settings.customEmblemUrl) {
+        await deleteStorageFile(settings.customEmblemStoragePath, settings.customEmblemUrl);
+      }
+      await apiRequest('/api/portal-settings', {
+        method: 'PUT',
+        body: {
+          customEmblemUrl: '',
+          customEmblemStoragePath: '',
+        },
+      });
+      triggerPortalRefresh();
+      showToast('Se restauró el escudo institucional predeterminado', 'info');
+    } catch {
+      showToast('No se pudo restaurar el escudo', 'error');
     }
   };
 
@@ -891,6 +941,49 @@ export function PortalSettingsTab({
             imagePreset="cover"
             label="Imagen de portada institucional (opcional)"
             onUploaded={handleHeroUpload}
+          />
+        </div>
+
+        <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 dark:border-slate-800 p-3 bg-slate-50 dark:bg-slate-950">
+            <div className="flex items-center gap-3">
+              {settings.customEmblemUrl ? (
+                <img
+                  src={settings.customEmblemUrl}
+                  alt="Escudo personalizado CMJ Flandes"
+                  className="h-14 w-14 rounded-xl object-cover ring-1 ring-slate-200 dark:ring-slate-700"
+                />
+              ) : (
+                <div className="h-14 w-14 rounded-xl bg-emerald-800 text-white flex items-center justify-center text-[11px] font-bold">
+                  Base
+                </div>
+              )}
+              <div>
+                <p className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                  Escudo / Emblema oficial de Flandes (reemplazable)
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {settings.customEmblemUrl
+                    ? 'Emblema personalizado activo en encabezados, portada y pie de página.'
+                    : 'Usa el escudo institucional base. Sube un PNG o SVG cuadrado para reemplazarlo.'}
+                </p>
+              </div>
+            </div>
+            {settings.customEmblemUrl && (
+              <button
+                type="button"
+                onClick={handleRemoveEmblem}
+                className="inline-flex items-center gap-1 rounded-xl border border-rose-200 dark:border-rose-900/50 px-3 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer whitespace-nowrap"
+              >
+                <RotateCcw className="h-3.5 w-3.5" /> Restaurar escudo base
+              </button>
+            )}
+          </div>
+          <MediaUploader
+            storageFolder="public/emblem"
+            imagePreset="profile"
+            label="Subir nuevo escudo o emblema de Flandes (cuadrado, PNG/JPG/WebP)"
+            onUploaded={handleEmblemUpload}
           />
         </div>
 

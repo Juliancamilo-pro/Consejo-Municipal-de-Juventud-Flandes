@@ -2,6 +2,7 @@ import type express from 'express';
 import { and, desc, eq, or, sql } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import {
+  attendanceRecords,
   authRateLimits,
   commissions,
   commitments,
@@ -14,6 +15,10 @@ import {
   votes,
   workPlans,
 } from '../../db/schema.ts';
+import {
+  computeCouncilorAttendanceStats,
+  getEffectiveAttendanceMap,
+} from '../../lib/attendanceUtils.ts';
 import { formatTermYearsLabel } from '../../lib/roleTerms.ts';
 import { getRuntimeSessionSecret, sha256Hex } from '../security.ts';
 import {
@@ -236,6 +241,7 @@ export function registerCouncilorPublicProfileRoutes(app: express.Express) {
         commitmentRows,
         workPlanRows,
         sessionRows,
+        councilorAttRows,
         voteRows,
         commissionRows,
         heartCountRows,
@@ -265,6 +271,10 @@ export function registerCouncilorPublicProfileRoutes(app: express.Express) {
               .orderBy(desc(workPlans.updatedAt))
           : Promise.resolve([]),
         db.select().from(sessions).orderBy(desc(sessions.dateIso)),
+        db
+          .select()
+          .from(attendanceRecords)
+          .where(eq(attendanceRecords.uid, target.uid)),
         db.select().from(votes).orderBy(desc(votes.createdAt)),
         db.select({ id: commissions.id, name: commissions.name }).from(commissions),
         db
@@ -367,43 +377,35 @@ export function registerCouncilorPublicProfileRoutes(app: express.Express) {
         })),
       ];
 
-      // 3) Asistencia: agregada desde sessions.attendance[target.uid]
-      let presente = 0;
-      let tarde = 0;
-      let excusa = 0;
-      let ausente = 0;
+      // 3) Asistencia unificada desde attendance_records + sessions.attendance
+      const normalizedSessions = sessionRows.map((s) => ({
+        ...s,
+        status: (
+          s.status === 'en_curso' || s.status === 'finalizada' ? s.status : 'programada'
+        ) as 'programada' | 'en_curso' | 'finalizada',
+        attendance: s.attendance as Record<string, AttendanceStatus>,
+      }));
+      const stats = computeCouncilorAttendanceStats(target.uid, normalizedSessions, councilorAttRows);
+      const presente = stats.presentOnTime;
+      const tarde = stats.late;
+      const excusa = stats.excused;
+      const ausente = stats.absent;
       const recentAttendance: AttendanceSessionRecord[] = [];
-
-      for (const s of sessionRows) {
-        const map = (s.attendance || {}) as Record<string, string>;
-        const rawStatus = map[target.uid];
-        if (
-          rawStatus === 'presente' ||
-          rawStatus === 'tarde' ||
-          rawStatus === 'excusa' ||
-          rawStatus === 'ausente'
-        ) {
-          const status: AttendanceStatus = rawStatus;
-          if (status === 'presente') presente += 1;
-          else if (status === 'tarde') tarde += 1;
-          else if (status === 'excusa') excusa += 1;
-          else ausente += 1;
-
-          if (recentAttendance.length < 15) {
-            recentAttendance.push({
-              sessionId: s.id,
-              title: s.title,
-              sessionType: s.sessionType,
-              dateIso: s.dateIso,
-              status,
-            });
-          }
+      for (const s of normalizedSessions) {
+        const effMap = getEffectiveAttendanceMap(s, councilorAttRows);
+        const st = effMap[target.uid];
+        if (st && recentAttendance.length < 15) {
+          recentAttendance.push({
+            sessionId: s.id,
+            title: s.title,
+            sessionType: s.sessionType,
+            dateIso: s.dateIso,
+            status: st,
+          });
         }
       }
-
-      const totalRecorded = presente + tarde + excusa + ausente;
-      const attendancePercentage =
-        totalRecorded > 0 ? Math.round(((presente + tarde) / totalRecorded) * 100) : 0;
+      const totalRecorded = stats.recordedCount;
+      const attendancePercentage = stats.pct;
 
       // 4) Votaciones: ESTRICTA PRIVACIDAD en voto secreto (cero nominalBallots en modo 'secreto')
       const voteItems: PublicVoteHistoryItem[] = [];

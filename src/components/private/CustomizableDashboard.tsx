@@ -1,11 +1,23 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Download, Eye, EyeOff, RotateCcw, SlidersHorizontal, X } from 'lucide-react';
+import {
+  ArrowRight,
+  Download,
+  Eye,
+  EyeOff,
+  FolderKanban,
+  RotateCcw,
+  SlidersHorizontal,
+  Vote,
+  X,
+} from 'lucide-react';
 import { ApiRequestError, apiRequest } from '../../lib/apiClient';
+import { computeCouncilorAttendanceStats } from '../../lib/attendanceUtils';
 import { exportStyledWorkbook } from '../../lib/excelExport';
-import { getBogotaDayKey } from '../../lib/formatters';
+import { buildCleanExportFileName } from '../../lib/exportSignatures';
 import type {
   AffiliationType,
+  AttendanceRecord,
   AuditLog,
   Commission,
   CommissionTask,
@@ -17,9 +29,12 @@ import type {
   DashboardWidgetId,
   GalleryItem,
   NewsEvent,
+  PortalActa,
   PortalDocument,
   PrivateModule,
+  PublicCouncilor,
   RoleLabel,
+  RoleTerm,
   WorkPlanItem,
 } from '../../types/cmj';
 import { useToast } from '../ToastProvider';
@@ -90,6 +105,8 @@ export function CustomizableDashboard({
   commissionTasks,
   commitments,
   sessions,
+  attendanceRecords = [],
+  actas = [],
   votes,
   newsEvents,
   documents,
@@ -98,6 +115,8 @@ export function CustomizableDashboard({
   contactMessages,
   chatUnreadCount = 0,
   auditLogs = [],
+  publicCouncilors = [],
+  roleTerms = [],
   onNavigate,
   onOpenPasswordChange,
 }: {
@@ -112,6 +131,8 @@ export function CustomizableDashboard({
   commissionTasks: CommissionTask[];
   commitments: Commitment[];
   sessions: CouncilSession[];
+  attendanceRecords?: AttendanceRecord[];
+  actas?: PortalActa[];
   votes: CouncilVote[];
   newsEvents: NewsEvent[];
   documents: PortalDocument[];
@@ -120,6 +141,8 @@ export function CustomizableDashboard({
   contactMessages: ContactMessage[];
   chatUnreadCount?: number;
   auditLogs?: AuditLog[];
+  publicCouncilors?: PublicCouncilor[];
+  roleTerms?: RoleTerm[];
   onNavigate: (mod: PrivateModule) => void;
   onOpenPasswordChange: () => void;
 }) {
@@ -151,8 +174,19 @@ export function CustomizableDashboard({
   const canExportSummary = can('planillas.exportar') || can('comision.reportes_exportar');
   const canUseChat = can('chat.usar');
   const canViewAudit = can('auditoria.ver');
+  const canVote = roleLabel !== 'Administrador técnico' && can('votaciones.votar');
   const myCommission = commissions.find((c) => c.id === commissionId);
   const visibleWidgets = prefs.order.filter((id) => !prefs.hidden.includes(id));
+
+  const pendingMyVotes = useMemo(() => {
+    if (!canVote) return [];
+    return votes.filter(
+      (v) =>
+        v.status === 'abierta' &&
+        !v.voterUids.includes(uid) &&
+        (!v.eligibleRoles || v.eligibleRoles.length === 0 || v.eligibleRoles.includes(roleLabel))
+    );
+  }, [votes, canVote, uid, roleLabel]);
 
   const moveWidget = (id: DashboardWidgetId, dir: -1 | 1) => {
     setPrefs((prev) => {
@@ -189,14 +223,10 @@ export function CustomizableDashboard({
     [sessions]
   );
 
-  const myAttendanceRate = useMemo(() => {
-    const relevant = sessions.filter((s) => s.attendance && uid in s.attendance);
-    if (relevant.length === 0) return 0;
-    const attended = relevant.filter(
-      (s) => s.attendance?.[uid] === 'presente' || s.attendance?.[uid] === 'tarde'
-    ).length;
-    return Math.round((attended / relevant.length) * 100);
-  }, [sessions, uid]);
+  const myAttendanceRate = useMemo(
+    () => computeCouncilorAttendanceStats(uid, sessions, attendanceRecords).pct,
+    [sessions, attendanceRecords, uid]
+  );
 
   const commissionMetrics = useMemo(
     () =>
@@ -289,6 +319,54 @@ export function CustomizableDashboard({
       }
     }
 
+    if (can('actas.aprobar')) {
+      const reviewActas = actas.filter((a) => a.status === 'revision');
+      if (reviewActas.length > 0) {
+        list.push({
+          id: 'actas-review',
+          title: `${reviewActas.length} acta(s) esperan aprobación`,
+          detail: `Revisa y aprueba ${reviewActas[0].consecutive} para habilitar firma digital.`,
+          actionLabel: 'Revisar actas',
+          onClick: () => onNavigate('actas'),
+        });
+      }
+    }
+
+    if (can('actas.firmar')) {
+      const unsignedActas = actas.filter(
+        (a) => a.status === 'aprobada' && !a.signatures.some((s) => s.uid === uid)
+      );
+      if (unsignedActas.length > 0) {
+        list.push({
+          id: 'actas-sign',
+          title: `${unsignedActas.length} acta(s) esperan tu firma`,
+          detail: `${unsignedActas[0].consecutive} — ${unsignedActas[0].title}`,
+          actionLabel: 'Firmar acta',
+          onClick: () => onNavigate('actas'),
+        });
+      }
+    }
+
+    if (can('sesiones.asistencia_gestionar')) {
+      const pendingExcusesCount = sessions.reduce(
+        (sum, s) =>
+          sum +
+          Object.values(s.excuses || {}).filter(
+            (ex) => (ex.status || 'pendiente') === 'pendiente'
+          ).length,
+        0
+      );
+      if (pendingExcusesCount > 0) {
+        list.push({
+          id: 'session-excuses',
+          title: `${pendingExcusesCount} excusa(s) de asistencia por revisar`,
+          detail: 'Aprueba o rechaza las justificaciones radicadas en Sesiones.',
+          actionLabel: 'Gestionar',
+          onClick: () => onNavigate('sesiones'),
+        });
+      }
+    }
+
     if (can('buzon.ver')) {
       const unreadMsgs = contactMessages.filter((m) => m.status === 'nuevo');
       if (unreadMsgs.length > 0) {
@@ -319,6 +397,8 @@ export function CustomizableDashboard({
     uid,
     newsEvents,
     documents,
+    actas,
+    sessions,
     can,
     contactMessages,
     onNavigate,
@@ -350,13 +430,18 @@ export function CustomizableDashboard({
   const handleExportExecutiveSummary = async () => {
     setExporting(true);
     try {
-      const dateTag = getBogotaDayKey(new Date()) || new Date().toISOString().slice(0, 10);
       await exportStyledWorkbook({
-        fileName: `CMJ_Flandes_Resumen_Ejecutivo_${dateTag}.xlsx`,
+        fileName: buildCleanExportFileName('Resumen-Ejecutivo', 'xlsx'),
         reportTitle: 'Resumen Ejecutivo de Gestión CMJ',
         moduleName: 'Tablero Principal',
         generatedBy: `${fullName} (${roleLabel})`,
         includeSummarySheet: true,
+        signatures: {
+          scope: 'cmj',
+          roleTerms,
+          publicCouncilors,
+          commissions,
+        },
         sheets: [
           {
             name: 'Avance Comisiones',
@@ -479,11 +564,23 @@ export function CustomizableDashboard({
               ? 'Supervisa el avance de las 5 comisiones, apoya la presidencia y verifica compromisos.'
               : roleLabel === 'Secretario'
               ? 'Gestiona consejeros, actas, asistencia, planillas, convocatorias y configuración del portal.'
+              : roleLabel === 'Administrador técnico'
+              ? 'Administra la configuración del portal, temas festivos, usuarios, plantillas y auditoría sin derecho a voto.'
               : 'Consulta tus compromisos, agenda, votaciones y gestiona evidencias de tu comisión.'}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {myCommission && (
+            <button
+              type="button"
+              onClick={() => onNavigate('comisiones')}
+              className="min-h-[40px] inline-flex items-center gap-2 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 px-3.5 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-950/60 cursor-pointer whitespace-nowrap"
+            >
+              <FolderKanban className="h-4 w-4" />
+              <span>Mi comisión</span>
+            </button>
+          )}
           {canExportSummary && (
             <button
               type="button"
@@ -492,7 +589,7 @@ export function CustomizableDashboard({
               className="min-h-[40px] inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-60 cursor-pointer whitespace-nowrap"
             >
               <Download className="h-4 w-4" />
-              <span>{exporting ? 'Exportando...' : 'Resumen Excel'}</span>
+              <span>{exporting ? 'Generando...' : 'Resumen Excel'}</span>
             </button>
           )}
           <button
@@ -624,6 +721,58 @@ export function CustomizableDashboard({
         </div>
       </div>
 
+      {/* Tarjeta destacada: votaciones activas pendientes de tu voto */}
+      {pendingMyVotes.length > 0 && (
+        <div className="rounded-3xl border border-emerald-300 dark:border-emerald-800/80 bg-gradient-to-r from-emerald-50/90 via-white to-amber-50/60 dark:from-emerald-950/35 dark:via-slate-900 dark:to-amber-950/20 p-5 space-y-3 shadow-xs">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <div className="h-9 w-9 rounded-xl bg-emerald-700 text-white flex items-center justify-center shrink-0">
+                <Vote className="h-4 w-4" />
+              </div>
+              <div>
+                <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                  Votaciones activas pendientes de tu voto ({pendingMyVotes.length})
+                </h2>
+                <p className="text-xs text-slate-600 dark:text-slate-300">
+                  Tienes consultas o elecciones en curso que aún esperan tu participación.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('votaciones')}
+              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-4 py-2 text-xs font-bold text-white cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <span>Ir a votar ahora</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            {pendingMyVotes.slice(0, 4).map((pv) => (
+              <button
+                key={pv.id}
+                type="button"
+                onClick={() => onNavigate('votaciones')}
+                className="text-left rounded-2xl border border-emerald-200/80 dark:border-emerald-900/60 bg-white/90 dark:bg-slate-900/80 hover:border-emerald-500 p-3 flex items-center justify-between gap-3 transition-colors cursor-pointer"
+              >
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                    {pv.title}
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                    {pv.voteMode === 'secreto' ? 'Voto secreto' : pv.voteMode === 'mano_alzada' ? 'Mano alzada' : 'Nominal'}
+                    {pv.closesAt || pv.deadline ? ` · Cierra: ${pv.closesAt || pv.deadline}` : ''}
+                  </p>
+                </div>
+                <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400 shrink-0">
+                  Votar →
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {visibleWidgets.map((widgetId) => {
           const idx = prefs.order.indexOf(widgetId);
@@ -644,6 +793,8 @@ export function CustomizableDashboard({
                   <RoleQuickActionsWidget
                     roleLabel={roleLabel}
                     documents={documents}
+                    actas={actas}
+                    sessions={sessions}
                     onNavigate={onNavigate}
                   />
                 </DashboardWidgetCard>

@@ -104,7 +104,7 @@ export const createPool = () => {
   return global._postgresPool;
 };
 
-const pool = createPool();
+export const pool = createPool();
 
 export const db = drizzle(pool, { schema });
 
@@ -374,11 +374,14 @@ export async function ensureDatabaseTables(): Promise<void> {
           id TEXT PRIMARY KEY,
           title TEXT NOT NULL,
           session_type TEXT NOT NULL,
+          commission_id TEXT NOT NULL DEFAULT '',
           date_iso TEXT NOT NULL,
           time_range TEXT NOT NULL DEFAULT '',
           location TEXT NOT NULL,
           agenda TEXT NOT NULL DEFAULT '',
           status TEXT NOT NULL DEFAULT 'programada',
+          started_at TEXT NOT NULL DEFAULT '',
+          late_after_minutes INTEGER NOT NULL DEFAULT 15,
           acta_url TEXT NOT NULL DEFAULT '',
           attendance JSONB NOT NULL DEFAULT '{}'::jsonb,
           excuses JSONB NOT NULL DEFAULT '{}'::jsonb,
@@ -392,12 +395,44 @@ export async function ensureDatabaseTables(): Promise<void> {
         )`,
       ],
       [
+        'attendance_records',
+        `CREATE TABLE IF NOT EXISTS attendance_records (
+          id TEXT PRIMARY KEY,
+          session_id TEXT NOT NULL,
+          uid TEXT NOT NULL,
+          status TEXT NOT NULL,
+          channel TEXT NOT NULL DEFAULT 'manual',
+          check_in_at TEXT NOT NULL DEFAULT '',
+          recorded_by_uid TEXT NOT NULL DEFAULT '',
+          recorded_by_name TEXT NOT NULL DEFAULT '',
+          reason TEXT NOT NULL DEFAULT '',
+          created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )`,
+      ],
+      [
+        'attendance_history',
+        `CREATE TABLE IF NOT EXISTS attendance_history (
+          id TEXT PRIMARY KEY,
+          session_id TEXT NOT NULL,
+          uid TEXT NOT NULL,
+          previous_status TEXT NOT NULL DEFAULT '',
+          new_status TEXT NOT NULL,
+          channel TEXT NOT NULL DEFAULT 'manual',
+          actor_uid TEXT NOT NULL,
+          actor_name TEXT NOT NULL,
+          reason TEXT NOT NULL DEFAULT '',
+          created_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )`,
+      ],
+      [
         'actas',
         `CREATE TABLE IF NOT EXISTS actas (
           id TEXT PRIMARY KEY,
           consecutive TEXT NOT NULL,
           year INTEGER NOT NULL,
           title TEXT NOT NULL,
+          template_type TEXT NOT NULL DEFAULT 'plenaria_ordinaria',
           session_id TEXT NOT NULL DEFAULT '',
           commission_id TEXT NOT NULL DEFAULT '',
           location TEXT NOT NULL DEFAULT '',
@@ -409,8 +444,20 @@ export async function ensureDatabaseTables(): Promise<void> {
           development TEXT NOT NULL DEFAULT '',
           propositions TEXT NOT NULL DEFAULT '',
           commitments_summary TEXT NOT NULL DEFAULT '',
+          closing_notes TEXT NOT NULL DEFAULT '',
           linked_vote_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
           status TEXT NOT NULL DEFAULT 'borrador',
+          parent_acta_id TEXT NOT NULL DEFAULT '',
+          is_correction BOOLEAN NOT NULL DEFAULT false,
+          correction_reason TEXT NOT NULL DEFAULT '',
+          public_visibility TEXT NOT NULL DEFAULT 'oculto',
+          public_publish_at TEXT NOT NULL DEFAULT '',
+          public_published_at TEXT NOT NULL DEFAULT '',
+          redact_sensitive BOOLEAN NOT NULL DEFAULT false,
+          scanned_pdf_url TEXT NOT NULL DEFAULT '',
+          scanned_pdf_name TEXT NOT NULL DEFAULT '',
+          ai_generated_sections JSONB NOT NULL DEFAULT '[]'::jsonb,
+          required_signatory_roles JSONB NOT NULL DEFAULT '[]'::jsonb,
           author_uid TEXT NOT NULL,
           author_name TEXT NOT NULL,
           signatures JSONB NOT NULL DEFAULT '[]'::jsonb,
@@ -1075,6 +1122,30 @@ export async function ensureDatabaseTables(): Promise<void> {
           updated_at TIMESTAMP NOT NULL DEFAULT NOW()
         )`,
       ],
+      [
+        'role_permission_overrides',
+        `CREATE TABLE IF NOT EXISTS role_permission_overrides (
+          role_label TEXT PRIMARY KEY,
+          permissions JSONB NOT NULL DEFAULT '[]'::jsonb,
+          updated_by_uid TEXT NOT NULL DEFAULT '',
+          updated_by_name TEXT NOT NULL DEFAULT '',
+          updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )`,
+      ],
+      [
+        'role_change_history',
+        `CREATE TABLE IF NOT EXISTS role_change_history (
+          id TEXT PRIMARY KEY,
+          target_uid TEXT NOT NULL,
+          target_name TEXT NOT NULL,
+          previous_role TEXT NOT NULL,
+          new_role TEXT NOT NULL,
+          actor_uid TEXT NOT NULL,
+          actor_name TEXT NOT NULL,
+          reason TEXT NOT NULL DEFAULT '',
+          created_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )`,
+      ],
     ];
 
     try {
@@ -1148,6 +1219,22 @@ export async function ensureDatabaseTables(): Promise<void> {
         [
           'chat_join_requests_room_status_idx',
           `CREATE INDEX IF NOT EXISTS chat_join_requests_room_status_idx ON chat_join_requests (room_id, status)`,
+        ],
+        [
+          'attendance_records_session_uid_idx',
+          `CREATE UNIQUE INDEX IF NOT EXISTS attendance_records_session_uid_idx ON attendance_records (session_id, uid)`,
+        ],
+        [
+          'attendance_records_uid_idx',
+          `CREATE INDEX IF NOT EXISTS attendance_records_uid_idx ON attendance_records (uid)`,
+        ],
+        [
+          'attendance_history_session_idx',
+          `CREATE INDEX IF NOT EXISTS attendance_history_session_idx ON attendance_history (session_id)`,
+        ],
+        [
+          'attendance_history_uid_idx',
+          `CREATE INDEX IF NOT EXISTS attendance_history_uid_idx ON attendance_history (uid)`,
         ],
       ];
       for (const [idxName, idxSql] of chatIndexes) {
@@ -1243,6 +1330,41 @@ export async function ensureDatabaseTables(): Promise<void> {
         ['news_events.theme_tags', `ALTER TABLE news_events ADD COLUMN IF NOT EXISTS theme_tags JSONB NOT NULL DEFAULT '[]'::jsonb`],
         ['gallery_albums.theme_tags', `ALTER TABLE gallery_albums ADD COLUMN IF NOT EXISTS theme_tags JSONB NOT NULL DEFAULT '[]'::jsonb`],
         ['gallery_items.theme_tags', `ALTER TABLE gallery_items ADD COLUMN IF NOT EXISTS theme_tags JSONB NOT NULL DEFAULT '[]'::jsonb`],
+        ['portal_settings.custom_emblem_url', `ALTER TABLE portal_settings ADD COLUMN IF NOT EXISTS custom_emblem_url TEXT NOT NULL DEFAULT ''`],
+        ['portal_settings.custom_emblem_storage_path', `ALTER TABLE portal_settings ADD COLUMN IF NOT EXISTS custom_emblem_storage_path TEXT NOT NULL DEFAULT ''`],
+        ['users.document_number', `ALTER TABLE users ADD COLUMN IF NOT EXISTS document_number TEXT NOT NULL DEFAULT ''`],
+        ['users.neighborhood', `ALTER TABLE users ADD COLUMN IF NOT EXISTS neighborhood TEXT NOT NULL DEFAULT ''`],
+        ['users.birth_date', `ALTER TABLE users ADD COLUMN IF NOT EXISTS birth_date TEXT NOT NULL DEFAULT ''`],
+        ['public_councilors.document_number', `ALTER TABLE public_councilors ADD COLUMN IF NOT EXISTS document_number TEXT NOT NULL DEFAULT ''`],
+        ['public_councilors.neighborhood', `ALTER TABLE public_councilors ADD COLUMN IF NOT EXISTS neighborhood TEXT NOT NULL DEFAULT ''`],
+        ['public_councilors.birth_date', `ALTER TABLE public_councilors ADD COLUMN IF NOT EXISTS birth_date TEXT NOT NULL DEFAULT ''`],
+        ['votes.vote_scope', `ALTER TABLE votes ADD COLUMN IF NOT EXISTS vote_scope TEXT NOT NULL DEFAULT 'plenaria'`],
+        ['votes.eligible_roles', `ALTER TABLE votes ADD COLUMN IF NOT EXISTS eligible_roles JSONB NOT NULL DEFAULT '[]'::jsonb`],
+        ['votes.attachments', `ALTER TABLE votes ADD COLUMN IF NOT EXISTS attachments JSONB NOT NULL DEFAULT '[]'::jsonb`],
+        ['votes.public_visibility', `ALTER TABLE votes ADD COLUMN IF NOT EXISTS public_visibility TEXT NOT NULL DEFAULT 'oculto'`],
+        ['votes.public_publish_at', `ALTER TABLE votes ADD COLUMN IF NOT EXISTS public_publish_at TEXT NOT NULL DEFAULT ''`],
+        ['votes.public_published_at', `ALTER TABLE votes ADD COLUMN IF NOT EXISTS public_published_at TEXT NOT NULL DEFAULT ''`],
+        ['votes.public_scheduled_by_uid', `ALTER TABLE votes ADD COLUMN IF NOT EXISTS public_scheduled_by_uid TEXT NOT NULL DEFAULT ''`],
+        ['votes.public_scheduled_by_name', `ALTER TABLE votes ADD COLUMN IF NOT EXISTS public_scheduled_by_name TEXT NOT NULL DEFAULT ''`],
+        ['votes.audit_history', `ALTER TABLE votes ADD COLUMN IF NOT EXISTS audit_history JSONB NOT NULL DEFAULT '[]'::jsonb`],
+        ['commitments.origin', `ALTER TABLE commitments ADD COLUMN IF NOT EXISTS origin TEXT NOT NULL DEFAULT 'plenaria'`],
+        ['commitments.notes', `ALTER TABLE commitments ADD COLUMN IF NOT EXISTS notes TEXT NOT NULL DEFAULT ''`],
+        ['sessions.commission_id', `ALTER TABLE sessions ADD COLUMN IF NOT EXISTS commission_id TEXT NOT NULL DEFAULT ''`],
+        ['sessions.started_at', `ALTER TABLE sessions ADD COLUMN IF NOT EXISTS started_at TEXT NOT NULL DEFAULT ''`],
+        ['sessions.late_after_minutes', `ALTER TABLE sessions ADD COLUMN IF NOT EXISTS late_after_minutes INTEGER NOT NULL DEFAULT 15`],
+        ['actas.template_type', `ALTER TABLE actas ADD COLUMN IF NOT EXISTS template_type TEXT NOT NULL DEFAULT 'plenaria_ordinaria'`],
+        ['actas.closing_notes', `ALTER TABLE actas ADD COLUMN IF NOT EXISTS closing_notes TEXT NOT NULL DEFAULT ''`],
+        ['actas.parent_acta_id', `ALTER TABLE actas ADD COLUMN IF NOT EXISTS parent_acta_id TEXT NOT NULL DEFAULT ''`],
+        ['actas.is_correction', `ALTER TABLE actas ADD COLUMN IF NOT EXISTS is_correction BOOLEAN NOT NULL DEFAULT false`],
+        ['actas.correction_reason', `ALTER TABLE actas ADD COLUMN IF NOT EXISTS correction_reason TEXT NOT NULL DEFAULT ''`],
+        ['actas.public_visibility', `ALTER TABLE actas ADD COLUMN IF NOT EXISTS public_visibility TEXT NOT NULL DEFAULT 'oculto'`],
+        ['actas.public_publish_at', `ALTER TABLE actas ADD COLUMN IF NOT EXISTS public_publish_at TEXT NOT NULL DEFAULT ''`],
+        ['actas.public_published_at', `ALTER TABLE actas ADD COLUMN IF NOT EXISTS public_published_at TEXT NOT NULL DEFAULT ''`],
+        ['actas.redact_sensitive', `ALTER TABLE actas ADD COLUMN IF NOT EXISTS redact_sensitive BOOLEAN NOT NULL DEFAULT false`],
+        ['actas.scanned_pdf_url', `ALTER TABLE actas ADD COLUMN IF NOT EXISTS scanned_pdf_url TEXT NOT NULL DEFAULT ''`],
+        ['actas.scanned_pdf_name', `ALTER TABLE actas ADD COLUMN IF NOT EXISTS scanned_pdf_name TEXT NOT NULL DEFAULT ''`],
+        ['actas.ai_generated_sections', `ALTER TABLE actas ADD COLUMN IF NOT EXISTS ai_generated_sections JSONB NOT NULL DEFAULT '[]'::jsonb`],
+        ['actas.required_signatory_roles', `ALTER TABLE actas ADD COLUMN IF NOT EXISTS required_signatory_roles JSONB NOT NULL DEFAULT '[]'::jsonb`],
       ];
 
       for (const [key, alterSql] of columnPatches) {
@@ -1257,6 +1379,38 @@ export async function ensureDatabaseTables(): Promise<void> {
           `UPDATE citizen_accounts
            SET status = 'aprobada', email_verified = true, updated_at = NOW()
            WHERE status IN ('pendiente', 'verificando_correo') AND deleted_at = ''`
+        )
+        .catch(() => undefined);
+
+      // Backfill seguro: marcar actas previas aprobadas/firmadas/archivadas como publicadas únicamente al crear la columna
+      if (!existingCols.has('actas.public_visibility')) {
+        await pool
+          .query(
+            `UPDATE actas
+             SET public_visibility = 'publicado',
+                 public_published_at = COALESCE(NULLIF(public_published_at, ''), updated_at::text, NOW()::text)
+             WHERE status IN ('aprobada', 'firmada', 'archivada') AND public_visibility = 'oculto'`
+          )
+          .catch(() => undefined);
+      }
+
+      // Backfill idempotente: sincronizar attendance JSON legado hacia attendance_records sin sobrescribir registros existentes
+      await pool
+        .query(
+          `INSERT INTO attendance_records (id, session_id, uid, status, channel, recorded_by_uid, recorded_by_name, reason)
+           SELECT
+             s.id || ':' || kv.key,
+             s.id,
+             kv.key,
+             kv.value,
+             'legacy',
+             s.created_by_uid,
+             'Migración automática',
+             'Respaldo inicial desde sessions.attendance'
+           FROM sessions s,
+           LATERAL jsonb_each_text(COALESCE(s.attendance, '{}'::jsonb)) AS kv(key, value)
+           WHERE kv.value IN ('presente', 'tarde', 'excusa', 'ausente')
+           ON CONFLICT (session_id, uid) DO NOTHING`
         )
         .catch(() => undefined);
     } catch (err) {

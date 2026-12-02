@@ -8,11 +8,14 @@ import {
   permissionApprovalSteps,
   permissionRequests,
   publicCouncilors,
+  rolePermissionOverrides,
   users,
 } from '../../db/schema.ts';
 import {
+  getBasePermissionsForRole,
   getPermissionMeta,
   normalizeRealText,
+  normalizeRoleLabel,
   PERMISSION_CATALOG_MAP,
   validatePermissionJustification,
 } from '../../lib/permissions.ts';
@@ -35,6 +38,7 @@ import type {
   PermissionDurationType,
   PermissionKey,
   PermissionRequestStatus,
+  RoleLabel,
 } from '../../types/cmj.ts';
 
 const ROLE_APPROVAL_PERMISSION: Record<ApprovalStepRole, PermissionKey> = {
@@ -789,5 +793,87 @@ export function registerPermissionsAndNotificationsRoutes(app: express.Express) 
   // Helper de referencia rápida por si algún cliente consulta metadata de permiso
   app.get('/api/permissions/catalog', requireAuth, async (_req, res) => {
     res.json({ ok: true, metaSample: getPermissionMeta('permisos.solicitar') });
+  });
+
+  // Actualizar matriz editable de permisos por rol (Presidente o Mesa con permisos de administración)
+  app.put('/api/roles/matrix', requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const me = req.authUser!;
+      const canManageMatrix =
+        me.roleLabel === 'Presidente' ||
+        (isLeadershipTier(me.accessTier) && userHasPermission(me, 'usuarios.editar'));
+      if (!canManageMatrix) {
+        sendPermissionDenied(
+          res,
+          'permisos.revocar',
+          undefined,
+          'Solo Presidencia o Mesa Directiva autorizada puede modificar la matriz base de roles y permisos.'
+        );
+        return;
+      }
+
+      const rawRole = String(req.body?.roleLabel || '').trim();
+      const validRoles: RoleLabel[] = [
+        'Presidente',
+        'Vicepresidente',
+        'Secretario',
+        'Consejero Departamental',
+        'Consejero',
+        'Administrador técnico',
+      ];
+      if (!validRoles.includes(rawRole as RoleLabel)) {
+        res.status(400).json({ error: 'El rol seleccionado no es válido.' });
+        return;
+      }
+      const roleLabel = normalizeRoleLabel(rawRole);
+
+      if (roleLabel === 'Presidente' && me.roleLabel !== 'Presidente') {
+        res.status(403).json({
+          error: 'Solo la cuenta de Presidente puede ajustar permisos del cargo de Presidencia.',
+        });
+        return;
+      }
+
+      const incomingPerms = Array.isArray(req.body?.permissions)
+        ? (req.body.permissions as unknown[]).filter(
+            (p): p is PermissionKey => typeof p === 'string' && Boolean(PERMISSION_CATALOG_MAP[p as PermissionKey])
+          )
+        : [];
+
+      const safePermissions = getBasePermissionsForRole(roleLabel, {
+        [roleLabel]: incomingPerms,
+      });
+
+      await db
+        .insert(rolePermissionOverrides)
+        .values({
+          roleLabel,
+          permissions: safePermissions,
+          updatedByUid: me.uid,
+          updatedByName: me.fullName,
+          updatedAt: new Date(),
+        })
+        .onConflictDoUpdate({
+          target: rolePermissionOverrides.roleLabel,
+          set: {
+            permissions: safePermissions,
+            updatedByUid: me.uid,
+            updatedByName: me.fullName,
+            updatedAt: new Date(),
+          },
+        });
+
+      await logServerAudit(
+        me,
+        `Actualizó matriz de permisos para ${roleLabel} (${safePermissions.length} permisos)`,
+        'Permisos Especiales',
+        roleLabel
+      );
+
+      res.json({ ok: true, roleLabel, permissions: safePermissions });
+    } catch (error) {
+      console.error('Update role matrix failed:', error);
+      res.status(500).json({ error: 'No fue posible actualizar la matriz de roles y permisos.' });
+    }
   });
 }

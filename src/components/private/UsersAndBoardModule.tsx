@@ -17,8 +17,9 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { ApiRequestError, apiRequest } from '../../lib/apiClient';
+import { ApiRequestError, apiRequest, triggerPortalRefresh } from '../../lib/apiClient';
 import { exportCsvWithBom, exportStyledWorkbook } from '../../lib/excelExport';
+import { buildCleanExportFileName } from '../../lib/exportSignatures';
 import { isGrantActive } from '../../lib/permissions';
 import { deleteStorageFile } from '../../lib/storageUtils';
 import type {
@@ -59,6 +60,25 @@ function formatAffiliation(type?: AffiliationType, name?: string): string {
       ? 'Independiente'
       : 'Filiación';
   return name ? `${label} · ${name}` : label;
+}
+
+function getRoleBadgeClasses(role: RoleLabel): string {
+  if (role === 'Presidente') {
+    return 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300';
+  }
+  if (role === 'Vicepresidente') {
+    return 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300';
+  }
+  if (role === 'Secretario') {
+    return 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300';
+  }
+  if (role === 'Consejero Departamental') {
+    return 'bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300';
+  }
+  if (role === 'Administrador técnico') {
+    return 'bg-violet-50 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300';
+  }
+  return 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-cyan-300';
 }
 
 export function UsersAndBoardModule({
@@ -127,6 +147,11 @@ export function UsersAndBoardModule({
   // Limpieza de datos de ejemplo
   const [purgeDialogOpen, setPurgeDialogOpen] = useState(false);
   const [purging, setPurging] = useState(false);
+
+  // Bandeja de solicitudes de coordinación declaradas en registro
+  const [coordCommSelections, setCoordCommSelections] = useState<Record<string, string>>({});
+  const [coordReasons, setCoordReasons] = useState<Record<string, string>>({});
+  const [decidingCoordUid, setDecidingCoordUid] = useState<string | null>(null);
 
   const canCreateUsers = can('usuarios.crear');
   const canEditUsers = can('usuarios.editar');
@@ -223,10 +248,16 @@ export function UsersAndBoardModule({
     try {
       const activeCount = rows.filter((r) => r.pub.active).length;
       await exportStyledWorkbook({
-        fileName: `Directorio_Consejeros_CMJ_${new Date().toISOString().slice(0, 10)}.xlsx`,
+        fileName: buildCleanExportFileName('Directorio-Consejeros', 'xlsx'),
         reportTitle: 'Directorio Oficial de Consejeros y Mesa Directiva',
         moduleName: 'Usuarios y Mesa Directiva',
         generatedBy: actorName,
+        signatures: {
+          scope: 'cmj',
+          roleTerms,
+          publicCouncilors,
+          commissions,
+        },
         sheets: [
           {
             name: 'Directorio',
@@ -271,7 +302,7 @@ export function UsersAndBoardModule({
       return;
     }
     exportCsvWithBom({
-      fileName: `Directorio_Consejeros_CMJ_${new Date().toISOString().slice(0, 10)}.csv`,
+      fileName: buildCleanExportFileName('Directorio-Consejeros', 'csv'),
       headers: [
         { key: 'nombre', label: 'Nombre' },
         { key: 'cargo', label: 'Cargo' },
@@ -598,6 +629,60 @@ export function UsersAndBoardModule({
     [roleTerms]
   );
 
+  const pendingCoordRequests = useMemo(
+    () =>
+      publicCouncilors
+        .map((pub) => {
+          const priv = privateCouncilors.find((p) => p.uid === pub.uid);
+          const pending = Boolean(pub.coordDeclaradaPendiente || priv?.coordDeclaradaPendiente);
+          const declaredCommissionId =
+            pub.coordDeclaradaComisionId || priv?.coordDeclaradaComisionId || pub.commissionId || '';
+          return { pub, priv, pending, declaredCommissionId };
+        })
+        .filter((item) => item.pending),
+    [publicCouncilors, privateCouncilors]
+  );
+
+  const handleDecideCoordRequest = async (
+    targetUid: string,
+    decision: 'aprobar' | 'rechazar',
+    fallbackCommissionId: string
+  ) => {
+    const commissionIdToUse = coordCommSelections[targetUid] ?? fallbackCommissionId;
+    const reason = (coordReasons[targetUid] || '').trim();
+    if (decision === 'aprobar' && !commissionIdToUse) {
+      showToast('Selecciona la comisión a coordinar antes de aprobar.', 'error');
+      return;
+    }
+    setDecidingCoordUid(targetUid);
+    try {
+      await apiRequest(`/api/coordinator-requests/${encodeURIComponent(targetUid)}/decide`, {
+        method: 'POST',
+        body: {
+          decision,
+          commissionId: commissionIdToUse,
+          reason,
+        },
+      });
+      showToast(
+        decision === 'aprobar'
+          ? 'Coordinación de comisión aprobada y asignada.'
+          : 'Solicitud de coordinación rechazada.',
+        decision === 'aprobar' ? 'success' : 'info'
+      );
+      triggerPortalRefresh();
+    } catch (err) {
+      showToast(
+        err instanceof ApiRequestError
+          ? err.message
+          : 'No se pudo procesar la solicitud de coordinación.',
+        'error'
+      );
+    } finally {
+      setDecidingCoordUid(null);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Navegación interna: Directorio vs Periodos y Relevos */}
@@ -731,6 +816,7 @@ export function UsersAndBoardModule({
               {canAssignPres && <option value="Presidente">Presidente</option>}
               <option value="Vicepresidente">Vicepresidente</option>
               <option value="Secretario">Secretario</option>
+              <option value="Administrador técnico">Administrador técnico</option>
             </select>
             <select
               value={commissionId}
@@ -779,6 +865,117 @@ export function UsersAndBoardModule({
           </div>
         )}
       </div>
+
+      {/* Bandeja de solicitudes de coordinación declaradas en el registro */}
+      {isLeadershipBoard && pendingCoordRequests.length > 0 && (
+        <div className="cmj-card p-6 border-amber-300/80 dark:border-amber-800/70 bg-amber-50/40 dark:bg-amber-950/15 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <UserCheck className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                Solicitudes de coordinación de comisión ({pendingCoordRequests.length})
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+                Consejeros que declararon ser coordinadores al registrarse y esperan aprobación de la Mesa Directiva.
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            {pendingCoordRequests.map(({ pub, declaredCommissionId }) => {
+              const selectedComm = coordCommSelections[pub.uid] ?? declaredCommissionId;
+              const reasonVal = coordReasons[pub.uid] ?? '';
+              const busy = decidingCoordUid === pub.uid;
+              return (
+                <div
+                  key={pub.uid}
+                  className="rounded-2xl border border-amber-200 dark:border-amber-900/60 bg-white dark:bg-slate-900 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-sm font-bold text-slate-900 dark:text-white">
+                        {pub.fullName}
+                      </p>
+                      <span
+                        className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${getRoleBadgeClasses(
+                          pub.roleLabel
+                        )}`}
+                      >
+                        {pub.roleLabel}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      {pub.email || 'Correo en validación'} · Declaró coordinación en:{' '}
+                      <strong className="text-slate-700 dark:text-slate-200">
+                        {commissions.find((c) => c.id === declaredCommissionId)?.name || 'Comisión por confirmar'}
+                      </strong>
+                    </p>
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-2 shrink-0">
+                    <select
+                      aria-label={`Comisión a asignar a ${pub.fullName}`}
+                      value={selectedComm}
+                      disabled={busy}
+                      onChange={(e) =>
+                        setCoordCommSelections((prev) => ({
+                          ...prev,
+                          [pub.uid]: e.target.value,
+                        }))
+                      }
+                      className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs"
+                    >
+                      <option value="">Selecciona comisión...</option>
+                      {commissions.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          Comisión {c.number}: {c.name}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      value={reasonVal}
+                      disabled={busy}
+                      onChange={(e) =>
+                        setCoordReasons((prev) => ({
+                          ...prev,
+                          [pub.uid]: e.target.value,
+                        }))
+                      }
+                      placeholder="Nota u observación (opcional)"
+                      aria-label={`Observación para ${pub.fullName}`}
+                      className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs"
+                    />
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          handleDecideCoordRequest(pub.uid, 'aprobar', declaredCommissionId)
+                        }
+                        className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 px-3.5 py-2 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
+                      >
+                        <Check className="h-3.5 w-3.5" />
+                        {busy ? 'Procesando...' : 'Aprobar coordinación'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          handleDecideCoordRequest(pub.uid, 'rechazar', declaredCommissionId)
+                        }
+                        className="min-h-[40px] inline-flex items-center gap-1 rounded-xl border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/30 hover:bg-rose-100 disabled:opacity-60 px-3 py-2 text-xs font-bold text-rose-700 dark:text-rose-300 cursor-pointer whitespace-nowrap"
+                      >
+                        <X className="h-3.5 w-3.5" /> Rechazar
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Directorio buscable, ordenable y paginado */}
       <div className="cmj-card p-6 space-y-4">
@@ -901,6 +1098,7 @@ export function UsersAndBoardModule({
                           )}
                           <option value="Vicepresidente">Vicepresidente</option>
                           <option value="Secretario">Secretario</option>
+                          <option value="Administrador técnico">Administrador técnico</option>
                         </select>
                         <select
                           value={editComm}
@@ -1190,15 +1388,14 @@ export function UsersAndBoardModule({
                           )}
                           <option value="Vicepresidente">Vicepresidente</option>
                           <option value="Secretario">Secretario</option>
+                          <option value="Administrador técnico">Administrador técnico</option>
                         </select>
                       ) : (
                         <div className="flex flex-col items-start gap-1">
                           <span
-                            className={`inline-block rounded-md px-2 py-0.5 font-semibold whitespace-nowrap ${
-                              pub.roleLabel === 'Consejero Departamental'
-                                ? 'bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300'
-                                : 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-cyan-300'
-                            }`}
+                            className={`inline-block rounded-md px-2 py-0.5 font-semibold whitespace-nowrap ${getRoleBadgeClasses(
+                              pub.roleLabel
+                            )}`}
                           >
                             {pub.roleLabel}
                           </span>

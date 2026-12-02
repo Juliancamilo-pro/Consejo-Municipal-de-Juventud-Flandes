@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { ApiRequestError, apiRequest } from '../../lib/apiClient';
 import { exportStyledWorkbook } from '../../lib/excelExport';
+import { buildCleanExportFileName } from '../../lib/exportSignatures';
 import { useUnsavedChangesGuard } from '../../lib/unsavedChanges';
 import type {
   Commission,
@@ -26,7 +27,9 @@ import type {
   DeptOversightRecord,
   DeptProposal,
   DeptPublicationStatus,
+  PublicCouncilor,
   RoleLabel,
+  RoleTerm,
 } from '../../types/cmj';
 import { MediaUploader, type UploadedFileInfo } from '../MediaUploader';
 import { useToast } from '../ToastProvider';
@@ -85,6 +88,8 @@ export function DepartamentalModule({
   deptProposals,
   deptOversight,
   deptReports,
+  publicCouncilors = [],
+  roleTerms = [],
 }: {
   uid: string;
   actorName: string;
@@ -93,6 +98,8 @@ export function DepartamentalModule({
   deptProposals: DeptProposal[];
   deptOversight: DeptOversightRecord[];
   deptReports: DeptInterlocutionReport[];
+  publicCouncilors?: PublicCouncilor[];
+  roleTerms?: RoleTerm[];
 }) {
   const { showToast } = useToast();
   const { can } = usePermissions();
@@ -591,10 +598,16 @@ export function DepartamentalModule({
     setExporting(true);
     try {
       await exportStyledWorkbook({
-        fileName: 'CMJ_Flandes_Gestion_Departamental',
+        fileName: buildCleanExportFileName('Gestion-Departamental', 'xlsx'),
         reportTitle: 'Gestión e Interlocución Departamental · Tolima',
         moduleName: 'Gestión Departamental',
         generatedBy: actorName,
+        signatures: {
+          scope: 'cmj',
+          roleTerms,
+          publicCouncilors,
+          commissions,
+        },
         sheets: [
           {
             name: 'Propuestas',
@@ -689,7 +702,7 @@ export function DepartamentalModule({
               className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap disabled:opacity-60"
             >
               <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />
-              {exporting ? 'Exportando...' : 'Exportar Excel'}
+              {exporting ? 'Generando...' : 'Exportar Excel'}
             </button>
 
             {tab === 'propuestas' && canCreateProposal && (

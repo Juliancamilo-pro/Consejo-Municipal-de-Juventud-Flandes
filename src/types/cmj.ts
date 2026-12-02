@@ -3,7 +3,8 @@ export type RoleLabel =
   | 'Vicepresidente'
   | 'Secretario'
   | 'Consejero Departamental'
-  | 'Consejero';
+  | 'Consejero'
+  | 'Administrador técnico';
 
 export type ElectiveRoleLabel = RoleLabel | 'Coordinador de Comisión';
 
@@ -13,7 +14,8 @@ export type AccessTier =
   | 'tier_2_vp'
   | 'tier_3_sec'
   | 'tier_5_dept'
-  | 'tier_4_member';
+  | 'tier_4_member'
+  | 'tier_admin_tech';
 
 export type BuiltinFestiveThemeId =
   | 'default'
@@ -195,6 +197,9 @@ export interface PublicCouncilor {
   cargoDeclarado?: string;
   coordDeclaradaPendiente?: boolean;
   coordDeclaradaComisionId?: string;
+  documentNumber?: string;
+  neighborhood?: string;
+  birthDate?: string;
   displayOrder?: number;
   updatedAt?: unknown;
 }
@@ -212,6 +217,9 @@ export interface CouncilorPrivate {
   cargoDeclarado?: string;
   coordDeclaradaPendiente?: boolean;
   coordDeclaradaComisionId?: string;
+  documentNumber?: string;
+  neighborhood?: string;
+  birthDate?: string;
   mustChangePassword: boolean;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -382,11 +390,46 @@ export interface ContactMessage {
   createdAt?: unknown;
 }
 
+export type AttendanceChannel = 'manual' | 'qr' | 'excuse' | 'legacy';
+export type SessionExcuseStatus = 'pendiente' | 'aprobada' | 'rechazada';
+
 export interface SessionExcuse {
   reason: string;
   attachmentUrl?: string;
   attachmentName?: string;
   submittedAt: string;
+  status?: SessionExcuseStatus;
+  reviewedByUid?: string;
+  reviewedByName?: string;
+  reviewedAt?: string;
+  reviewNote?: string;
+}
+
+export interface AttendanceRecord {
+  id: string;
+  sessionId: string;
+  uid: string;
+  status: AttendanceStatus;
+  channel: AttendanceChannel;
+  checkInAt: string;
+  recordedByUid: string;
+  recordedByName: string;
+  reason?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface AttendanceHistoryEntry {
+  id: string;
+  sessionId: string;
+  uid: string;
+  previousStatus?: AttendanceStatus | '' | string;
+  newStatus: AttendanceStatus;
+  channel: AttendanceChannel;
+  actorUid: string;
+  actorName: string;
+  reason?: string;
+  createdAt: string;
 }
 
 export interface CouncilSession {
@@ -396,9 +439,13 @@ export interface CouncilSession {
   dateIso: string;
   timeRange?: string;
   location: string;
+  commissionId?: string;
   agenda?: string;
   status: 'programada' | 'en_curso' | 'finalizada';
+  startedAt?: string;
+  lateAfterMinutes?: number;
   actaUrl?: string;
+  linkedActaId?: string;
   attendance?: Record<string, AttendanceStatus>;
   excuses?: Record<string, SessionExcuse>;
   checkInCode?: string;
@@ -411,11 +458,29 @@ export interface CouncilSession {
 }
 
 export type VoteKind = 'general' | 'eleccion_cargo';
-export type VoteStatus = 'abierta' | 'cerrada' | 'empate' | 'sin_resultado';
+export type VoteScope = 'plenaria' | 'comision' | 'eleccion_cargo';
+export type VoteStatus = 'programada' | 'abierta' | 'en_escrutinio' | 'cerrada' | 'empate' | 'sin_resultado';
+export type VotePublicVisibility = 'oculto' | 'publicado' | 'programado';
 
 export interface VoteCandidate {
   uid: string;
   fullName: string;
+}
+
+export interface VoteAttachment {
+  id: string;
+  name: string;
+  url: string;
+  mimeType?: string;
+  size?: number;
+}
+
+export interface VoteAuditEntry {
+  at: string;
+  actorUid?: string;
+  actorName: string;
+  action: string;
+  details?: string;
 }
 
 export interface CouncilVote {
@@ -423,6 +488,7 @@ export interface CouncilVote {
   title: string;
   description: string;
   kind?: VoteKind;
+  voteScope?: VoteScope;
   targetRole?: ElectiveRoleLabel | '';
   targetCommissionId?: string;
   candidates?: VoteCandidate[];
@@ -435,6 +501,8 @@ export interface CouncilVote {
   sessionId?: string;
   voteMode?: VoteMode;
   majorityType?: MajorityType;
+  eligibleRoles?: RoleLabel[];
+  attachments?: VoteAttachment[];
   options: string[];
   tallies?: Record<string, number>;
   nominalBallots?: Record<string, string>;
@@ -445,9 +513,40 @@ export interface CouncilVote {
   status: VoteStatus;
   resultSummary?: string;
   deadline?: string;
+  publicVisibility?: VotePublicVisibility;
+  publicPublishAt?: string;
+  publicPublishedAt?: string;
+  publicScheduledByName?: string;
+  auditHistory?: VoteAuditEntry[];
   createdByUid: string;
   createdAt?: unknown;
   updatedAt?: unknown;
+}
+
+export interface PublicVoteSummary {
+  id: string;
+  title: string;
+  description: string;
+  kind?: VoteKind;
+  voteScope?: VoteScope;
+  commissionId?: string;
+  commissionName?: string;
+  voteMode: VoteMode;
+  majorityType: MajorityType;
+  options: string[];
+  quorumRequired: number;
+  status: VoteStatus;
+  publicVisibility: VotePublicVisibility;
+  publicPublishAt?: string;
+  publicPublishedAt?: string;
+  isScheduledFuture: boolean;
+  totalVotesCast: number;
+  tallies?: Record<string, number>;
+  nominalBallots?: Record<string, string>;
+  resultSummary?: string;
+  winnerName?: string;
+  createdAt?: unknown;
+  closesAt?: string;
 }
 
 export type RoleTermStatus = 'vigente' | 'programado' | 'finalizado' | 'cancelado';
@@ -484,6 +583,24 @@ export interface RoleTermHistoryItem {
   electedByVoteId?: string;
 }
 
+export type ActaTemplateType =
+  | 'plenaria_ordinaria'
+  | 'extraordinaria'
+  | 'comision'
+  | 'mesa_directiva'
+  | 'correccion';
+
+export type ActaPublicVisibility = 'oculto' | 'publicado' | 'programado';
+
+export type ActaSectionKey =
+  | 'general'
+  | 'quorum'
+  | 'agenda'
+  | 'development'
+  | 'propositions'
+  | 'commitmentsSummary'
+  | 'closingNotes';
+
 export interface ActaSignature {
   uid: string;
   name: string;
@@ -498,13 +615,18 @@ export interface ActaComment {
   authorName: string;
   authorRoleLabel: RoleLabel;
   body: string;
+  section?: ActaSectionKey;
+  mentions?: Array<{ uid: string; name: string }>;
   createdAt: string;
 }
 
 export interface ActaHistoryEntry {
   at: string;
+  actorUid?: string;
   actorName: string;
   action: string;
+  changedFields?: string[];
+  snapshot?: Record<string, string | number>;
 }
 
 export interface PortalActa {
@@ -512,6 +634,7 @@ export interface PortalActa {
   consecutive: string;
   year: number;
   title: string;
+  templateType?: ActaTemplateType;
   sessionId?: string;
   commissionId?: string;
   location: string;
@@ -523,8 +646,20 @@ export interface PortalActa {
   development: string;
   propositions: string;
   commitmentsSummary: string;
+  closingNotes?: string;
   linkedVoteIds: string[];
   status: ActaStatus;
+  parentActaId?: string;
+  isCorrection?: boolean;
+  correctionReason?: string;
+  publicVisibility?: ActaPublicVisibility;
+  publicPublishAt?: string;
+  publicPublishedAt?: string;
+  redactSensitive?: boolean;
+  scannedPdfUrl?: string;
+  scannedPdfName?: string;
+  aiGeneratedSections?: string[];
+  requiredSignatoryRoles?: RoleLabel[];
   authorUid: string;
   authorName: string;
   signatures: ActaSignature[];
@@ -535,10 +670,14 @@ export interface PortalActa {
   updatedAt?: unknown;
 }
 
+export type CommitmentOrigin = 'plenaria' | 'comision' | 'mesa_directiva';
+
 export interface Commitment {
   id: string;
   title: string;
   description?: string;
+  origin?: CommitmentOrigin;
+  notes?: string;
   responsibleUid: string;
   responsibleName: string;
   commissionId: string;
@@ -605,6 +744,8 @@ export interface PortalSettings {
   heroSubtitle: string;
   heroImageUrl?: string;
   heroStoragePath?: string;
+  customEmblemUrl?: string;
+  customEmblemStoragePath?: string;
   aboutText?: string;
   missionText?: string;
   visionText?: string;
@@ -638,6 +779,7 @@ export type PublicSection =
   | 'quienes_somos'
   | 'consejeros'
   | 'comisiones'
+  | 'transparencia'
   | 'noticias'
   | 'galeria'
   | 'documentos'
@@ -709,6 +851,7 @@ export type PermissionKey =
   | 'votaciones.crear'
   | 'votaciones.editar'
   | 'votaciones.cerrar'
+  | 'votaciones.publicar'
   | 'votaciones.eliminar'
   | 'votaciones.votar'
   | 'compromisos.ver'
@@ -861,6 +1004,16 @@ export interface PortalNotification {
     | 'permiso_recordatorio_48h'
     | 'comision_coordinador'
     | 'agenda_propuesta'
+    | 'sesion_convocada'
+    | 'sesion_recordatorio'
+    | 'excusa_recibida'
+    | 'excusa_decidida'
+    | 'acta_revision'
+    | 'acta_aprobada'
+    | 'acta_firma_pendiente'
+    | 'acta_publicada'
+    | 'acta_mencion'
+    | 'acta_comentario'
     | 'departamental_publicacion'
     | 'eleccion_resultado'
     | 'relevo_pendiente'
@@ -1514,6 +1667,22 @@ export interface CitizenPortalConfig {
   updatedAt?: string;
 }
 
+export interface RolePermissionOverride {
+  roleLabel: RoleLabel;
+  permissions: PermissionKey[];
+  updatedByUid?: string;
+  updatedByName?: string;
+  updatedAt?: string;
+}
 
-
-
+export interface RoleChangeHistoryEntry {
+  id: string;
+  targetUid: string;
+  targetName: string;
+  previousRole: RoleLabel;
+  newRole: RoleLabel;
+  actorUid: string;
+  actorName: string;
+  reason?: string;
+  createdAt: string;
+}

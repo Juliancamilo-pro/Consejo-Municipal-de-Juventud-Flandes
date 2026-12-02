@@ -1,7 +1,16 @@
 import React, { useMemo, useState } from 'react';
 import { Download, Edit3, FileText, Plus, Printer, Save, Search, Trash2, X } from 'lucide-react';
+import { downloadLetterDocx } from '../../lib/actaDocxExport';
 import { ApiRequestError, apiRequest } from '../../lib/apiClient';
-import type { AccessTier, LetterTemplate } from '../../types/cmj';
+import type {
+  AccessTier,
+  Commission,
+  LetterTemplate,
+  PublicCouncilor,
+  RoleTerm,
+} from '../../types/cmj';
+import { BrandLogo } from '../BrandLogo';
+import { ExportSignatureBlock } from '../ExportSignatureBlock';
 import { useToast } from '../ToastProvider';
 import { ConfirmDialog } from '../ui/DataTableUI';
 import { PermissionDeniedBanner, usePermissions } from './PermissionGate';
@@ -10,11 +19,17 @@ export function LetterTemplatesModule({
   actorName,
   accessTier: _accessTier,
   templates,
+  commissions = [],
+  publicCouncilors = [],
+  roleTerms = [],
 }: {
   uid?: string;
   actorName: string;
   accessTier: AccessTier;
   templates: LetterTemplate[];
+  commissions?: Commission[];
+  publicCouncilors?: PublicCouncilor[];
+  roleTerms?: RoleTerm[];
 }) {
   const { showToast } = useToast();
   const { can } = usePermissions();
@@ -22,6 +37,8 @@ export function LetterTemplatesModule({
   const [selectedId, setSelectedId] = useState(templates[0]?.id || '');
   const selected = templates.find((t) => t.id === selectedId) || templates[0] || null;
   const [tplSearch, setTplSearch] = useState('');
+  const [selectedCommissionId, setSelectedCommissionId] = useState('');
+  const [exportingWord, setExportingWord] = useState(false);
 
   const [newTitle, setNewTitle] = useState('');
   const [newCategory, setNewCategory] = useState('Oficio');
@@ -137,26 +154,26 @@ export function LetterTemplatesModule({
       .replace(/\{\{firmante\}\}/g, actorName);
   }, [selected, destinatario, asunto, contenido, actorName]);
 
-  const handleExportWord = () => {
+  const handleExportWord = async () => {
     if (!selected) return;
-    const esc = (s: string) =>
-      s
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/\n/g, '<br/>');
-    const header = selected.headerText || 'CONSEJO MUNICIPAL DE JUVENTUDES DE FLANDES – TOLIMA';
-    const html = `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>${esc(selected.title)}</title><style>body{font-family:Calibri,Arial,sans-serif;margin:2.5cm;color:#0f172a;line-height:1.55;}h1{color:#065f46;font-size:15px;margin:0;}p.legal{color:#475569;font-size:11px;margin:2px 0 14px;border-bottom:1px solid #cbd5e1;padding-bottom:8px;}</style></head><body><h1>${esc(header)}</h1><p class="legal">Ley Estatutaria 1622 de 2013 y Ley 1885 de 2018 · ${esc(selected.category || 'Oficio')}</p><div style="font-size:13px;">${esc(renderedLetter)}</div></body></html>`;
-    const blob = new Blob(['\ufeff', html], { type: 'application/msword;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `${selected.title.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48) || 'Oficio_CMJ'}.doc`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
-    showToast('Oficio descargado en Word (.doc)', 'success');
+    setExportingWord(true);
+    try {
+      await downloadLetterDocx({
+        title: selected.title,
+        category: selected.category,
+        headerText: selected.headerText,
+        bodyText: renderedLetter,
+        commissionId: selectedCommissionId || undefined,
+        roleTerms,
+        publicCouncilors,
+        commissions,
+      });
+      showToast('Oficio descargado en Word (.docx)', 'success');
+    } catch {
+      showToast('No se pudo generar el documento Word (.docx)', 'error');
+    } finally {
+      setExportingWord(false);
+    }
   };
 
   return (
@@ -379,6 +396,21 @@ export function LetterTemplatesModule({
                   aria-label="Asunto"
                   className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
                 />
+                {commissions.length > 0 && (
+                  <select
+                    aria-label="Ámbito de firmas del oficio"
+                    value={selectedCommissionId}
+                    onChange={(e) => setSelectedCommissionId(e.target.value)}
+                    className="sm:col-span-2 min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
+                  >
+                    <option value="">Firmas generales: Mesa Directiva CMJ (Presidente, Vicepresidente, Secretario)</option>
+                    {commissions.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        Firmas de comisión: {c.name} (Coordinación + Representante Legal)
+                      </option>
+                    ))}
+                  </select>
+                )}
                 <textarea
                   rows={2}
                   value={contenido}
@@ -389,23 +421,28 @@ export function LetterTemplatesModule({
                 />
               </div>
 
-              <div className="rounded-2xl border border-slate-200 bg-white text-slate-900 p-6 sm:p-8 space-y-4 shadow-sm">
+              <div className="rounded-2xl border border-slate-200 bg-white text-slate-900 p-6 sm:p-8 space-y-4 shadow-sm print:border-0 print:shadow-none print:p-0">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-300 pb-3">
-                  <div>
-                    <p className="text-xs font-extrabold uppercase text-emerald-700">
-                      {selected.headerText || 'CONSEJO MUNICIPAL DE JUVENTUDES DE FLANDES'}
-                    </p>
-                    <p className="text-[11px] text-slate-500">
-                      Ley Estatutaria 1622 de 2013 y Ley 1885 de 2018
-                    </p>
+                  <div className="flex items-center gap-3">
+                    <BrandLogo size="sm" />
+                    <div>
+                      <p className="text-xs font-extrabold uppercase text-emerald-700">
+                        {selected.headerText || 'CONSEJO MUNICIPAL DE JUVENTUDES DE FLANDES'}
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        Ley Estatutaria 1622 de 2013 y Ley 1885 de 2018
+                      </p>
+                    </div>
                   </div>
                   <div className="no-print flex flex-wrap items-center gap-2 self-start sm:self-auto">
                     <button
                       type="button"
+                      disabled={exportingWord}
                       onClick={handleExportWord}
-                      className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer whitespace-nowrap"
+                      className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-60 cursor-pointer whitespace-nowrap"
                     >
-                      <Download className="h-3.5 w-3.5" /> Word (.doc)
+                      <Download className="h-3.5 w-3.5" />
+                      {exportingWord ? 'Generando...' : 'Word (.docx)'}
                     </button>
                     <button
                       type="button"
@@ -419,6 +456,13 @@ export function LetterTemplatesModule({
                 <pre className="whitespace-pre-wrap font-sans text-sm leading-relaxed">
                   {renderedLetter}
                 </pre>
+                <ExportSignatureBlock
+                  scope={selectedCommissionId ? 'commission' : 'cmj'}
+                  commissionId={selectedCommissionId || undefined}
+                  roleTerms={roleTerms}
+                  publicCouncilors={publicCouncilors}
+                  commissions={commissions}
+                />
               </div>
             </>
           ) : (

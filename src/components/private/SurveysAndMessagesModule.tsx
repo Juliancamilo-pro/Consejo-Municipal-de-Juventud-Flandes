@@ -2,11 +2,14 @@ import React, { useMemo, useState } from 'react';
 import { Edit3, Eye, FileSpreadsheet, Mail, Save, Trash2 } from 'lucide-react';
 import { ApiRequestError, apiRequest } from '../../lib/apiClient';
 import { exportStyledWorkbook } from '../../lib/excelExport';
+import { buildCleanExportFileName } from '../../lib/exportSignatures';
 import type {
   AccessTier,
   CallOrSurvey,
   ContactMessage,
+  PublicCouncilor,
   RoleLabel,
+  RoleTerm,
   SurveyResponse,
 } from '../../types/cmj';
 import { useToast } from '../ToastProvider';
@@ -21,6 +24,8 @@ export function SurveysAndMessagesModule({
   accessTier: _accessTier,
   callsSurveys,
   contactMessages,
+  publicCouncilors = [],
+  roleTerms = [],
 }: {
   uid: string;
   actorName: string;
@@ -28,6 +33,8 @@ export function SurveysAndMessagesModule({
   accessTier: AccessTier;
   callsSurveys: CallOrSurvey[];
   contactMessages: ContactMessage[];
+  publicCouncilors?: PublicCouncilor[];
+  roleTerms?: RoleTerm[];
 }) {
   const { showToast } = useToast();
   const { can } = usePermissions();
@@ -65,6 +72,7 @@ export function SurveysAndMessagesModule({
   const [surveyResponses, setSurveyResponses] = useState<SurveyResponse[]>([]);
   const [loadingResponses, setLoadingResponses] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [exportingResponses, setExportingResponses] = useState(false);
 
   // Confirmaciones de eliminación
   const [deleteSurveyTarget, setDeleteSurveyTarget] = useState<CallOrSurvey | null>(null);
@@ -116,11 +124,16 @@ export function SurveysAndMessagesModule({
     setExporting(true);
     try {
       await exportStyledWorkbook({
-        fileName: `Participacion_y_Mensajes_CMJ_${new Date().toISOString().slice(0, 10)}.xlsx`,
+        fileName: buildCleanExportFileName('Participacion-Mensajes', 'xlsx'),
         reportTitle: 'Participación Juvenil, Encuestas y Mensajes Ciudadanos',
         moduleName: 'Convocatorias y Mensajes',
         generatedBy: actorName,
         includeSummarySheet: true,
+        signatures: {
+          scope: 'cmj',
+          roleTerms,
+          publicCouncilors,
+        },
         sheets: [
           {
             name: 'Consultas y Convocatorias',
@@ -177,12 +190,22 @@ export function SurveysAndMessagesModule({
 
   const handleExportSurveyResponses = async () => {
     if (!viewingSurvey) return;
+    setExportingResponses(true);
     try {
       await exportStyledWorkbook({
-        fileName: `Respuestas_${viewingSurvey.title.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 28)}.xlsx`,
+        fileName: buildCleanExportFileName(
+          'Encuesta-Respuestas',
+          'xlsx',
+          viewingSurvey.title.slice(0, 22)
+        ),
         reportTitle: `Respuestas Ciudadanas — ${viewingSurvey.title}`,
         moduleName: 'Encuestas Juveniles',
         generatedBy: actorName,
+        signatures: {
+          scope: 'cmj',
+          roleTerms,
+          publicCouncilors,
+        },
         sheets: [
           {
             name: 'Respuestas',
@@ -208,6 +231,8 @@ export function SurveysAndMessagesModule({
       showToast('Respuestas exportadas a Excel', 'success');
     } catch {
       showToast('No se pudo exportar el Excel', 'error');
+    } finally {
+      setExportingResponses(false);
     }
   };
 
@@ -359,7 +384,7 @@ export function SurveysAndMessagesModule({
               className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 cursor-pointer whitespace-nowrap self-start sm:self-auto"
             >
               <FileSpreadsheet className="h-3.5 w-3.5" />
-              {exporting ? 'Exportando...' : 'Exportar Excel (.xlsx)'}
+              {exporting ? 'Generando...' : 'Exportar Excel (.xlsx)'}
             </button>
           )}
         </div>
@@ -762,10 +787,12 @@ export function SurveysAndMessagesModule({
               <div className="flex justify-end">
                 <button
                   type="button"
+                  disabled={exportingResponses}
                   onClick={handleExportSurveyResponses}
-                  className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 cursor-pointer"
+                  className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 cursor-pointer disabled:opacity-60"
                 >
-                  <FileSpreadsheet className="h-3.5 w-3.5" /> Exportar respuestas (.xlsx)
+                  <FileSpreadsheet className="h-3.5 w-3.5" />{' '}
+                  {exportingResponses ? 'Generando...' : 'Exportar respuestas (.xlsx)'}
                 </button>
               </div>
             )}

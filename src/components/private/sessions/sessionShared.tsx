@@ -1,11 +1,18 @@
 import React, { useMemo } from 'react';
+import { ATTENDANCE_STATUS_META } from '../../../lib/attendanceUtils';
 import type { AttendanceStatus } from '../../../types/cmj';
 
 export function generateSessionCode(): string {
   return `CMJ-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
 }
 
-export function DeterministicQrSvg({ code }: { code: string }) {
+export function DeterministicQrSvg({
+  code,
+  sizeClass = 'h-24 w-24',
+}: {
+  code: string;
+  sizeClass?: string;
+}) {
   const cells = useMemo(() => {
     const size = 11;
     const grid: boolean[] = [];
@@ -25,7 +32,7 @@ export function DeterministicQrSvg({ code }: { code: string }) {
   return (
     <svg
       viewBox="0 0 110 110"
-      className="h-24 w-24 rounded-xl bg-white p-2 border border-slate-200 shrink-0"
+      className={`${sizeClass} rounded-xl bg-white p-2 border border-slate-200 shrink-0`}
       aria-label={`Código QR visual ${code}`}
     >
       {cells.map((filled, idx) => {
@@ -51,29 +58,4 @@ export function DeterministicQrSvg({ code }: { code: string }) {
 export const ATT_LABELS: Record<
   AttendanceStatus,
   { label: string; short: string; cls: string; cellCls: string }
-> = {
-  presente: {
-    label: 'Presente',
-    short: 'P',
-    cls: 'bg-emerald-700 text-white border-emerald-700 shadow-sm',
-    cellCls: 'bg-emerald-600 text-white',
-  },
-  tarde: {
-    label: 'Tarde',
-    short: 'T',
-    cls: 'bg-amber-500 text-white border-amber-500 shadow-sm',
-    cellCls: 'bg-amber-400 text-slate-950',
-  },
-  excusa: {
-    label: 'Excusa',
-    short: 'E',
-    cls: 'bg-blue-600 text-white border-blue-600 shadow-sm',
-    cellCls: 'bg-blue-500 text-white',
-  },
-  ausente: {
-    label: 'Ausente',
-    short: 'A',
-    cls: 'bg-rose-600 text-white border-rose-600 shadow-sm',
-    cellCls: 'bg-rose-500 text-white',
-  },
-};
+> = ATTENDANCE_STATUS_META;

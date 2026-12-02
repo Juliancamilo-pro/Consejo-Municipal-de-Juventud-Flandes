@@ -24,6 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import { ApiRequestError, apiRequest } from '../../lib/apiClient';
+import { ATTENDANCE_STATUS_META } from '../../lib/attendanceUtils';
 import type {
   AchievementCategory,
   AttendanceStatus,
@@ -89,28 +90,11 @@ function attendanceStatusMeta(status: AttendanceStatus): {
   label: string;
   textClass: string;
 } {
-  switch (status) {
-    case 'presente':
-      return {
-        label: 'Presente',
-        textClass: 'text-emerald-700 dark:text-emerald-400',
-      };
-    case 'tarde':
-      return {
-        label: 'Tarde',
-        textClass: 'text-amber-700 dark:text-amber-400',
-      };
-    case 'excusa':
-      return {
-        label: 'Excusa',
-        textClass: 'text-sky-700 dark:text-sky-400',
-      };
-    default:
-      return {
-        label: 'Ausente',
-        textClass: 'text-rose-700 dark:text-rose-400',
-      };
-  }
+  const meta = ATTENDANCE_STATUS_META[status] || ATTENDANCE_STATUS_META.ausente;
+  return {
+    label: meta.label,
+    textClass: meta.textCls,
+  };
 }
 
 function AttendanceRingChart({

@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { Download, FileSpreadsheet, History } from 'lucide-react';
 import { exportCsvWithBom, exportStyledWorkbook } from '../../lib/excelExport';
-import type { AuditLog } from '../../types/cmj';
+import { buildCleanExportFileName } from '../../lib/exportSignatures';
+import type { AuditLog, PublicCouncilor, RoleTerm } from '../../types/cmj';
 import { useToast } from '../ToastProvider';
 import { DataToolbar, PaginationBar } from '../ui/DataTableUI';
 
@@ -11,7 +12,15 @@ function formatAuditDate(value: unknown): string {
   return Number.isNaN(d.getTime()) ? String(value) : d.toLocaleString('es-CO');
 }
 
-export function AuditLogModule({ auditLogs }: { auditLogs: AuditLog[] }) {
+export function AuditLogModule({
+  auditLogs,
+  publicCouncilors = [],
+  roleTerms = [],
+}: {
+  auditLogs: AuditLog[];
+  publicCouncilors?: PublicCouncilor[];
+  roleTerms?: RoleTerm[];
+}) {
   const { showToast } = useToast();
   const [search, setSearch] = useState('');
   const [moduleFilter, setModuleFilter] = useState('all');
@@ -53,9 +62,14 @@ export function AuditLogModule({ auditLogs }: { auditLogs: AuditLog[] }) {
     setExporting(true);
     try {
       await exportStyledWorkbook({
-        fileName: `Auditoria_CMJ_${new Date().toISOString().slice(0, 10)}.xlsx`,
+        fileName: buildCleanExportFileName('Auditoria', 'xlsx'),
         reportTitle: 'Registro Oficial de Auditoría del Portal CMJ',
         moduleName: 'Auditoría',
+        signatures: {
+          scope: 'cmj',
+          roleTerms,
+          publicCouncilors,
+        },
         sheets: [
           {
             name: 'Auditoría',
@@ -91,7 +105,7 @@ export function AuditLogModule({ auditLogs }: { auditLogs: AuditLog[] }) {
   const handleExportCsv = () => {
     if (filtered.length === 0) return;
     exportCsvWithBom({
-      fileName: `Auditoria_CMJ_${new Date().toISOString().slice(0, 10)}.csv`,
+      fileName: buildCleanExportFileName('Auditoria', 'csv'),
       headers: [
         { key: 'fecha', label: 'Fecha' },
         { key: 'responsable', label: 'Responsable' },
@@ -131,7 +145,7 @@ export function AuditLogModule({ auditLogs }: { auditLogs: AuditLog[] }) {
             className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 cursor-pointer whitespace-nowrap"
           >
             <FileSpreadsheet className="h-3.5 w-3.5" />
-            {exporting ? 'Exportando...' : 'Exportar Excel (.xlsx)'}
+            {exporting ? 'Generando...' : 'Exportar Excel (.xlsx)'}
           </button>
           <button
             type="button"

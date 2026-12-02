@@ -41,6 +41,7 @@ export function PermissionProvider({
   roleLabel,
   coordinatorCommissionIds,
   grantedPermissions,
+  rolePermissionOverrides,
   effectivePermissions,
   onRequestPermission,
   children,
@@ -49,6 +50,7 @@ export function PermissionProvider({
   roleLabel: RoleLabel;
   coordinatorCommissionIds: string[];
   grantedPermissions: GrantedPermission[];
+  rolePermissionOverrides?: Record<string, PermissionKey[]>;
   effectivePermissions: PermissionKey[];
   onRequestPermission: (prefill?: PermissionRequestPrefill) => void;
   children: React.ReactNode;
@@ -60,6 +62,7 @@ export function PermissionProvider({
         active: true,
         coordinatorCommissionIds,
         grantedPermissions,
+        rolePermissionOverrides,
         effectivePermissions,
       },
       permission,

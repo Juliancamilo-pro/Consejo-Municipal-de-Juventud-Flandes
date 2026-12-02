@@ -1,7 +1,15 @@
-import React from 'react';
-import { BarChart3, ClipboardList, FileSpreadsheet } from 'lucide-react';
+import React, { useState } from 'react';
+import { AlertTriangle, BarChart3, ClipboardList, FileSpreadsheet } from 'lucide-react';
+import { ATTENDANCE_STATUS_META, getEffectiveAttendanceMap } from '../../../lib/attendanceUtils';
 import { exportStyledWorkbook } from '../../../lib/excelExport';
-import type { Commission, CouncilSession, PublicCouncilor } from '../../../types/cmj';
+import { buildCleanExportFileName } from '../../../lib/exportSignatures';
+import type {
+  AttendanceRecord,
+  Commission,
+  CouncilSession,
+  PublicCouncilor,
+  RoleTerm,
+} from '../../../types/cmj';
 import { AvatarBadge } from '../../public/AvatarBadge';
 import { useToast } from '../../ToastProvider';
 import { ATT_LABELS } from './sessionShared';
@@ -14,6 +22,7 @@ export interface CouncilorAttendanceStat {
   absences: number;
   pct: number;
   consecutiveAbsences: number;
+  hasAlert: boolean;
 }
 
 export function SessionAnalyticsSection({
@@ -24,10 +33,13 @@ export function SessionAnalyticsSection({
   onPeriodChange,
   onCommissionChange,
   councilorStats,
+  commissionRates,
   sessionTrend,
   filteredSessionsForStats,
   filteredCouncilorsForStats,
   activeCouncilors,
+  attendanceRecords,
+  roleTerms = [],
 }: {
   actorName: string;
   commissions: Commission[];
@@ -36,14 +48,22 @@ export function SessionAnalyticsSection({
   onPeriodChange: (v: 'all' | '30d' | '90d' | 'year') => void;
   onCommissionChange: (v: string) => void;
   councilorStats: CouncilorAttendanceStat[];
+  commissionRates: Array<{ commission: Commission; rate: number; recorded: number }>;
   sessionTrend: { id: string; label: string; title: string; present: number; pct: number }[];
   filteredSessionsForStats: CouncilSession[];
   filteredCouncilorsForStats: PublicCouncilor[];
   activeCouncilors: PublicCouncilor[];
+  attendanceRecords: AttendanceRecord[];
+  roleTerms?: RoleTerm[];
 }) {
   const { showToast } = useToast();
+  const [exporting, setExporting] = useState(false);
+
+  const alertCouncilors = councilorStats.filter((s) => s.hasAlert);
 
   const handleExportAttendanceExcel = async () => {
+    setExporting(true);
+    try {
     const avgPct = councilorStats.length
       ? councilorStats.reduce((acc, s) => acc + s.pct, 0) / councilorStats.length / 100
       : 0;
@@ -68,6 +88,7 @@ export function SessionAnalyticsSection({
       minWidth: 16,
       maxWidth: 24,
       align: 'center' as const,
+      statusBadgeStyle: true,
     }));
 
     const matrixRows = activeCouncilors.map((c) => {
@@ -77,17 +98,30 @@ export function SessionAnalyticsSection({
         comision: c.commissionName || 'Sin comisión',
       };
       filteredSessionsForStats.forEach((s, i) => {
-        row[`s_${i}`] = s.attendance?.[c.uid]?.toUpperCase() || 'SIN REGISTRO';
+        const effMap = getEffectiveAttendanceMap(s, attendanceRecords);
+        const st = effMap[c.uid];
+        row[`s_${i}`] = st ? ATTENDANCE_STATUS_META[st].label : 'Sin registro';
       });
       return row;
     });
 
+    const isCommissionScope = Boolean(
+      statsCommissionFilter && statsCommissionFilter !== 'todas' && statsCommissionFilter !== 'all'
+    );
+
     await exportStyledWorkbook({
-      fileName: `CMJ_Flandes_Asistencia_${new Date().toISOString().slice(0, 10)}.xlsx`,
+      fileName: buildCleanExportFileName('Informe-Asistencia', 'xlsx'),
       reportTitle: 'Informe Oficial de Asistencia y Quórum',
       moduleName: 'Sesiones y Asistencia',
       generatedBy: actorName,
       includeSummarySheet: true,
+      signatures: {
+        scope: isCommissionScope ? 'commission' : 'cmj',
+        commissionId: isCommissionScope ? statsCommissionFilter : undefined,
+        roleTerms,
+        publicCouncilors: activeCouncilors,
+        commissions,
+      },
       sheets: [
         {
           name: 'Consolidado',
@@ -96,6 +130,7 @@ export function SessionAnalyticsSection({
             { label: 'Consejeros evaluados', value: consolidadoRows.length },
             { label: 'Sesiones analizadas', value: filteredSessionsForStats.length },
             { label: 'Promedio asistencia', value: `${Math.round(avgPct * 100)}%` },
+            { label: 'Alertas reiteradas', value: alertCouncilors.length },
           ],
           columns: [
             { key: 'pos', header: '#', type: 'integer', minWidth: 8 },
@@ -110,6 +145,14 @@ export function SessionAnalyticsSection({
             { key: 'consecutivas', header: 'Aus. seguidas', type: 'integer', minWidth: 14 },
           ],
           rows: consolidadoRows,
+          totalsRow: {
+            pos: consolidadoRows.length,
+            consejero: 'PROMEDIO GENERAL',
+            asistencias: consolidadoRows.reduce((a, r) => a + r.asistencias, 0),
+            excusas: consolidadoRows.reduce((a, r) => a + r.excusas, 0),
+            ausencias: consolidadoRows.reduce((a, r) => a + r.ausencias, 0),
+            cumplimiento: avgPct,
+          },
         },
         {
           name: 'Matriz Asistencia',
@@ -125,6 +168,11 @@ export function SessionAnalyticsSection({
       ],
     });
     showToast('Reporte Excel profesional descargado', 'success');
+    } catch {
+      showToast('No fue posible generar el reporte Excel', 'error');
+    } finally {
+      setExporting(false);
+    }
   };
 
   return (
@@ -133,10 +181,10 @@ export function SessionAnalyticsSection({
         <div>
           <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
             <BarChart3 className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
-            Analítica de Asistencia y Mapa de Calor
+            Analítica de Asistencia, Comisiones y Mapa de Calor
           </h3>
           <p className="text-xs text-slate-500">
-            Seguimiento por consejero, comisión y periodo con exportación directa a Excel.
+            Cálculo unificado en toda la plataforma con alertas de ausentismo y exportación a Excel.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -166,13 +214,61 @@ export function SessionAnalyticsSection({
           </select>
           <button
             type="button"
+            disabled={exporting}
             onClick={handleExportAttendanceExcel}
-            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 cursor-pointer whitespace-nowrap"
+            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 cursor-pointer whitespace-nowrap disabled:opacity-60"
           >
-            <FileSpreadsheet className="h-3.5 w-3.5" /> Exportar Excel
+            <FileSpreadsheet className="h-3.5 w-3.5" />
+            {exporting ? 'Generando...' : 'Exportar Excel'}
           </button>
         </div>
       </div>
+
+      {alertCouncilors.length > 0 && (
+        <div className="rounded-2xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/20 p-4 space-y-2">
+          <p className="text-xs font-bold text-rose-700 dark:text-rose-300 flex items-center gap-1.5">
+            <AlertTriangle className="h-4 w-4" />
+            Alertas de inasistencia reiterada ({alertCouncilors.length})
+          </p>
+          <div className="flex flex-wrap gap-2 text-xs">
+            {alertCouncilors.map((a) => (
+              <span
+                key={a.councilor.uid}
+                className="rounded-xl border border-rose-200 dark:border-rose-800 bg-white dark:bg-slate-950 px-3 py-1 font-medium text-rose-700 dark:text-rose-300"
+              >
+                <strong>{a.councilor.fullName}</strong>: {a.pct}% ({a.consecutiveAbsences} aus. seguidas)
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {commissionRates.length > 0 && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          {commissionRates.map(({ commission, rate, recorded }) => (
+            <div
+              key={commission.id}
+              className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/50 p-3.5 space-y-1.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                  {commission.name}
+                </p>
+                <span className="font-mono-num text-xs font-extrabold text-emerald-700 dark:text-emerald-400">
+                  {rate}%
+                </span>
+              </div>
+              <div className="h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-emerald-600"
+                  style={{ width: `${rate}%` }}
+                />
+              </div>
+              <p className="text-[11px] text-slate-500">{recorded} registros evaluados</p>
+            </div>
+          ))}
+        </div>
+      )}
 
       {sessionTrend.length > 0 && (
         <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-4 space-y-2">
@@ -203,7 +299,7 @@ export function SessionAnalyticsSection({
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
         {councilorStats.map(
-          ({ councilor, recordedCount, attended, absences, consecutiveAbsences, pct }) => (
+          ({ councilor, recordedCount, attended, absences, consecutiveAbsences, pct, hasAlert }) => (
             <div
               key={councilor.uid}
               className="rounded-2xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-2"
@@ -245,9 +341,11 @@ export function SessionAnalyticsSection({
                   style={{ width: `${pct}%` }}
                 />
               </div>
-              {consecutiveAbsences >= 2 && (
+              {hasAlert && (
                 <p className="text-[11px] font-semibold text-rose-600 dark:text-rose-400">
-                  Alerta: {consecutiveAbsences} inasistencias consecutivas
+                  {consecutiveAbsences >= 2
+                    ? `Alerta: ${consecutiveAbsences} inasistencias seguidas`
+                    : `Alerta: asistencia por debajo del 70%`}
                 </p>
               )}
             </div>
@@ -300,7 +398,8 @@ export function SessionAnalyticsSection({
                       {c.fullName}
                     </td>
                     {filteredSessionsForStats.slice(-12).map((s) => {
-                      const st = s.attendance?.[c.uid];
+                      const effMap = getEffectiveAttendanceMap(s, attendanceRecords);
+                      const st = effMap[c.uid];
                       const meta = st ? ATT_LABELS[st] : null;
                       return (
                         <td key={s.id} className="py-1 px-1 text-center">

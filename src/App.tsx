@@ -18,6 +18,8 @@ import { ThemeProvider } from './components/theme/ThemeProvider';
 import { ToastProvider, useToast } from './components/ToastProvider';
 import { SkeletonBlock } from './components/ui/AnimatedPrimitives';
 import type {
+  AttendanceHistoryEntry,
+  AttendanceRecord,
   AuditLog,
   CallOrSurvey,
   Commission,
@@ -47,6 +49,8 @@ import type {
   PortalSettings,
   PublicCouncilor,
   PublicDepartamentalBundle,
+  PublicVoteSummary,
+  RoleChangeHistoryEntry,
   RoleTerm,
   SessionAgendaProposal,
   ThemeScheduleEntry,
@@ -72,6 +76,7 @@ interface PublicStateResponse {
   myHeartedUids?: string[];
   publicDepartamental?: PublicDepartamentalBundle;
   callsSurveys: CallOrSurvey[];
+  publicVotes?: PublicVoteSummary[];
   customThemes?: CustomFestiveTheme[];
   themeSchedules?: ThemeScheduleEntry[];
 }
@@ -96,9 +101,13 @@ interface PrivateStateResponse extends PublicStateResponse {
   deptReports?: DeptInterlocutionReport[];
   roleTerms?: RoleTerm[];
   sessionAgendaProposals?: SessionAgendaProposal[];
+  rolePermissionOverrides?: Record<string, PermissionKey[]>;
+  roleChangeHistory?: RoleChangeHistoryEntry[];
   effectivePermissions?: PermissionKey[];
   coordinatorCommissionIds?: string[];
   chatUnreadTotal?: number;
+  attendanceRecords?: AttendanceRecord[];
+  attendanceHistory?: AttendanceHistoryEntry[];
 }
 
 function FullScreenSkeleton() {
@@ -148,8 +157,11 @@ function PortalOrchestrator() {
   const [documents, setDocuments] = useState<PortalDocument[]>([]);
   const [actas, setActas] = useState<PortalActa[]>([]);
   const [callsSurveys, setCallsSurveys] = useState<CallOrSurvey[]>([]);
+  const [publicVotes, setPublicVotes] = useState<PublicVoteSummary[]>([]);
   const [contactMessages, setContactMessages] = useState<ContactMessage[]>([]);
   const [sessions, setSessions] = useState<CouncilSession[]>([]);
+  const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>([]);
+  const [attendanceHistory, setAttendanceHistory] = useState<AttendanceHistoryEntry[]>([]);
   const [votes, setVotes] = useState<CouncilVote[]>([]);
   const [commitments, setCommitments] = useState<Commitment[]>([]);
   const [ideas, setIdeas] = useState<IdeaItem[]>([]);
@@ -170,6 +182,8 @@ function PortalOrchestrator() {
   const [deptReports, setDeptReports] = useState<DeptInterlocutionReport[]>([]);
   const [roleTerms, setRoleTerms] = useState<RoleTerm[]>([]);
   const [sessionAgendaProposals, setSessionAgendaProposals] = useState<SessionAgendaProposal[]>([]);
+  const [rolePermissionOverrides, setRolePermissionOverrides] = useState<Record<string, PermissionKey[]>>({});
+  const [roleChangeHistory, setRoleChangeHistory] = useState<RoleChangeHistoryEntry[]>([]);
   const [effectivePermissions, setEffectivePermissions] = useState<PermissionKey[]>([]);
   const [coordinatorCommissionIds, setCoordinatorCommissionIds] = useState<string[]>([]);
   const [chatUnreadTotal, setChatUnreadTotal] = useState<number>(0);
@@ -208,6 +222,7 @@ function PortalOrchestrator() {
         data.publicDepartamental || { proposals: [], oversight: [], reports: [] }
       );
       setCallsSurveys(data.callsSurveys || []);
+      if (Array.isArray(data.publicVotes)) setPublicVotes(data.publicVotes);
       if (Array.isArray(data.customThemes)) setCustomThemes(data.customThemes);
       if (Array.isArray(data.themeSchedules)) setThemeSchedules(data.themeSchedules);
       if (data.heartCounts) setHeartCounts(data.heartCounts);
@@ -304,6 +319,8 @@ function PortalOrchestrator() {
       setCallsSurveys(data.callsSurveys || []);
       setContactMessages(data.contactMessages || []);
       setSessions(data.sessions || []);
+      setAttendanceRecords(data.attendanceRecords || []);
+      setAttendanceHistory(data.attendanceHistory || []);
       setVotes(data.votes || []);
       setCommitments(data.commitments || []);
       setIdeas(data.ideas || []);
@@ -319,6 +336,9 @@ function PortalOrchestrator() {
       setDeptReports(data.deptReports || []);
       setRoleTerms(data.roleTerms || []);
       setSessionAgendaProposals(data.sessionAgendaProposals || []);
+      if (Array.isArray(data.publicVotes)) setPublicVotes(data.publicVotes);
+      if (data.rolePermissionOverrides) setRolePermissionOverrides(data.rolePermissionOverrides);
+      if (Array.isArray(data.roleChangeHistory)) setRoleChangeHistory(data.roleChangeHistory);
       if (data.publicDepartamental) setPublicDepartamental(data.publicDepartamental);
       if (Array.isArray(data.effectivePermissions)) {
         setEffectivePermissions(data.effectivePermissions);
@@ -518,6 +538,8 @@ function PortalOrchestrator() {
     setCommissionTasks([]);
     setContactMessages([]);
     setSessions([]);
+    setAttendanceRecords([]);
+    setAttendanceHistory([]);
     setVotes([]);
     setCommitments([]);
     setIdeas([]);
@@ -533,6 +555,8 @@ function PortalOrchestrator() {
     setDeptReports([]);
     setRoleTerms([]);
     setSessionAgendaProposals([]);
+    setRolePermissionOverrides({});
+    setRoleChangeHistory([]);
     setEffectivePermissions([]);
     setCoordinatorCommissionIds([]);
     setChatUnreadTotal(0);
@@ -567,6 +591,8 @@ function PortalOrchestrator() {
             callsSurveys={callsSurveys}
             contactMessages={contactMessages}
             sessions={sessions}
+            attendanceRecords={attendanceRecords}
+            attendanceHistory={attendanceHistory}
             votes={votes}
             commitments={commitments}
             ideas={ideas}
@@ -582,6 +608,8 @@ function PortalOrchestrator() {
             deptReports={deptReports}
             roleTerms={roleTerms}
             sessionAgendaProposals={sessionAgendaProposals}
+            rolePermissionOverrides={rolePermissionOverrides}
+            roleChangeHistory={roleChangeHistory}
             coordinatorCommissionIds={
               coordinatorCommissionIds.length > 0
                 ? coordinatorCommissionIds
@@ -617,6 +645,7 @@ function PortalOrchestrator() {
             actas={actas}
             publicDepartamental={publicDepartamental}
             callsSurveys={callsSurveys}
+            publicVotes={publicVotes}
             heartCounts={heartCounts}
             myHeartedUids={myHeartedUids}
             viewerUid={authUser?.uid || null}

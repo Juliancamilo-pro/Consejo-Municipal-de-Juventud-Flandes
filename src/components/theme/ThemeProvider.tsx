@@ -30,6 +30,7 @@ interface ThemeContextValue {
   reducedMotion: boolean;
   saveDataMode: boolean;
   darkMode: boolean;
+  customEmblemUrl: string;
   playFestiveCue: () => void;
 }
 
@@ -49,6 +50,7 @@ const ThemeContext = createContext<ThemeContextValue>({
   reducedMotion: false,
   saveDataMode: false,
   darkMode: false,
+  customEmblemUrl: '',
   playFestiveCue: () => {},
 });
 
@@ -310,6 +312,8 @@ export function ThemeProvider({
     }
   }, [festiveSoundEnabled, reducedMotion, resolvedTheme.soundPreset]);
 
+  const customEmblemUrl = settings?.customEmblemUrl || '';
+
   const value = useMemo<ThemeContextValue>(
     () => ({
       resolvedTheme,
@@ -324,6 +328,7 @@ export function ThemeProvider({
       reducedMotion,
       saveDataMode,
       darkMode,
+      customEmblemUrl,
       playFestiveCue,
     }),
     [
@@ -338,6 +343,7 @@ export function ThemeProvider({
       reducedMotion,
       saveDataMode,
       darkMode,
+      customEmblemUrl,
       playFestiveCue,
     ]
   );

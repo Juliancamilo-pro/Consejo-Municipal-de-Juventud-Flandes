@@ -32,18 +32,22 @@ import type {
   PublicCouncilor,
   PublicDepartamentalBundle,
   PublicSection,
+  PublicVoteSummary,
 } from '../../types/cmj';
 import { BrandLogo } from '../BrandLogo';
 import { CitizenAuthModal } from '../citizen/CitizenAuthModal';
 import { CitizenWorkspaceModal } from '../citizen/CitizenWorkspaceModal';
 import { OfflineIndicator, PWAInstallButton } from '../PWAInstallButton';
+import { HeaderUpdateIndicator } from '../PWAUpdatePrompt';
 import { HeroBannerSection, IdentityAndDirectorySection } from './PublicSections';
 import { PublicMediaAndCivic } from './PublicMediaAndCivic';
+import { PublicTransparencySection } from './PublicTransparencySection';
 
 const DESKTOP_NAV_ITEMS: { id: PublicSection; label: string }[] = [
   { id: 'inicio', label: 'Inicio' },
   { id: 'quienes_somos', label: 'Consejo' },
   { id: 'consejeros', label: 'Consejeros' },
+  { id: 'transparencia', label: 'Resultados' },
   { id: 'noticias', label: 'Actualidad' },
   { id: 'convocatorias', label: 'Participa' },
 ];
@@ -53,6 +57,7 @@ const ALL_SECTION_ITEMS: { id: PublicSection; label: string }[] = [
   { id: 'quienes_somos', label: '¿Qué es el CMJ?' },
   { id: 'consejeros', label: 'Consejeros' },
   { id: 'comisiones', label: 'Las 5 Comisiones' },
+  { id: 'transparencia', label: 'Resultados y Votaciones' },
   { id: 'noticias', label: 'Noticias y Eventos' },
   { id: 'galeria', label: 'Galería Multimedia' },
   { id: 'documentos', label: 'Transparencia y Actas' },
@@ -71,6 +76,7 @@ export function PublicPortal({
   actas = [],
   publicDepartamental = { proposals: [], oversight: [], reports: [] },
   callsSurveys,
+  publicVotes = [],
   heartCounts = {},
   myHeartedUids = [],
   viewerUid = null,
@@ -91,6 +97,7 @@ export function PublicPortal({
   actas?: PortalActa[];
   publicDepartamental?: PublicDepartamentalBundle;
   callsSurveys: CallOrSurvey[];
+  publicVotes?: PublicVoteSummary[];
   heartCounts?: Record<string, number>;
   myHeartedUids?: string[];
   viewerUid?: string | null;
@@ -258,6 +265,7 @@ export function PublicPortal({
           </nav>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <HeaderUpdateIndicator />
             <PWAInstallButton compact />
             <button
               type="button"
@@ -402,9 +410,16 @@ export function PublicPortal({
           onEnterPrivatePortal={onEnterPrivatePortal}
         />
 
+        <PublicTransparencySection
+          publicVotes={publicVotes}
+          councilors={councilors}
+          commissions={commissions}
+        />
+
         <PublicMediaAndCivic
           settings={settings}
           commissions={commissions}
+          councilors={councilors}
           newsEvents={newsEvents}
           galleryItems={galleryItems}
           galleryAlbums={galleryAlbums}

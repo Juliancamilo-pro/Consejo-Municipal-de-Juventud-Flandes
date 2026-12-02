@@ -1,7 +1,9 @@
 import React from 'react';
 import {
   ArrowUpRight,
+  BarChart3,
   Bell,
+  CalendarDays,
   CheckCircle2,
   Clock,
   Inbox,
@@ -9,7 +11,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { formatRelativeTime } from '../../lib/formatters';
-import type { CitizenAccount, CitizenCase, CitizenNotification } from '../../types/cmj';
+import type { CitizenAccount, CitizenCase, CitizenNotification, PublicSection } from '../../types/cmj';
 import { CITIZEN_CASE_STATUS_META } from './citizenMediaHook';
 
 export function CitizenOverviewTab({
@@ -19,6 +21,7 @@ export function CitizenOverviewTab({
   onOpenCase,
   onNewMessage,
   onOpenNotifications,
+  onJumpToPublicSection,
 }: {
   citizen: CitizenAccount;
   cases: CitizenCase[];
@@ -26,6 +29,7 @@ export function CitizenOverviewTab({
   onOpenCase: (caseId: string) => void;
   onNewMessage: () => void;
   onOpenNotifications: () => void;
+  onJumpToPublicSection?: (sec: PublicSection) => void;
 }) {
   const activeCases = cases.filter((c) => c.status === 'recibido' || c.status === 'en_tramite');
   const respondedCases = cases.filter((c) => c.status === 'respondido' || c.status === 'cerrado');
@@ -206,6 +210,64 @@ export function CitizenOverviewTab({
             </div>
           )}
         </div>
+      </div>
+
+      {/* Accesos rápidos de transparencia y participación */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+        {onJumpToPublicSection && (
+          <>
+            <button
+              type="button"
+              onClick={() => onJumpToPublicSection('transparencia')}
+              className="text-left rounded-2xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/50 dark:bg-emerald-950/20 hover:border-emerald-500 p-4 transition-colors cursor-pointer space-y-1.5"
+            >
+              <div className="flex items-center justify-between text-emerald-700 dark:text-emerald-400">
+                <BarChart3 className="h-4 w-4" />
+                <ArrowUpRight className="h-3.5 w-3.5" />
+              </div>
+              <p className="text-xs font-extrabold text-slate-900 dark:text-white">
+                Resultados de Votaciones Públicas
+              </p>
+              <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                Consulta mociones oficiales, mayorías aprobadas y actas de transparencia.
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onJumpToPublicSection('convocatorias')}
+              className="text-left rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/50 hover:border-teal-500 p-4 transition-colors cursor-pointer space-y-1.5"
+            >
+              <div className="flex items-center justify-between text-teal-700 dark:text-teal-400">
+                <CalendarDays className="h-4 w-4" />
+                <ArrowUpRight className="h-3.5 w-3.5" />
+              </div>
+              <p className="text-xs font-extrabold text-slate-900 dark:text-white">
+                Agenda y Convocatorias
+              </p>
+              <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                Participa en encuestas abiertas y próximas jornadas juveniles de Flandes.
+              </p>
+            </button>
+          </>
+        )}
+
+        <button
+          type="button"
+          onClick={onNewMessage}
+          className="text-left rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/50 hover:border-teal-500 p-4 transition-colors cursor-pointer space-y-1.5"
+        >
+          <div className="flex items-center justify-between text-teal-700 dark:text-teal-400">
+            <MessageSquarePlus className="h-4 w-4" />
+            <ArrowUpRight className="h-3.5 w-3.5" />
+          </div>
+          <p className="text-xs font-extrabold text-slate-900 dark:text-white">
+            Canal PQRS y Propuestas
+          </p>
+          <p className="text-[11px] text-slate-600 dark:text-slate-300">
+            Envía una petición, queja, sugerencia o iniciativa juvenil con radicado oficial.
+          </p>
+        </button>
       </div>
 
       {/* Nota legal de privacidad */}

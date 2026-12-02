@@ -2,6 +2,7 @@ import React from 'react';
 import { Bell, KeyRound, Menu, Moon, Search, Sun, X } from 'lucide-react';
 import type { PrivateModule, RoleLabel } from '../../../types/cmj';
 import { PWAInstallButton } from '../../PWAInstallButton';
+import { HeaderUpdateIndicator } from '../../PWAUpdatePrompt';
 import { VerifiedBadge } from '../../VerifiedBadge';
 import { AvatarBadge } from '../../public/AvatarBadge';
 
@@ -101,6 +102,7 @@ export function PrivateHeader({
           </kbd>
         </button>
 
+        <HeaderUpdateIndicator />
         <PWAInstallButton compact />
 
         <div className="relative">
@@ -213,8 +215,14 @@ export function PrivateHeader({
             </p>
             <p
               className={`text-[10px] font-semibold mt-0.5 ${
-                roleLabel === 'Consejero Departamental'
-                  ? 'text-amber-700 dark:text-amber-400'
+                roleLabel === 'Administrador técnico'
+                  ? 'text-violet-700 dark:text-violet-400'
+                  : roleLabel === 'Consejero Departamental'
+                  ? 'text-purple-700 dark:text-purple-400'
+                  : roleLabel === 'Vicepresidente'
+                  ? 'text-sky-700 dark:text-sky-400'
+                  : roleLabel === 'Secretario'
+                  ? 'text-indigo-700 dark:text-indigo-400'
                   : 'text-emerald-700 dark:text-emerald-400'
               }`}
             >

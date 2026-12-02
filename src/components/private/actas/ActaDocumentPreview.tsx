@@ -1,8 +1,17 @@
-import React from 'react';
-import { QrCode, ShieldCheck } from 'lucide-react';
-import type { CouncilVote, PortalActa, PublicCouncilor } from '../../../types/cmj';
+import React, { useState } from 'react';
+import { ExternalLink, FileDown, FileText, Printer, QrCode, ShieldCheck } from 'lucide-react';
+import { downloadActaDocx } from '../../../lib/actaDocxExport';
+import type {
+  Commission,
+  CouncilVote,
+  PortalActa,
+  PublicCouncilor,
+  RoleTerm,
+} from '../../../types/cmj';
 import { BrandLogo } from '../../BrandLogo';
+import { ExportSignatureBlock } from '../../ExportSignatureBlock';
 import { AvatarBadge } from '../../public/AvatarBadge';
+import { useToast } from '../../ToastProvider';
 import { ActaQrSvg } from './actasShared';
 
 export function ActaDocumentPreview({
@@ -18,9 +27,14 @@ export function ActaDocumentPreview({
   editDevelopment,
   editPropositions,
   editCommitmentsSummary,
+  editClosingNotes,
   editLinkedVoteIds,
   attendanceList,
   votes,
+  commissions = [],
+  publicCouncilors = [],
+  roleTerms = [],
+  canExport = true,
 }: {
   acta: PortalActa;
   editConsecutive: string;
@@ -34,167 +48,270 @@ export function ActaDocumentPreview({
   editDevelopment: string;
   editPropositions: string;
   editCommitmentsSummary: string;
+  editClosingNotes: string;
   editLinkedVoteIds: string[];
   attendanceList: { councilor: PublicCouncilor; status: string }[];
   votes: CouncilVote[];
+  commissions?: Commission[];
+  publicCouncilors?: PublicCouncilor[];
+  roleTerms?: RoleTerm[];
+  canExport?: boolean;
 }) {
+  const { showToast } = useToast();
+  const [downloadingWord, setDownloadingWord] = useState(false);
+
+  const handleDownloadWord = async () => {
+    setDownloadingWord(true);
+    try {
+      const commissionName = acta.commissionId
+        ? commissions.find((c) => c.id === acta.commissionId)?.name
+        : undefined;
+      await downloadActaDocx({
+        acta: {
+          ...acta,
+          consecutive: editConsecutive,
+          title: editTitle,
+          meetingDate: editMeetingDate,
+          timeRange: editTimeRange,
+          location: editLocation,
+          quorumCount: editQuorumCount,
+          quorumRequired: editQuorumRequired,
+          agenda: editAgenda,
+          development: editDevelopment,
+          propositions: editPropositions,
+          commitmentsSummary: editCommitmentsSummary,
+          closingNotes: editClosingNotes,
+          linkedVoteIds: editLinkedVoteIds,
+        },
+        commissionName,
+        attendanceList,
+        votes: votes.filter((v) => editLinkedVoteIds.includes(v.id)),
+        roleTerms,
+        publicCouncilors,
+        commissions,
+      });
+      showToast('Documento Word oficial (.docx) descargado', 'success');
+    } catch {
+      showToast('No fue posible generar el documento Word (.docx)', 'error');
+    } finally {
+      setDownloadingWord(false);
+    }
+  };
+
+  const resolvedCouncilors =
+    publicCouncilors.length > 0
+      ? publicCouncilors
+      : attendanceList.map((a) => a.councilor);
+
   return (
-    <div className="rounded-3xl border border-slate-200 bg-white text-slate-900 p-6 sm:p-10 space-y-6 shadow-sm">
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b-2 border-emerald-700 pb-4">
-        <div className="flex items-center gap-3">
-          <BrandLogo size="md" />
-          <div>
-            <p className="text-xs font-extrabold uppercase tracking-wider text-emerald-800">
-              Consejo Municipal de Juventudes de Flandes, Tolima
-            </p>
-            <p className="text-[11px] text-slate-600">
-              Ley Estatutaria 1622 de 2013 y Ley 1885 de 2018 · Documento Institucional
-            </p>
-          </div>
-        </div>
-        <div className="text-right">
-          <p className="font-mono-num text-sm font-extrabold text-slate-900">{editConsecutive}</p>
-          <p className="text-[11px] uppercase font-bold text-emerald-700">
-            Estado: {acta.status}
-          </p>
-        </div>
-      </div>
-
-      <div className="space-y-1">
-        <h3 className="text-lg font-extrabold text-slate-900">{editTitle}</h3>
-        <p className="text-xs text-slate-600">
-          Fecha: <strong>{editMeetingDate || 'Por definir'}</strong>{' '}
-          {editTimeRange ? `(${editTimeRange})` : ''} · Lugar: <strong>{editLocation}</strong> ·
-          Quórum: <strong>{editQuorumCount}/{editQuorumRequired}</strong>
-        </p>
-      </div>
-
-      {attendanceList.length > 0 && (
-        <div className="space-y-2">
-          <h4 className="text-xs font-extrabold uppercase tracking-wider text-emerald-800">
-            Verificación de Asistencia
-          </h4>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            {attendanceList.map(({ councilor, status }) => (
-              <div
-                key={councilor.uid}
-                className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs"
-              >
-                <div className="flex items-center gap-2 min-w-0">
-                  <AvatarBadge
-                    name={councilor.fullName}
-                    photoUrl={councilor.photoUrl}
-                    thumbUrl={councilor.photoThumbUrl}
-                    size="xs"
-                  />
-                  <div className="min-w-0">
-                    <p className="font-bold truncate">{councilor.fullName}</p>
-                    <p className="text-[10px] text-slate-500">{councilor.roleLabel}</p>
-                  </div>
-                </div>
-                <span className="font-semibold uppercase text-[10px] text-slate-700">
-                  {status.replace('_', ' ')}
-                </span>
-              </div>
-            ))}
-          </div>
+    <div className="space-y-4">
+      {canExport && (
+        <div className="flex flex-wrap items-center justify-end gap-2 no-print">
+          {acta.scannedPdfUrl && (
+            <a
+              href={acta.scannedPdfUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/30 px-3.5 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300"
+            >
+              <FileText className="h-3.5 w-3.5" />
+              {acta.scannedPdfName || 'PDF Escaneado'} <ExternalLink className="h-3 w-3" />
+            </a>
+          )}
+          <button
+            type="button"
+            disabled={downloadingWord}
+            onClick={handleDownloadWord}
+            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-50 cursor-pointer disabled:opacity-60"
+          >
+            <FileDown className="h-3.5 w-3.5 text-blue-700" />
+            {downloadingWord ? 'Generando...' : 'Word (.docx)'}
+          </button>
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 px-3.5 py-2 text-xs font-semibold cursor-pointer"
+          >
+            <Printer className="h-3.5 w-3.5" /> Imprimir / PDF
+          </button>
         </div>
       )}
 
-      <div className="space-y-4 text-xs leading-relaxed">
-        <div>
-          <h4 className="font-extrabold uppercase tracking-wider text-emerald-800 mb-1">
-            1. Orden del Día
-          </h4>
-          <p className="whitespace-pre-wrap text-slate-800">{editAgenda || 'Sin registrar.'}</p>
-        </div>
-        <div>
-          <h4 className="font-extrabold uppercase tracking-wider text-emerald-800 mb-1">
-            2. Desarrollo
-          </h4>
-          <p className="whitespace-pre-wrap text-slate-800">
-            {editDevelopment || 'Sin registrar.'}
-          </p>
-        </div>
-        <div>
-          <h4 className="font-extrabold uppercase tracking-wider text-emerald-800 mb-1">
-            3. Proposiciones y Decisiones
-          </h4>
-          <p className="whitespace-pre-wrap text-slate-800">
-            {editPropositions || 'Sin registrar.'}
-          </p>
-        </div>
-        <div>
-          <h4 className="font-extrabold uppercase tracking-wider text-emerald-800 mb-1">
-            4. Compromisos
-          </h4>
-          <p className="whitespace-pre-wrap text-slate-800">
-            {editCommitmentsSummary || 'Sin registrar.'}
-          </p>
-        </div>
-      </div>
-
-      {editLinkedVoteIds.length > 0 && (
-        <div className="space-y-2">
-          <h4 className="text-xs font-extrabold uppercase tracking-wider text-emerald-800">
-            Resultados de Votaciones Vinculadas
-          </h4>
-          <div className="space-y-1.5">
-            {votes
-              .filter((v) => editLinkedVoteIds.includes(v.id))
-              .map((v) => (
-                <div
-                  key={v.id}
-                  className="rounded-xl border border-slate-200 px-3 py-2 text-xs flex items-center justify-between gap-2"
-                >
-                  <span className="font-bold">{v.title}</span>
-                  <span className="text-slate-600">{v.resultSummary || 'En curso'}</span>
-                </div>
-              ))}
+      <div className="rounded-3xl border border-slate-200 bg-white text-slate-900 p-6 sm:p-10 space-y-6 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b-2 border-emerald-700 pb-4">
+          <div className="flex items-center gap-3">
+            <BrandLogo size="md" />
+            <div>
+              <p className="text-xs font-extrabold uppercase tracking-wider text-emerald-800">
+                Consejo Municipal de Juventudes de Flandes, Tolima
+              </p>
+              <p className="text-[11px] text-slate-600">
+                Ley Estatutaria 1622 de 2013 y Ley 1885 de 2018 · Documento Institucional
+              </p>
+            </div>
+          </div>
+          <div className="text-right">
+            <p className="font-mono-num text-sm font-extrabold text-slate-900">{editConsecutive}</p>
+            <p className="text-[11px] uppercase font-bold text-emerald-700">
+              Estado: {acta.status}
+              {acta.isCorrection ? ' · Adenda' : ''}
+            </p>
           </div>
         </div>
-      )}
 
-      <div className="pt-4 border-t border-slate-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div className="space-y-2 flex-1">
-          <p className="text-xs font-extrabold uppercase tracking-wider text-emerald-800 flex items-center gap-1.5">
-            <ShieldCheck className="h-4 w-4" /> Firmas Digitales y Verificación
+        <div className="space-y-1">
+          <h3 className="text-lg font-extrabold text-slate-900">{editTitle}</h3>
+          <p className="text-xs text-slate-600">
+            Fecha: <strong>{editMeetingDate || 'Por definir'}</strong>{' '}
+            {editTimeRange ? `(${editTimeRange})` : ''} · Lugar: <strong>{editLocation}</strong> ·
+            Quórum: <strong>{editQuorumCount}/{editQuorumRequired}</strong>
           </p>
-          {acta.signatures.length === 0 ? (
-            <p className="text-xs text-slate-500">
-              Pendiente de firma digital por Presidencia / Secretaría.
-            </p>
-          ) : (
+        </div>
+
+        {attendanceList.length > 0 && (
+          <div className="space-y-2">
+            <h4 className="text-xs font-extrabold uppercase tracking-wider text-emerald-800">
+              1. Verificación de Asistencia
+            </h4>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {acta.signatures.map((sig) => (
+              {attendanceList.map(({ councilor, status }) => (
                 <div
-                  key={sig.uid}
-                  className="rounded-xl border border-emerald-200 bg-emerald-50/50 px-3 py-2 text-[11px]"
+                  key={councilor.uid}
+                  className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs"
                 >
-                  <p className="font-bold text-slate-900">{sig.name}</p>
-                  <p className="text-emerald-800 font-semibold">{sig.roleLabel}</p>
-                  <p className="font-mono-num text-[10px] text-slate-600 mt-0.5">
-                    Sello: {sig.hash} · {new Date(sig.signedAt).toLocaleDateString('es-CO')}
-                  </p>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <AvatarBadge
+                      name={councilor.fullName}
+                      photoUrl={councilor.photoUrl}
+                      thumbUrl={councilor.photoThumbUrl}
+                      size="xs"
+                    />
+                    <div className="min-w-0">
+                      <p className="font-bold truncate">{councilor.fullName}</p>
+                      <p className="text-[10px] text-slate-500">{councilor.roleLabel}</p>
+                    </div>
+                  </div>
+                  <span className="font-semibold uppercase text-[10px] text-slate-700">
+                    {status.replace('_', ' ')}
+                  </span>
                 </div>
               ))}
             </div>
-          )}
-          {acta.verificationHash && (
-            <p className="font-mono-num text-[10px] text-slate-600">
-              Hash de integridad documental: <strong>{acta.verificationHash}</strong>
+          </div>
+        )}
+
+        <div className="space-y-4 text-xs leading-relaxed">
+          <div>
+            <h4 className="font-extrabold uppercase tracking-wider text-emerald-800 mb-1">
+              2. Orden del Día
+            </h4>
+            <p className="whitespace-pre-wrap text-slate-800">{editAgenda || 'Sin registrar.'}</p>
+          </div>
+          <div>
+            <h4 className="font-extrabold uppercase tracking-wider text-emerald-800 mb-1">
+              3. Desarrollo
+            </h4>
+            <p className="whitespace-pre-wrap text-slate-800">
+              {editDevelopment || 'Sin registrar.'}
             </p>
+          </div>
+          <div>
+            <h4 className="font-extrabold uppercase tracking-wider text-emerald-800 mb-1">
+              4. Proposiciones y Decisiones
+            </h4>
+            <p className="whitespace-pre-wrap text-slate-800">
+              {editPropositions || 'Sin registrar.'}
+            </p>
+          </div>
+          <div>
+            <h4 className="font-extrabold uppercase tracking-wider text-emerald-800 mb-1">
+              5. Compromisos
+            </h4>
+            <p className="whitespace-pre-wrap text-slate-800">
+              {editCommitmentsSummary || 'Sin registrar.'}
+            </p>
+          </div>
+          {editClosingNotes.trim() && (
+            <div>
+              <h4 className="font-extrabold uppercase tracking-wider text-emerald-800 mb-1">
+                6. Cierre y Constancias
+              </h4>
+              <p className="whitespace-pre-wrap text-slate-800">{editClosingNotes}</p>
+            </div>
           )}
         </div>
 
-        {acta.verificationHash && (
-          <div className="flex flex-col items-center gap-1 shrink-0">
-            <ActaQrSvg code={`${acta.consecutive}:${acta.verificationHash}`} />
-            <span className="text-[9px] font-mono-num text-slate-500 flex items-center gap-1">
-              <QrCode className="h-3 w-3" /> {acta.verificationHash.slice(0, 10)}
-            </span>
+        {editLinkedVoteIds.length > 0 && (
+          <div className="space-y-2">
+            <h4 className="text-xs font-extrabold uppercase tracking-wider text-emerald-800">
+              Resultados de Votaciones Vinculadas
+            </h4>
+            <div className="space-y-1.5">
+              {votes
+                .filter((v) => editLinkedVoteIds.includes(v.id))
+                .map((v) => (
+                  <div
+                    key={v.id}
+                    className="rounded-xl border border-slate-200 px-3 py-2 text-xs flex items-center justify-between gap-2"
+                  >
+                    <span className="font-bold">{v.title}</span>
+                    <span className="text-slate-600">{v.resultSummary || 'En curso'}</span>
+                  </div>
+                ))}
+            </div>
           </div>
         )}
+
+        <div className="pt-4 border-t border-slate-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+          <div className="space-y-2 flex-1">
+            <p className="text-xs font-extrabold uppercase tracking-wider text-emerald-800 flex items-center gap-1.5">
+              <ShieldCheck className="h-4 w-4" /> Firmas Digitales y Verificación
+            </p>
+            {acta.signatures.length === 0 ? (
+              <p className="text-xs text-slate-500">
+                Pendiente de firma digital por Presidencia / Secretaría.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {acta.signatures.map((sig) => (
+                  <div
+                    key={sig.uid}
+                    className="rounded-xl border border-emerald-200 bg-emerald-50/50 px-3 py-2 text-[11px]"
+                  >
+                    <p className="font-bold text-slate-900">{sig.name}</p>
+                    <p className="text-emerald-800 font-semibold">{sig.roleLabel}</p>
+                    <p className="font-mono-num text-[10px] text-slate-600 mt-0.5">
+                      Sello: {sig.hash} · {new Date(sig.signedAt).toLocaleDateString('es-CO')}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+            {acta.verificationHash && (
+              <p className="font-mono-num text-[10px] text-slate-600">
+                Hash de integridad documental: <strong>{acta.verificationHash}</strong>
+              </p>
+            )}
+          </div>
+
+          {acta.verificationHash && (
+            <div className="flex flex-col items-center gap-1 shrink-0">
+              <ActaQrSvg code={`${acta.consecutive}:${acta.verificationHash}`} />
+              <span className="text-[9px] font-mono-num text-slate-500 flex items-center gap-1">
+                <QrCode className="h-3 w-3" /> {acta.verificationHash.slice(0, 10)}
+              </span>
+            </div>
+          )}
+        </div>
+
+        <ExportSignatureBlock
+          scope={acta.commissionId ? 'commission' : 'cmj'}
+          commissionId={acta.commissionId}
+          roleTerms={roleTerms}
+          publicCouncilors={resolvedCouncilors}
+          commissions={commissions}
+          title="Firmas Institucionales Autógrafas"
+        />
       </div>
     </div>
   );

@@ -2,7 +2,15 @@ import React, { useMemo, useState } from 'react';
 import { Edit3, FileSpreadsheet, Lightbulb, Save, ThumbsUp, Trash2 } from 'lucide-react';
 import { ApiRequestError, apiRequest } from '../../lib/apiClient';
 import { exportStyledWorkbook } from '../../lib/excelExport';
-import type { AccessTier, Commission, IdeaItem, PublicCouncilor, RoleLabel } from '../../types/cmj';
+import { buildCleanExportFileName } from '../../lib/exportSignatures';
+import type {
+  AccessTier,
+  Commission,
+  IdeaItem,
+  PublicCouncilor,
+  RoleLabel,
+  RoleTerm,
+} from '../../types/cmj';
 import { AvatarBadge } from '../public/AvatarBadge';
 import { useToast } from '../ToastProvider';
 import { ConfirmDialog, DataToolbar, PaginationBar } from '../ui/DataTableUI';
@@ -17,6 +25,7 @@ export function IdeasBankModule({
   commissions,
   ideas,
   publicCouncilors = [],
+  roleTerms = [],
 }: {
   uid: string;
   actorName: string;
@@ -25,6 +34,7 @@ export function IdeasBankModule({
   commissions: Commission[];
   ideas: IdeaItem[];
   publicCouncilors?: PublicCouncilor[];
+  roleTerms?: RoleTerm[];
 }) {
   const { showToast } = useToast();
   const { can } = usePermissions();
@@ -79,10 +89,17 @@ export function IdeasBankModule({
     setExporting(true);
     try {
       await exportStyledWorkbook({
-        fileName: `Banco_de_Ideas_CMJ_${new Date().toISOString().slice(0, 10)}.xlsx`,
+        fileName: buildCleanExportFileName('Banco-Ideas', 'xlsx'),
         reportTitle: 'Banco Colaborativo de Ideas e Iniciativas Juveniles',
         moduleName: 'Buzón de Ideas',
         generatedBy: actorName,
+        signatures: {
+          scope: commissionFilter !== 'all' ? 'commission' : 'cmj',
+          commissionId: commissionFilter !== 'all' ? commissionFilter : undefined,
+          roleTerms,
+          publicCouncilors,
+          commissions,
+        },
         sheets: [
           {
             name: 'Iniciativas',
@@ -225,7 +242,7 @@ export function IdeasBankModule({
             className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 cursor-pointer whitespace-nowrap self-start sm:self-auto"
           >
             <FileSpreadsheet className="h-3.5 w-3.5" />
-            {exporting ? 'Exportando...' : 'Exportar Excel (.xlsx)'}
+            {exporting ? 'Generando...' : 'Exportar Excel (.xlsx)'}
           </button>
         </div>
 

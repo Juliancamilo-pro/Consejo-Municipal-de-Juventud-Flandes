@@ -361,6 +361,15 @@ export const PERMISSIONS_CATALOG: PermissionCatalogItem[] = [
     requestable: true,
   },
   {
+    key: 'votaciones.publicar',
+    module: 'votaciones',
+    moduleLabel: 'Votaciones y Compromisos',
+    label: 'Publicar o programar resultados al público',
+    description: 'Autorizar o programar la publicación de resultados oficiales en la sección de Transparencia.',
+    riskLevel: 'alto',
+    requestable: false,
+  },
+  {
     key: 'votaciones.eliminar',
     module: 'votaciones',
     moduleLabel: 'Votaciones y Compromisos',
@@ -908,6 +917,7 @@ export const BASE_ROLE_PERMISSIONS: Record<RoleLabel, PermissionKey[]> = {
     'votaciones.crear',
     'votaciones.editar',
     'votaciones.cerrar',
+    'votaciones.publicar',
     'votaciones.votar',
     'compromisos.ver',
     'compromisos.crear',
@@ -971,6 +981,7 @@ export const BASE_ROLE_PERMISSIONS: Record<RoleLabel, PermissionKey[]> = {
     'votaciones.ver',
     'votaciones.crear',
     'votaciones.editar',
+    'votaciones.publicar',
     'votaciones.votar',
     'compromisos.ver',
     'compromisos.crear',
@@ -1065,6 +1076,37 @@ export const BASE_ROLE_PERMISSIONS: Record<RoleLabel, PermissionKey[]> = {
     'plantillas.ver',
     'permisos.solicitar',
   ],
+
+  'Administrador técnico': [
+    'chat.usar',
+    'usuarios.ver',
+    'usuarios.editar',
+    'usuarios.desactivar',
+    'usuarios.credenciales_rotar',
+    'usuarios.purgar_ejemplos',
+    'comision.ver_todas',
+    'sesiones.ver',
+    'actas.ver',
+    'votaciones.ver',
+    'compromisos.ver',
+    'documentos.ver',
+    'documentos.subir',
+    'documentos.editar',
+    'documentos.exportar',
+    'planillas.ver',
+    'planillas.exportar',
+    'portal.editar',
+    'noticias.crear',
+    'noticias.publicar',
+    'galeria.gestionar',
+    'encuestas.ver',
+    'plan_trabajo.ver',
+    'plantillas.ver',
+    'plantillas.gestionar',
+    'auditoria.ver',
+    'auditoria.exportar',
+    'permisos.solicitar',
+  ],
 };
 
 // Permisos otorgados dinámicamente mientras el usuario es coordinador activo de una comisión
@@ -1083,6 +1125,7 @@ export function roleLabelToAccessTier(roleLabel: RoleLabel): AccessTier {
   if (roleLabel === 'Vicepresidente') return 'tier_2_vp';
   if (roleLabel === 'Secretario') return 'tier_3_sec';
   if (roleLabel === 'Consejero Departamental') return 'tier_5_dept';
+  if (roleLabel === 'Administrador técnico') return 'tier_admin_tech';
   return 'tier_4_member';
 }
 
@@ -1092,7 +1135,8 @@ export function normalizeRoleLabel(raw: unknown): RoleLabel {
     raw === 'Vicepresidente' ||
     raw === 'Secretario' ||
     raw === 'Consejero Departamental' ||
-    raw === 'Consejero'
+    raw === 'Consejero' ||
+    raw === 'Administrador técnico'
   ) {
     return raw;
   }
@@ -1116,13 +1160,35 @@ export interface PermissionResolutionContext {
   active?: boolean;
   coordinatorCommissionIds?: string[];
   grantedPermissions?: GrantedPermission[];
+  rolePermissionOverrides?: Record<string, PermissionKey[]>;
   nowMs?: number;
+}
+
+export function getBasePermissionsForRole(
+  roleLabel: RoleLabel,
+  overrides?: Record<string, PermissionKey[]>
+): PermissionKey[] {
+  const raw =
+    overrides && Array.isArray(overrides[roleLabel])
+      ? overrides[roleLabel]
+      : BASE_ROLE_PERMISSIONS[roleLabel] || BASE_ROLE_PERMISSIONS.Consejero;
+  const set = new Set<PermissionKey>(raw.filter((k) => Boolean(PERMISSION_CATALOG_MAP[k])));
+  if (roleLabel === 'Presidente') {
+    set.add('usuarios.asignar_presidencia');
+    set.add('permisos.revocar');
+  }
+  if (roleLabel === 'Administrador técnico') {
+    set.delete('votaciones.votar');
+  }
+  return Array.from(set);
 }
 
 export function resolveEffectivePermissions(ctx: PermissionResolutionContext): PermissionKey[] {
   if (ctx.active === false) return [];
   const nowMs = ctx.nowMs ?? Date.now();
-  const perms = new Set<PermissionKey>(BASE_ROLE_PERMISSIONS[ctx.roleLabel] || BASE_ROLE_PERMISSIONS.Consejero);
+  const perms = new Set<PermissionKey>(
+    getBasePermissionsForRole(ctx.roleLabel, ctx.rolePermissionOverrides)
+  );
 
   if ((ctx.coordinatorCommissionIds || []).length > 0) {
     for (const p of COORDINATOR_SCOPED_PERMISSIONS) {
@@ -1132,8 +1198,15 @@ export function resolveEffectivePermissions(ctx: PermissionResolutionContext): P
 
   for (const grant of ctx.grantedPermissions || []) {
     if (isGrantActive(grant, nowMs)) {
+      if (ctx.roleLabel === 'Administrador técnico' && grant.permissionKey === 'votaciones.votar') {
+        continue;
+      }
       perms.add(grant.permissionKey);
     }
+  }
+
+  if (ctx.roleLabel === 'Administrador técnico') {
+    perms.delete('votaciones.votar');
   }
 
   return Array.from(perms);
@@ -1145,8 +1218,13 @@ export function hasPermission(
   targetCommissionId?: string
 ): boolean {
   if (ctx.active === false) return false;
+  if (ctx.roleLabel === 'Administrador técnico' && permission === 'votaciones.votar') {
+    return false;
+  }
   const nowMs = ctx.nowMs ?? Date.now();
-  const base = new Set<PermissionKey>(BASE_ROLE_PERMISSIONS[ctx.roleLabel] || BASE_ROLE_PERMISSIONS.Consejero);
+  const base = new Set<PermissionKey>(
+    getBasePermissionsForRole(ctx.roleLabel, ctx.rolePermissionOverrides)
+  );
 
   // Permisos globales base del cargo
   if (base.has(permission)) {
@@ -1181,6 +1259,12 @@ export function hasPermission(
       return true;
     }
     return coordIds.includes(targetCommissionId);
+  }
+
+  if (Array.isArray(ctx.effectivePermissions) && ctx.effectivePermissions.includes(permission)) {
+    if (permission !== 'comision.editar_propia' || !targetCommissionId) {
+      return true;
+    }
   }
 
   return false;

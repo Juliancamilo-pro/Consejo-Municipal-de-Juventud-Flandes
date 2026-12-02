@@ -25,7 +25,7 @@ export type AppUpdateStatus =
   | 'reloading'
   | 'error';
 
-export type SnoozePreset = '5m' | '1h' | 'tomorrow' | 'on_close';
+export type SnoozePreset = '6h' | 'tomorrow' | 'on_close';
 
 export interface OfflineQueuedAction {
   id: string;
@@ -38,14 +38,21 @@ export interface OfflineQueuedAction {
 
 const SNOOZE_STORAGE_KEY = 'cmj_update_snooze_until';
 const SNOOZE_SESSION_KEY = 'cmj_update_snooze_session';
+const DISMISSED_VERSION_KEY = 'cmj_dismissed_update_version';
 const SEEN_VERSION_KEY = 'cmj_seen_version';
+const LAST_CHECK_TS_KEY = 'cmj_update_last_check_ts';
 const LAST_UPDATED_AT_KEY = 'cmj_last_updated_at';
+const APPLIED_GUARD_KEY = 'cmj_update_applied_guard';
 const CHUNK_RELOAD_TS_KEY = 'cmj_chunk_reload_ts';
 const OFFLINE_QUEUE_KEY = 'cmj_offline_queue';
 const BROADCAST_CHANNEL_NAME = 'cmj-app-updates';
 
-const BASE_POLL_MS = 10 * 60 * 1000;
-const PASSIVE_CHECK_THROTTLE_MS = 3 * 60 * 1000;
+const BASE_POLL_MS = 60 * 60 * 1000; // Máximo cada 60 minutos
+const MAX_POLL_BACKOFF_MS = 4 * 60 * 60 * 1000; // Hasta 4 horas con fallos
+const PASSIVE_CHECK_THROTTLE_MS = 30 * 60 * 1000; // Mínimo 30 min para focus/visibility/online
+const MIN_SNOOZE_MS = 6 * 60 * 60 * 1000; // Posponer mínimo 6 horas
+const ANTI_LOOP_COOLDOWN_MS = 15 * 60 * 1000; // 15 min de protección tras actualizar
+const IDLE_AUTO_APPLY_MS = 4 * 60 * 1000; // 4 min de inactividad total antes de auto-aplicar SW
 
 function compareSemver(a: string, b: string): number {
   const pa = a.split('.').map((n) => parseInt(n, 10) || 0);
@@ -88,6 +95,67 @@ function writeOfflineQueue(list: OfflineQueuedAction[]): void {
   }
 }
 
+interface AppliedGuard {
+  version: string;
+  buildId: string;
+  ts: number;
+}
+
+function readAppliedGuard(): AppliedGuard | null {
+  try {
+    const raw = localStorage.getItem(APPLIED_GUARD_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<AppliedGuard>;
+    if (typeof parsed.version === 'string' && typeof parsed.ts === 'number') {
+      return {
+        version: parsed.version,
+        buildId: typeof parsed.buildId === 'string' ? parsed.buildId : parsed.version,
+        ts: parsed.ts,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function writeAppliedGuard(guard: AppliedGuard): void {
+  try {
+    localStorage.setItem(APPLIED_GUARD_KEY, JSON.stringify(guard));
+  } catch {
+    // ignore
+  }
+}
+
+function readLastCheckTs(): number {
+  try {
+    const raw = localStorage.getItem(LAST_CHECK_TS_KEY);
+    return raw ? parseInt(raw, 10) || 0 : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function writeLastCheckTs(ts: number): void {
+  try {
+    localStorage.setItem(LAST_CHECK_TS_KEY, String(ts));
+  } catch {
+    // ignore
+  }
+}
+
+function isTextInputElement(target: EventTarget | null): boolean {
+  if (!target || !(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  const tag = target.tagName;
+  if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  if (tag === 'INPUT') {
+    const type = (target as HTMLInputElement).type?.toLowerCase() || 'text';
+    return !['button', 'submit', 'reset', 'checkbox', 'radio', 'file', 'hidden'].includes(type);
+  }
+  return false;
+}
+
 interface UpdateContextValue {
   version: string;
   buildId: string;
@@ -96,6 +164,9 @@ interface UpdateContextValue {
   status: AppUpdateStatus;
   urgency: UpdateUrgency;
   updateAvailable: boolean;
+  shouldShowUpdateChip: boolean;
+  shouldShowHeaderIndicator: boolean;
+  targetUpdateVersion: string;
   progressPct: number;
   serverVersionInfo: AppVersionInfo | null;
   changelog: ChangelogRelease[];
@@ -104,12 +175,15 @@ interface UpdateContextValue {
   isBusy: boolean;
   snoozedUntil: number;
   snoozedOnClose: boolean;
+  dismissedVersion: string | null;
   isOnline: boolean;
   justReconnected: boolean;
   pendingOfflineQueueCount: number;
   checkForUpdates: (manual?: boolean) => Promise<boolean>;
   applyUpdate: () => Promise<void>;
-  snoozeUpdate: (preset: SnoozePreset) => void;
+  snoozeUpdate: (preset?: SnoozePreset) => void;
+  dismissUpdateForVersion: () => void;
+  revealUpdateChipFromHeader: () => void;
   openChangelog: () => void;
   dismissChangelog: () => void;
   enqueueOfflineAction: (action: Omit<OfflineQueuedAction, 'id' | 'createdAt'>) => void;
@@ -128,6 +202,9 @@ const UpdateContext = createContext<UpdateContextValue>({
   status: 'idle',
   urgency: APP_DEFAULT_URGENCY,
   updateAvailable: false,
+  shouldShowUpdateChip: false,
+  shouldShowHeaderIndicator: false,
+  targetUpdateVersion: currentVersion,
   progressPct: 0,
   serverVersionInfo: null,
   changelog: CHANGELOG_RELEASES,
@@ -136,12 +213,15 @@ const UpdateContext = createContext<UpdateContextValue>({
   isBusy: false,
   snoozedUntil: 0,
   snoozedOnClose: false,
+  dismissedVersion: null,
   isOnline: true,
   justReconnected: false,
   pendingOfflineQueueCount: 0,
   checkForUpdates: async () => false,
   applyUpdate: async () => {},
   snoozeUpdate: () => {},
+  dismissUpdateForVersion: () => {},
+  revealUpdateChipFromHeader: () => {},
   openChangelog: () => {},
   dismissChangelog: () => {},
   enqueueOfflineAction: () => {},
@@ -155,13 +235,15 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
   const { showToast } = useToast();
   const hasUnsavedWork = useUnsavedChangesFlag();
   const isBusyActivity = useBusyActivityFlag();
-  const isBusy = hasUnsavedWork || isBusyActivity;
+  const [isTypingInInput, setIsTypingInInput] = useState(false);
+  const isBusy = hasUnsavedWork || isBusyActivity || isTypingInInput;
 
   const [registration, setRegistration] = useState<ServiceWorkerRegistration | null>(null);
   const [status, setStatus] = useState<AppUpdateStatus>('idle');
   const [progressPct, setProgressPct] = useState<number>(0);
   const [serverVersionInfo, setServerVersionInfo] = useState<AppVersionInfo | null>(null);
   const [serverUpdateDetected, setServerUpdateDetected] = useState(false);
+  const [forceShowFromHeader, setForceShowFromHeader] = useState(false);
 
   const [snoozedUntil, setSnoozedUntil] = useState<number>(() => {
     try {
@@ -172,11 +254,20 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
       return 0;
     }
   });
+
   const [snoozedOnClose, setSnoozedOnClose] = useState<boolean>(() => {
     try {
       return sessionStorage.getItem(SNOOZE_SESSION_KEY) === '1';
     } catch {
       return false;
+    }
+  });
+
+  const [dismissedVersion, setDismissedVersion] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem(DISMISSED_VERSION_KEY);
+    } catch {
+      return null;
     }
   });
 
@@ -197,10 +288,12 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
     () => readOfflineQueue().length
   );
 
-  const lastPassiveCheckRef = useRef<number>(0);
+  const lastPassiveCheckRef = useRef<number>(readLastCheckTs());
   const consecutiveFailuresRef = useRef<number>(0);
   const bcRef = useRef<BroadcastChannel | null>(null);
   const flushingQueueRef = useRef(false);
+  const lastInteractionRef = useRef<number>(Date.now());
+  const autoApplyTriggeredRef = useRef(false);
 
   const {
     offlineReady: [offlineReady, setOfflineReady],
@@ -217,36 +310,95 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!offlineReady) return;
-    showToast('Portal listo para consulta sin conexión', 'success');
     setOfflineReady(false);
-  }, [offlineReady, setOfflineReady, showToast]);
+  }, [offlineReady, setOfflineReady]);
 
-  // Mostrar novedades automáticamente una vez al subir de versión
+  // Rastrear foco en campos de texto / formularios para no interrumpir nunca al usuario
+  useEffect(() => {
+    const onFocusIn = (e: FocusEvent) => {
+      lastInteractionRef.current = Date.now();
+      if (isTextInputElement(e.target)) {
+        setIsTypingInInput(true);
+      }
+    };
+    const onFocusOut = () => {
+      window.setTimeout(() => {
+        setIsTypingInInput(isTextInputElement(document.activeElement));
+      }, 60);
+    };
+    const onActivity = () => {
+      lastInteractionRef.current = Date.now();
+    };
+
+    document.addEventListener('focusin', onFocusIn);
+    document.addEventListener('focusout', onFocusOut);
+    window.addEventListener('pointerdown', onActivity, { passive: true });
+    window.addEventListener('keydown', onActivity, { passive: true });
+    return () => {
+      document.removeEventListener('focusin', onFocusIn);
+      document.removeEventListener('focusout', onFocusOut);
+      window.removeEventListener('pointerdown', onActivity);
+      window.removeEventListener('keydown', onActivity);
+    };
+  }, []);
+
+  // Mostrar novedades automáticamente una sola vez al subir de versión (nunca si está ocupado)
   useEffect(() => {
     try {
       const prevSeen = localStorage.getItem(SEEN_VERSION_KEY);
       if (prevSeen && compareSemver(prevSeen, currentVersion) < 0) {
+        localStorage.setItem(SEEN_VERSION_KEY, currentVersion);
         const nowIso = new Date().toISOString();
         localStorage.setItem(LAST_UPDATED_AT_KEY, nowIso);
         setLastUpdatedAt(nowIso);
-        setChangelogOpen(true);
+        // Solo abrir novedades si no hay trabajo activo al iniciar
+        if (!hasUnsavedWork && !isBusyActivity) {
+          setChangelogOpen(true);
+          bcRef.current?.postMessage({ type: 'CHANGELOG_SEEN', version: currentVersion });
+        }
+      } else if (prevSeen !== currentVersion) {
+        localStorage.setItem(SEEN_VERSION_KEY, currentVersion);
       }
-      localStorage.setItem(SEEN_VERSION_KEY, currentVersion);
     } catch {
       // ignore
     }
+    // Solo al montar la app para esta versión
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // BroadcastChannel entre pestañas
+  // BroadcastChannel entre pestañas para sincronizar snooze, descarte, changelog y recargas
   useEffect(() => {
     if (typeof BroadcastChannel === 'undefined') return;
     const ch = new BroadcastChannel(BROADCAST_CHANNEL_NAME);
     bcRef.current = ch;
     ch.onmessage = (event) => {
-      const data = event.data as { type?: string; until?: number };
+      const data = event.data as {
+        type?: string;
+        until?: number;
+        version?: string;
+      };
       if (!data?.type) return;
       if (data.type === 'SNOOZE_UNTIL' && typeof data.until === 'number') {
         setSnoozedUntil(data.until);
+        try {
+          localStorage.setItem(SNOOZE_STORAGE_KEY, String(data.until));
+        } catch {
+          // ignore
+        }
+      } else if (data.type === 'DISMISS_VERSION' && typeof data.version === 'string') {
+        setDismissedVersion(data.version);
+        try {
+          localStorage.setItem(DISMISSED_VERSION_KEY, data.version);
+        } catch {
+          // ignore
+        }
+      } else if (data.type === 'CHANGELOG_SEEN' && typeof data.version === 'string') {
+        try {
+          localStorage.setItem(SEEN_VERSION_KEY, data.version);
+        } catch {
+          // ignore
+        }
+        setChangelogOpen(false);
       } else if (data.type === 'RELOAD_FOR_UPDATE') {
         flushAllDrafts();
         setStatus('reloading');
@@ -259,25 +411,28 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  const triggerChunkRecovery = useCallback((reason: string) => {
-    if (!isChunkErrorText(reason)) return;
-    try {
-      const lastTs = parseInt(sessionStorage.getItem(CHUNK_RELOAD_TS_KEY) || '0', 10);
-      if (Date.now() - lastTs < 60_000) return;
-      sessionStorage.setItem(CHUNK_RELOAD_TS_KEY, String(Date.now()));
-    } catch {
-      // ignore
-    }
-    flushAllDrafts();
-    showToast(
-      'Se detectó una actualización recién publicada',
-      'info',
-      'Recargando módulo actualizado automáticamente...'
-    );
-    window.setTimeout(() => {
-      window.location.reload();
-    }, 800);
-  }, [showToast]);
+  const triggerChunkRecovery = useCallback(
+    (reason: string) => {
+      if (!isChunkErrorText(reason)) return;
+      try {
+        const lastTs = parseInt(sessionStorage.getItem(CHUNK_RELOAD_TS_KEY) || '0', 10);
+        if (Date.now() - lastTs < 60_000) return;
+        sessionStorage.setItem(CHUNK_RELOAD_TS_KEY, String(Date.now()));
+      } catch {
+        // ignore
+      }
+      flushAllDrafts();
+      showToast(
+        'Módulo actualizado disponible',
+        'info',
+        'Recargando vista actualizada...'
+      );
+      window.setTimeout(() => {
+        window.location.reload();
+      }, 800);
+    },
+    [showToast]
+  );
 
   // Captura global de errores de chunks obsoletos tras un despliegue
   useEffect(() => {
@@ -356,10 +511,23 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
       ];
       writeOfflineQueue(next);
       setPendingOfflineQueueCount(next.length);
-      showToast('Guardado en cola local sin conexión', 'info', `Se enviará al volver internet: ${action.label}`);
+      showToast(
+        'Guardado en cola local sin conexión',
+        'info',
+        `Se enviará al volver internet: ${action.label}`
+      );
     },
     [showToast]
   );
+
+  // Calcular si needRefresh está bloqueado por anti-loop reciente tras recarga
+  const isAppliedRecently = useMemo(() => {
+    const guard = readAppliedGuard();
+    if (!guard) return false;
+    if (Date.now() - guard.ts > ANTI_LOOP_COOLDOWN_MS) return false;
+    const serverVer = serverVersionInfo?.version || currentVersion;
+    return compareSemver(serverVer, guard.version) <= 0;
+  }, [serverVersionInfo]);
 
   const checkForUpdates = useCallback(
     async (manual = false): Promise<boolean> => {
@@ -367,10 +535,21 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
         if (manual) showToast('Sin conexión a internet para verificar actualizaciones', 'info');
         return false;
       }
-      const conn = (navigator as unknown as { connection?: { saveData?: boolean } }).connection;
-      if (!manual && (document.visibilityState === 'hidden' || conn?.saveData)) {
-        return false;
+
+      if (!manual) {
+        const conn = (navigator as unknown as { connection?: { saveData?: boolean } }).connection;
+        if (document.visibilityState === 'hidden' || conn?.saveData) {
+          return false;
+        }
+        // Respetar snooze en chequeos pasivos
+        if (snoozedOnClose || snoozedUntil > Date.now()) {
+          return false;
+        }
       }
+
+      const now = Date.now();
+      lastPassiveCheckRef.current = now;
+      writeLastCheckTs(now);
 
       if (manual) {
         setStatus('checking');
@@ -388,21 +567,33 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
         const belowMin = Boolean(
           info.minSupportedVersion && compareSemver(currentVersion, info.minSupportedVersion) < 0
         );
-        const hasUpdate = newerVersion || belowMin || needRefresh;
 
-        if (registration) {
+        const guard = readAppliedGuard();
+        const antiLoopActive = Boolean(
+          guard &&
+            Date.now() - guard.ts < ANTI_LOOP_COOLDOWN_MS &&
+            compareSemver(info.version, guard.version) <= 0
+        );
+
+        if (registration && !antiLoopActive) {
           await registration.update().catch(() => undefined);
         }
 
-        if (hasUpdate) {
-          setServerUpdateDetected(true);
+        const swWaiting = needRefresh && !antiLoopActive;
+        const hasUpdate = newerVersion || belowMin || swWaiting;
+
+        if (hasUpdate && (!antiLoopActive || manual)) {
+          setServerUpdateDetected(newerVersion || belowMin);
           setStatus('ready');
           setProgressPct(100);
           if (manual) {
             setSnoozedUntil(0);
             setSnoozedOnClose(false);
+            setDismissedVersion(null);
+            setForceShowFromHeader(true);
             try {
               localStorage.removeItem(SNOOZE_STORAGE_KEY);
+              localStorage.removeItem(DISMISSED_VERSION_KEY);
               sessionStorage.removeItem(SNOOZE_SESSION_KEY);
             } catch {
               // ignore
@@ -411,6 +602,7 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
           return true;
         }
 
+        setServerUpdateDetected(false);
         if (manual) {
           setStatus('idle');
           setProgressPct(0);
@@ -426,8 +618,28 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
     },
-    [needRefresh, registration, showToast]
+    [needRefresh, registration, showToast, snoozedOnClose, snoozedUntil]
   );
+
+  // Versión efectiva que se está anunciando (para no repetir aviso por la misma versión)
+  const targetUpdateVersion = useMemo(() => {
+    if (serverVersionInfo?.version && compareSemver(currentVersion, serverVersionInfo.version) < 0) {
+      return serverVersionInfo.version;
+    }
+    if (needRefresh && serverVersionInfo?.buildId) {
+      return `${serverVersionInfo.version}-${serverVersionInfo.buildId}`;
+    }
+    if (needRefresh) {
+      return `${currentVersion}-sw`;
+    }
+    return serverVersionInfo?.version || currentVersion;
+  }, [needRefresh, serverVersionInfo]);
+
+  const effectiveNeedRefresh = needRefresh && !isAppliedRecently;
+  const updateAvailable = effectiveNeedRefresh || serverUpdateDetected;
+
+  const isSnoozed = snoozedOnClose || snoozedUntil > Date.now();
+  const isDismissedForVersion = Boolean(dismissedVersion && dismissedVersion === targetUpdateVersion);
 
   useEffect(() => {
     const onOnline = () => {
@@ -437,7 +649,6 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
       void flushOfflineQueue();
       const now = Date.now();
       if (now - lastPassiveCheckRef.current >= PASSIVE_CHECK_THROTTLE_MS) {
-        lastPassiveCheckRef.current = now;
         void checkForUpdates(false);
       }
     };
@@ -454,18 +665,24 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
     };
   }, [checkForUpdates, flushOfflineQueue]);
 
-  // Polling con backoff exponencial + listeners de foco/visibilidad (pausado si pestaña oculta o saveData)
+  // Polling máximo cada 60 min + listeners focus/visibility throttled a > 30 min
   useEffect(() => {
+    const sinceLast = Date.now() - lastPassiveCheckRef.current;
+    const initialDelay = sinceLast >= PASSIVE_CHECK_THROTTLE_MS ? 8000 : PASSIVE_CHECK_THROTTLE_MS - sinceLast;
     const initialTimer = window.setTimeout(() => {
-      void checkForUpdates(false);
-    }, 4500);
+      if (Date.now() - lastPassiveCheckRef.current >= PASSIVE_CHECK_THROTTLE_MS) {
+        void checkForUpdates(false);
+      }
+    }, initialDelay);
 
     let pollTimer: number | undefined;
     const scheduleNextPoll = () => {
       const factor = Math.pow(2, consecutiveFailuresRef.current);
-      const delay = Math.min(30 * 60 * 1000, BASE_POLL_MS * factor);
+      const delay = Math.min(MAX_POLL_BACKOFF_MS, BASE_POLL_MS * factor);
       pollTimer = window.setTimeout(async () => {
-        await checkForUpdates(false);
+        if (Date.now() - lastPassiveCheckRef.current >= PASSIVE_CHECK_THROTTLE_MS) {
+          await checkForUpdates(false);
+        }
         scheduleNextPoll();
       }, delay);
     };
@@ -475,7 +692,6 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
       if (document.visibilityState === 'hidden') return;
       const now = Date.now();
       if (now - lastPassiveCheckRef.current < PASSIVE_CHECK_THROTTLE_MS) return;
-      lastPassiveCheckRef.current = now;
       void checkForUpdates(false);
     };
 
@@ -489,23 +705,35 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
     };
   }, [checkForUpdates]);
 
-  // Sincronizar estado ready cuando el SW detecta nueva compilación
+  // Sincronizar estado ready solo si needRefresh no está bloqueado por loop ni descartado
   useEffect(() => {
-    if (needRefresh && status !== 'applying' && status !== 'reloading') {
+    if (effectiveNeedRefresh && !isDismissedForVersion && status === 'idle') {
       setStatus('ready');
       setProgressPct(100);
     }
-  }, [needRefresh, status]);
+  }, [effectiveNeedRefresh, isDismissedForVersion, status]);
 
-  // Expiración del temporizador de snooze
+  // Expiración del temporizador de snooze (mínimo 6h)
   useEffect(() => {
     if (!snoozedUntil) return;
     const remaining = snoozedUntil - Date.now();
     if (remaining <= 0) {
       setSnoozedUntil(0);
+      try {
+        localStorage.removeItem(SNOOZE_STORAGE_KEY);
+      } catch {
+        // ignore
+      }
       return;
     }
-    const timer = window.setTimeout(() => setSnoozedUntil(0), remaining + 100);
+    const timer = window.setTimeout(() => {
+      setSnoozedUntil(0);
+      try {
+        localStorage.removeItem(SNOOZE_STORAGE_KEY);
+      } catch {
+        // ignore
+      }
+    }, remaining + 100);
     return () => window.clearTimeout(timer);
   }, [snoozedUntil]);
 
@@ -513,13 +741,25 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
     flushAllDrafts();
     setStatus('applying');
     setProgressPct(65);
+    setForceShowFromHeader(false);
+
+    const appliedVer = serverVersionInfo?.version || currentVersion;
+    const appliedBuild = serverVersionInfo?.buildId || currentBuildId;
 
     try {
       const nowIso = new Date().toISOString();
       localStorage.setItem(LAST_UPDATED_AT_KEY, nowIso);
       setLastUpdatedAt(nowIso);
+      writeAppliedGuard({
+        version: appliedVer,
+        buildId: appliedBuild,
+        ts: Date.now(),
+      });
       localStorage.removeItem(SNOOZE_STORAGE_KEY);
       sessionStorage.removeItem(SNOOZE_SESSION_KEY);
+      if (targetUpdateVersion) {
+        localStorage.setItem(DISMISSED_VERSION_KEY, targetUpdateVersion);
+      }
     } catch {
       // ignore
     }
@@ -536,11 +776,71 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
       }, 350);
     } catch {
       setStatus('error');
-      showToast('No se pudo aplicar automáticamente. Recarga manualmente.', 'error');
+      showToast('No se pudo aplicar automáticamente. Recarga la página manualmente.', 'error');
     }
-  }, [needRefresh, showToast, updateServiceWorker]);
+  }, [
+    needRefresh,
+    serverVersionInfo,
+    showToast,
+    targetUpdateVersion,
+    updateServiceWorker,
+  ]);
 
-  const snoozeUpdate = useCallback((preset: SnoozePreset) => {
+  // Auto-aplicar SOLO cuando el usuario no esté haciendo nada (idle / pestaña oculta), nunca en mitad de una tarea
+  useEffect(() => {
+    if (
+      !updateAvailable ||
+      !effectiveNeedRefresh ||
+      isBusy ||
+      isAppliedRecently ||
+      autoApplyTriggeredRef.current ||
+      status === 'applying' ||
+      status === 'reloading'
+    ) {
+      return;
+    }
+
+    const tryAutoApplyWhenSafe = () => {
+      if (autoApplyTriggeredRef.current) return;
+      if (isTextInputElement(document.activeElement)) return;
+      autoApplyTriggeredRef.current = true;
+      void applyUpdate();
+    };
+
+    const onVisibilityForIdle = () => {
+      if (document.visibilityState === 'hidden' && !isDismissedForVersion && !isSnoozed) {
+        tryAutoApplyWhenSafe();
+      }
+    };
+
+    const idleInterval = window.setInterval(() => {
+      if (
+        !isDismissedForVersion &&
+        !isSnoozed &&
+        Date.now() - lastInteractionRef.current >= IDLE_AUTO_APPLY_MS
+      ) {
+        tryAutoApplyWhenSafe();
+      }
+    }, 60_000);
+
+    document.addEventListener('visibilitychange', onVisibilityForIdle);
+    return () => {
+      window.clearInterval(idleInterval);
+      document.removeEventListener('visibilitychange', onVisibilityForIdle);
+    };
+  }, [
+    applyUpdate,
+    effectiveNeedRefresh,
+    isAppliedRecently,
+    isBusy,
+    isDismissedForVersion,
+    isSnoozed,
+    status,
+    updateAvailable,
+  ]);
+
+  const snoozeUpdate = useCallback((preset: SnoozePreset = '6h') => {
+    setForceShowFromHeader(false);
     if (preset === 'on_close') {
       setSnoozedOnClose(true);
       try {
@@ -551,13 +851,11 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    let until = Date.now() + 5 * 60 * 1000;
-    if (preset === '1h') {
-      until = Date.now() + 60 * 60 * 1000;
-    } else if (preset === 'tomorrow') {
+    let until = Date.now() + MIN_SNOOZE_MS;
+    if (preset === 'tomorrow') {
       const d = new Date();
       d.setHours(24, 8, 0, 0);
-      until = d.getTime();
+      until = Math.max(until, d.getTime());
     }
 
     setSnoozedUntil(until);
@@ -567,6 +865,21 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
       // ignore
     }
     bcRef.current?.postMessage({ type: 'SNOOZE_UNTIL', until });
+  }, []);
+
+  const dismissUpdateForVersion = useCallback(() => {
+    setForceShowFromHeader(false);
+    setDismissedVersion(targetUpdateVersion);
+    try {
+      localStorage.setItem(DISMISSED_VERSION_KEY, targetUpdateVersion);
+    } catch {
+      // ignore
+    }
+    bcRef.current?.postMessage({ type: 'DISMISS_VERSION', version: targetUpdateVersion });
+  }, [targetUpdateVersion]);
+
+  const revealUpdateChipFromHeader = useCallback(() => {
+    setForceShowFromHeader(true);
   }, []);
 
   const urgency = useMemo<UpdateUrgency>(() => {
@@ -579,7 +892,15 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
     return serverVersionInfo?.urgency || getLatestChangelog().urgency || APP_DEFAULT_URGENCY;
   }, [serverVersionInfo]);
 
-  const updateAvailable = needRefresh || serverUpdateDetected;
+  const canSurfaceNotice =
+    updateAvailable &&
+    !isAppliedRecently &&
+    (forceShowFromHeader || (!isSnoozed && !isDismissedForVersion));
+
+  // Si el usuario está escribiendo, grabando, editando un acta o llenando un formulario:
+  // nunca mostrar modal/chip grande; solo un punto/ícono discreto en el header.
+  const shouldShowHeaderIndicator = Boolean(canSurfaceNotice && isBusy && !forceShowFromHeader);
+  const shouldShowUpdateChip = Boolean(canSurfaceNotice && (!isBusy || forceShowFromHeader));
 
   const value = useMemo<UpdateContextValue>(
     () => ({
@@ -590,6 +911,9 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
       status,
       urgency,
       updateAvailable,
+      shouldShowUpdateChip,
+      shouldShowHeaderIndicator,
+      targetUpdateVersion,
       progressPct,
       serverVersionInfo,
       changelog: serverVersionInfo?.changelog?.length
@@ -600,14 +924,24 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
       isBusy,
       snoozedUntil,
       snoozedOnClose,
+      dismissedVersion,
       isOnline,
       justReconnected,
       pendingOfflineQueueCount,
       checkForUpdates,
       applyUpdate,
       snoozeUpdate,
+      dismissUpdateForVersion,
+      revealUpdateChipFromHeader,
       openChangelog: () => setChangelogOpen(true),
-      dismissChangelog: () => setChangelogOpen(false),
+      dismissChangelog: () => {
+        setChangelogOpen(false);
+        try {
+          localStorage.setItem(SEEN_VERSION_KEY, currentVersion);
+        } catch {
+          // ignore
+        }
+      },
       enqueueOfflineAction,
     }),
     [
@@ -615,6 +949,9 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
       status,
       urgency,
       updateAvailable,
+      shouldShowUpdateChip,
+      shouldShowHeaderIndicator,
+      targetUpdateVersion,
       progressPct,
       serverVersionInfo,
       changelogOpen,
@@ -622,12 +959,15 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
       isBusy,
       snoozedUntil,
       snoozedOnClose,
+      dismissedVersion,
       isOnline,
       justReconnected,
       pendingOfflineQueueCount,
       checkForUpdates,
       applyUpdate,
       snoozeUpdate,
+      dismissUpdateForVersion,
+      revealUpdateChipFromHeader,
       enqueueOfflineAction,
     ]
   );

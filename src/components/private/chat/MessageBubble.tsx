@@ -269,8 +269,8 @@ export function MessageBubble({
   const canDeleteAny = isOwn || canModerate;
 
   const bubbleCornerCls = isOwn
-    ? `${showSenderHeader ? '' : 'rounded-tr-sm'} ${isLastInGroup ? 'rounded-br-sm' : 'rounded-br-md'}`
-    : `${showSenderHeader ? '' : 'rounded-tl-sm'} ${isLastInGroup ? 'rounded-bl-sm' : 'rounded-bl-md'}`;
+    ? `${showSenderHeader ? '' : 'rounded-tr-md'} ${isLastInGroup ? 'rounded-br-[4px]' : 'rounded-br-md'}`
+    : `${showSenderHeader ? '' : 'rounded-tl-md'} ${isLastInGroup ? 'rounded-bl-[4px]' : 'rounded-bl-md'}`;
 
   const previewHref = safeExternalHref(message.linkPreview?.url);
 
@@ -286,9 +286,9 @@ export function MessageBubble({
       id={`chat-msg-${message.id}`}
       data-msg-id={message.id}
       data-incoming={!isOwn && !isDeleted ? '1' : '0'}
-      className={`group flex gap-2 px-2 sm:px-3 transition-colors rounded-xl ${
+      className={`group flex gap-2 px-1.5 sm:px-3 transition-colors rounded-xl ${
         isOwn ? 'justify-end' : 'justify-start'
-      } ${showSenderHeader ? 'mt-3' : 'mt-0.5'} ${
+      } ${showSenderHeader ? 'mt-3.5' : 'mt-0.5'} ${
         highlighted ? 'bg-amber-100/70 dark:bg-amber-900/25 py-1' : ''
       }`}
     >
@@ -508,16 +508,16 @@ export function MessageBubble({
 
         {/* Burbuja principal */}
         <div
-          className={`rounded-2xl px-3.5 py-2.5 shadow-sm transition-colors ${bubbleCornerCls} ${
+          className={`rounded-2xl px-3.5 py-2.5 transition-colors ${bubbleCornerCls} ${
             isDeleted
               ? 'border border-dashed border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] text-[var(--cmj-text-muted)] italic'
               : emojiOnly
               ? 'bg-transparent shadow-none px-1 py-0.5'
               : isOwn
               ? message.clientStatus === 'failed'
-                ? 'bg-emerald-800/85 border border-rose-400 text-white'
-                : 'bg-emerald-700 text-white'
-              : 'bg-[var(--cmj-surface)] border border-[var(--cmj-border)] text-[var(--cmj-text)]'
+                ? 'bg-emerald-800/90 border border-rose-400 text-white shadow-xs'
+                : 'bg-gradient-to-br from-emerald-700 to-teal-700 text-white shadow-xs'
+              : 'bg-[var(--cmj-surface)] border border-[var(--cmj-border)] text-[var(--cmj-text)] shadow-2xs'
           }`}
         >
           {/* Identidad completa */}
@@ -527,7 +527,8 @@ export function MessageBubble({
                 <span className="font-bold text-teal-700 dark:text-teal-300">
                   {message.senderName}
                 </span>
-                <span className="rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide bg-teal-100 text-teal-800 dark:bg-teal-950/70 dark:text-teal-300">
+                <span aria-hidden="true" className="text-[var(--cmj-text-muted)]">·</span>
+                <span className="font-semibold text-teal-700 dark:text-teal-400">
                   Ciudadano
                 </span>
               </div>
@@ -586,14 +587,22 @@ export function MessageBubble({
             <button
               type="button"
               onClick={() => onJumpToMessage(message.replyTo!.id)}
-              className={`w-full text-left rounded-xl px-2.5 py-1.5 mb-2 text-xs cursor-pointer transition-colors ${
+              className={`w-full flex items-stretch gap-2 text-left rounded-xl px-2.5 py-1.5 mb-2 text-xs cursor-pointer transition-colors ${
                 isOwn
                   ? 'bg-black/15 hover:bg-black/25 text-white'
                   : 'bg-[var(--cmj-surface-muted)] hover:bg-slate-200/80 dark:hover:bg-slate-800 text-[var(--cmj-text)]'
               }`}
             >
-              <p className="font-bold text-[11px] truncate">{message.replyTo.senderName}</p>
-              <p className="text-[11px] opacity-85 truncate">{message.replyTo.bodyPreview}</p>
+              <span
+                aria-hidden="true"
+                className={`w-0.5 rounded-full shrink-0 ${
+                  isOwn ? 'bg-white/75' : 'bg-emerald-600'
+                }`}
+              />
+              <div className="min-w-0 flex-1">
+                <p className="font-bold text-[11px] truncate">{message.replyTo.senderName}</p>
+                <p className="text-[11px] opacity-85 truncate">{message.replyTo.bodyPreview}</p>
+              </div>
             </button>
           )}
 

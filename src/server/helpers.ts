@@ -4,6 +4,8 @@ import { and, desc, eq } from 'drizzle-orm';
 import { db, ensureDatabaseTables } from '../db/index.ts';
 import {
   actas,
+  attendanceHistory,
+  attendanceRecords,
   auditLogs,
   callsSurveys,
   commissions,
@@ -27,6 +29,8 @@ import {
   portalSecurity,
   portalSettings,
   publicCouncilors,
+  roleChangeHistory,
+  rolePermissionOverrides,
   roleTerms,
   sessionAgendaProposals,
   sessions,
@@ -58,10 +62,16 @@ import {
 } from '../lib/permissions.ts';
 import type {
   GrantedPermission,
+  MajorityType,
   PermissionKey,
   PortalNotification,
   PrivateModule,
+  PublicVoteSummary,
   RoleLabel,
+  VoteMode,
+  VotePublicVisibility,
+  VoteScope,
+  VoteStatus,
 } from '../types/cmj.ts';
 
 export const COOKIE_NAME = 'cmj_session';
@@ -138,6 +148,7 @@ export interface AuthedUser {
   fullName: string;
   coordinatorCommissionIds: string[];
   grantedPermissions: GrantedPermission[];
+  rolePermissionOverrides: Record<string, PermissionKey[]>;
   effectivePermissions: PermissionKey[];
 }
 
@@ -169,6 +180,7 @@ export function roleDefaultDisplayOrder(roleLabel: RoleLabel): number {
   if (roleLabel === 'Vicepresidente') return 2;
   if (roleLabel === 'Secretario') return 3;
   if (roleLabel === 'Consejero Departamental') return 4;
+  if (roleLabel === 'Administrador técnico') return 35;
   return 20;
 }
 
@@ -248,14 +260,22 @@ export function clearCitizenSessionCookie(req: Request, res: Response) {
 }
 
 export async function buildAuthedUserProfile(userRow: typeof users.$inferSelect): Promise<AuthedUser> {
-  const [pubRows, coordComms, grantRows] = await Promise.all([
+  const [pubRows, coordComms, grantRows, overrideRows] = await Promise.all([
     db.select().from(publicCouncilors).where(eq(publicCouncilors.uid, userRow.uid)).limit(1),
     db.select({ id: commissions.id }).from(commissions).where(eq(commissions.coordinatorUid, userRow.uid)),
     db
       .select()
       .from(grantedPermissions)
       .where(and(eq(grantedPermissions.userUid, userRow.uid), eq(grantedPermissions.active, true))),
+    db.select().from(rolePermissionOverrides),
   ]);
+
+  const roleOverrides: Record<string, PermissionKey[]> = {};
+  for (const row of overrideRows) {
+    if (row.roleLabel && Array.isArray(row.permissions)) {
+      roleOverrides[row.roleLabel] = row.permissions as PermissionKey[];
+    }
+  }
 
   const nowMs = Date.now();
   const activeGrants: GrantedPermission[] = [];
@@ -299,6 +319,7 @@ export async function buildAuthedUserProfile(userRow: typeof users.$inferSelect)
     active: userRow.active,
     coordinatorCommissionIds,
     grantedPermissions: activeGrants,
+    rolePermissionOverrides: roleOverrides,
     nowMs,
   });
 
@@ -318,6 +339,7 @@ export async function buildAuthedUserProfile(userRow: typeof users.$inferSelect)
     fullName: pubRows[0]?.fullName || userRow.email.split('@')[0] || 'Consejero CMJ',
     coordinatorCommissionIds,
     grantedPermissions: activeGrants,
+    rolePermissionOverrides: roleOverrides,
     effectivePermissions,
   };
 }
@@ -395,6 +417,7 @@ export function userHasPermission(
       active: user.active,
       coordinatorCommissionIds: user.coordinatorCommissionIds,
       grantedPermissions: user.grantedPermissions,
+      rolePermissionOverrides: user.rolePermissionOverrides,
       effectivePermissions: user.effectivePermissions,
     },
     permission,
@@ -751,6 +774,8 @@ export async function buildPrivatePayload(user: AuthedUser) {
     surveyRows,
     contactRows,
     sessionRows,
+    attendanceRecordRows,
+    attendanceHistoryRows,
     agendaPropRows,
     actaRows,
     voteRows,
@@ -769,6 +794,8 @@ export async function buildPrivatePayload(user: AuthedUser) {
     roleTermRows,
     themeScheduleRows,
     customThemeRows,
+    roleOverrideRows,
+    roleHistoryRows,
     chatUnreadTotal,
   ] = await Promise.all([
     db.select().from(portalSettings).where(eq(portalSettings.id, 'site_content')).limit(1),
@@ -785,6 +812,8 @@ export async function buildPrivatePayload(user: AuthedUser) {
       ? db.select().from(contactMessages).orderBy(desc(contactMessages.createdAt))
       : Promise.resolve([]),
     db.select().from(sessions).orderBy(desc(sessions.createdAt)),
+    db.select().from(attendanceRecords).orderBy(desc(attendanceRecords.updatedAt)),
+    db.select().from(attendanceHistory).orderBy(desc(attendanceHistory.createdAt)).limit(300),
     db.select().from(sessionAgendaProposals).orderBy(desc(sessionAgendaProposals.createdAt)),
     db.select().from(actas).orderBy(desc(actas.year), desc(actas.createdAt)),
     db.select().from(votes).orderBy(desc(votes.createdAt)),
@@ -822,6 +851,8 @@ export async function buildPrivatePayload(user: AuthedUser) {
     db.select().from(roleTerms).orderBy(desc(roleTerms.createdAt)),
     db.select().from(themeSchedules).orderBy(desc(themeSchedules.priority), desc(themeSchedules.createdAt)),
     db.select().from(customThemes).orderBy(desc(customThemes.createdAt)),
+    db.select().from(rolePermissionOverrides),
+    db.select().from(roleChangeHistory).orderBy(desc(roleChangeHistory.createdAt)).limit(100),
     getUserChatUnreadTotal(user.uid),
   ]);
 
@@ -856,6 +887,13 @@ export async function buildPrivatePayload(user: AuthedUser) {
   const visibleReqIds = new Set(visibleRequests.map((r) => r.id));
   const visibleSteps = permStepRows.filter((s) => visibleReqIds.has(s.requestId));
 
+  const roleOverridesMap: Record<string, PermissionKey[]> = {};
+  for (const r of roleOverrideRows) {
+    if (r.roleLabel && Array.isArray(r.permissions)) {
+      roleOverridesMap[r.roleLabel] = r.permissions as PermissionKey[];
+    }
+  }
+
   return {
     settings: rawSettings
       ? {
@@ -883,6 +921,9 @@ export async function buildPrivatePayload(user: AuthedUser) {
       cargoDeclarado: u.cargoDeclarado || '',
       coordDeclaradaPendiente: Boolean(u.coordDeclaradaPendiente),
       coordDeclaradaComisionId: u.coordDeclaradaComisionId || '',
+      documentNumber: u.documentNumber || '',
+      neighborhood: u.neighborhood || '',
+      birthDate: u.birthDate || '',
       mustChangePassword: u.mustChangePassword,
       createdAt: u.createdAt,
       updatedAt: u.updatedAt,
@@ -894,6 +935,8 @@ export async function buildPrivatePayload(user: AuthedUser) {
     callsSurveys: surveyRows,
     contactMessages: contactRows,
     sessions: sessionRows,
+    attendanceRecords: attendanceRecordRows,
+    attendanceHistory: attendanceHistoryRows,
     sessionAgendaProposals: agendaPropRows,
     actas: actaRows,
     votes: voteRows.map((v) =>
@@ -912,10 +955,79 @@ export async function buildPrivatePayload(user: AuthedUser) {
     deptOversight: deptOversightRows,
     deptReports: deptReportRows,
     roleTerms: roleTermRows,
+    rolePermissionOverrides: roleOverridesMap,
+    roleChangeHistory: roleHistoryRows,
     chatUnreadTotal,
     effectivePermissions: user.effectivePermissions,
     coordinatorCommissionIds: user.coordinatorCommissionIds,
   };
+}
+
+export function sanitizePublicVotes(
+  voteRows: Array<typeof votes.$inferSelect>,
+  commList: Array<{ id: string; name: string }>,
+  pubCouncilors: Array<{ uid: string; fullName: string }>
+): PublicVoteSummary[] {
+  const nowMs = Date.now();
+  const commNameMap = new Map(commList.map((c) => [c.id, c.name]));
+  const nameByUid = new Map(pubCouncilors.map((p) => [p.uid, p.fullName]));
+
+  return voteRows
+    .filter(
+      (v) => v.publicVisibility === 'publicado' || v.publicVisibility === 'programado'
+    )
+    .map((v) => {
+      const visibility = (v.publicVisibility || 'oculto') as VotePublicVisibility;
+      const publishMs = v.publicPublishAt ? Date.parse(v.publicPublishAt) : NaN;
+      const isScheduledFuture =
+        visibility === 'programado' &&
+        (Number.isNaN(publishMs) || nowMs < publishMs);
+
+      const base: PublicVoteSummary = {
+        id: v.id,
+        title: v.title,
+        description: v.description,
+        kind: (v.kind as 'general' | 'eleccion_cargo') || 'general',
+        voteScope: (v.voteScope as VoteScope) || 'plenaria',
+        commissionId: v.commissionId || undefined,
+        commissionName: v.commissionId ? commNameMap.get(v.commissionId) || '' : 'Plenaria CMJ',
+        voteMode: (v.voteMode as VoteMode) || 'nominal',
+        majorityType: (v.majorityType as MajorityType) || 'simple',
+        options: Array.isArray(v.options) ? v.options : [],
+        quorumRequired: v.quorumRequired || 1,
+        status: (v.status as VoteStatus) || 'cerrada',
+        publicVisibility: visibility,
+        publicPublishAt: v.publicPublishAt || undefined,
+        publicPublishedAt: v.publicPublishedAt || undefined,
+        isScheduledFuture,
+        totalVotesCast: isScheduledFuture ? 0 : (Array.isArray(v.voterUids) ? v.voterUids.length : 0),
+        createdAt: v.createdAt,
+        closesAt: v.closesAt || undefined,
+      };
+
+      if (isScheduledFuture) {
+        return base;
+      }
+
+      // Nunca exponer votos individuales ni identidades en votaciones secretas
+      let publicNominal: Record<string, string> | undefined = undefined;
+      if (v.voteMode !== 'secreto' && v.nominalBallots && typeof v.nominalBallots === 'object') {
+        const mapped: Record<string, string> = {};
+        for (const [uid, choice] of Object.entries(v.nominalBallots)) {
+          const displayName = nameByUid.get(uid) || 'Consejero(a)';
+          mapped[displayName] = choice;
+        }
+        publicNominal = mapped;
+      }
+
+      return {
+        ...base,
+        tallies: v.tallies || {},
+        nominalBallots: publicNominal,
+        resultSummary: v.resultSummary || '',
+        winnerName: v.winnerName || undefined,
+      };
+    });
 }
 
 export function ensureServerlessPath(req: { url?: string }) {

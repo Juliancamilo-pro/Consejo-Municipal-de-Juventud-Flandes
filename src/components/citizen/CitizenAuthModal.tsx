@@ -1,15 +1,10 @@
 import React, { useState } from 'react';
 import {
   AlertTriangle,
-  Camera,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   KeyRound,
   Lock,
   MailCheck,
-  ShieldCheck,
-  UserPlus,
   X,
 } from 'lucide-react';
 import {
@@ -20,6 +15,7 @@ import {
 import type { CitizenAccount, CitizenPortalConfig } from '../../types/cmj';
 import { BrandLogo } from '../BrandLogo';
 import { useToast } from '../ToastProvider';
+import { RegistrationWizard } from '../auth/RegistrationWizard';
 import { PasswordInput } from '../ui/PasswordInput';
 
 type AuthMode = 'login' | 'register' | 'verify' | 'forgot';
@@ -40,30 +36,11 @@ export function CitizenAuthModal({
   const { showToast } = useToast();
   const [mode, setMode] = useState<AuthMode>(initialMode);
   const [submitting, setSubmitting] = useState(false);
-  const [showLegalDetails, setShowLegalDetails] = useState(false);
 
   // Login
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [loginStatusNote, setLoginStatusNote] = useState('');
-
-  // Registro
-  const [fullName, setFullName] = useState('');
-  const [regEmail, setRegEmail] = useState('');
-  const [regPassword, setRegPassword] = useState('');
-  const [regConfirmPassword, setRegConfirmPassword] = useState('');
-  const [occupation, setOccupation] = useState('');
-  const [neighborhoodOrSchool, setNeighborhoodOrSchool] = useState('');
-  const [phone, setPhone] = useState('');
-  const [photoBase64, setPhotoBase64] = useState('');
-  const [photoMimeType, setPhotoMimeType] = useState('');
-  const [photoPreview, setPhotoPreview] = useState('');
-  const [isMinor, setIsMinor] = useState(false);
-  const [guardianName, setGuardianName] = useState('');
-  const [guardianPhoneOrId, setGuardianPhoneOrId] = useState('');
-  const [guardianAuthorized, setGuardianAuthorized] = useState(false);
-  const [acceptedTerms, setAcceptedTerms] = useState(false);
-  const [acceptedDataPolicy, setAcceptedDataPolicy] = useState(false);
 
   // Verificación de correo
   const [verifyEmail, setVerifyEmail] = useState('');
@@ -79,8 +56,6 @@ export function CitizenAuthModal({
   const [resetConfirmPwd, setResetConfirmPwd] = useState('');
   const [previewResetCode, setPreviewResetCode] = useState('');
 
-  const isRegEmailValid = !regEmail.trim() || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(regEmail.trim());
-  const doRegPasswordsMatch = !regConfirmPassword || regPassword === regConfirmPassword;
   const doResetPasswordsMatch = !resetConfirmPwd || resetNewPwd === resetConfirmPwd;
 
   React.useEffect(() => {
@@ -92,27 +67,6 @@ export function CitizenAuthModal({
   }, [open, initialMode]);
 
   if (!open) return null;
-
-  const handlePhotoSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-      showToast('Usa una imagen JPG, PNG o WebP', 'error');
-      return;
-    }
-    if (file.size > 2 * 1024 * 1024) {
-      showToast('La foto debe pesar máximo 2 MB', 'error');
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      const res = String(reader.result || '');
-      setPhotoBase64(res);
-      setPhotoMimeType(file.type);
-      setPhotoPreview(res);
-    };
-    reader.readAsDataURL(file);
-  };
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -146,79 +100,6 @@ export function CitizenAuthModal({
       } else {
         showToast('No fue posible iniciar sesión.', 'error');
       }
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleRegister = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (regPassword !== regConfirmPassword) {
-      showToast('Las contraseñas no coinciden.', 'error');
-      return;
-    }
-    if (!acceptedTerms || !acceptedDataPolicy) {
-      showToast('Debes aceptar los términos y la autorización de datos (Ley 1581).', 'error');
-      return;
-    }
-    if (isMinor && (!guardianName.trim() || !guardianPhoneOrId.trim() || !guardianAuthorized)) {
-      showToast(
-        'Para menores de edad es obligatorio ingresar y autorizar los datos del acudiente.',
-        'error'
-      );
-      return;
-    }
-
-    setSubmitting(true);
-    try {
-      const res = await citizenApiRequest<{
-        ok: boolean;
-        requiresVerification?: boolean;
-        email?: string;
-        token?: string;
-        citizen?: CitizenAccount;
-        message?: string;
-        previewCode?: string;
-        previewNote?: string;
-      }>('/api/citizen/register', {
-        method: 'POST',
-        body: {
-          fullName: fullName.trim(),
-          email: regEmail.trim(),
-          password: regPassword,
-          confirmPassword: regConfirmPassword,
-          occupation: occupation.trim(),
-          neighborhoodOrSchool: neighborhoodOrSchool.trim(),
-          phone: phone.trim(),
-          photoBase64: photoBase64 || undefined,
-          photoMimeType: photoMimeType || undefined,
-          isMinor,
-          guardianName: guardianName.trim(),
-          guardianPhoneOrId: guardianPhoneOrId.trim(),
-          guardianAuthorized,
-          acceptedTerms,
-          acceptedDataPolicy,
-        },
-      });
-
-      if (!res.requiresVerification && res.citizen) {
-        if (res.token) setCitizenAuthTokenInMemory(res.token);
-        showToast(res.message || '¡Bienvenido! Tu cuenta ya está activa.', 'success');
-        onAuthenticated(res.citizen);
-        onClose();
-        return;
-      }
-
-      setVerifyEmail(res.email || regEmail.trim());
-      setPreviewVerifyCode(res.previewCode || '');
-      setVerifyDoneMsg('');
-      setMode('verify');
-      showToast('Revisa tu correo para verificar el código de 6 dígitos.', 'success');
-    } catch (err) {
-      showToast(
-        err instanceof Error ? err.message : 'No fue posible completar tu registro.',
-        'error'
-      );
     } finally {
       setSubmitting(false);
     }
@@ -461,265 +342,24 @@ export function CitizenAuthModal({
           )}
 
           {mode === 'register' && (
-            <form onSubmit={handleRegister} className="space-y-4">
-              {/* Foto opcional */}
-              <div className="flex items-center gap-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3.5">
-                {photoPreview ? (
-                  <img
-                    src={photoPreview}
-                    alt="Vista previa"
-                    className="h-14 w-14 rounded-2xl object-cover border border-teal-300"
-                  />
-                ) : (
-                  <div className="h-14 w-14 rounded-2xl bg-teal-100 dark:bg-teal-950 flex items-center justify-center text-teal-700 dark:text-teal-400">
-                    <Camera className="h-5 w-5" />
-                  </div>
-                )}
-                <div className="flex-1 min-w-0">
-                  <p className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                    Foto de perfil (opcional y privada)
-                  </p>
-                  <p className="text-[11px] text-slate-500">
-                    Solo visible para ti, la Mesa Directiva y el consejero que atienda tu caso.
-                  </p>
-                  <label className="mt-1.5 inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px] font-semibold cursor-pointer hover:bg-slate-50">
-                    <Camera className="h-3 w-3" />
-                    {photoPreview ? 'Cambiar foto' : 'Subir foto'}
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp"
-                      onChange={handlePhotoSelect}
-                      className="sr-only"
-                    />
-                  </label>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div>
-                  <label className="block text-xs font-semibold mb-1">Nombre completo *</label>
-                  <input
-                    type="text"
-                    required
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    placeholder="Nombres y apellidos"
-                    className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold mb-1">Correo electrónico *</label>
-                  <input
-                    type="email"
-                    required
-                    value={regEmail}
-                    onChange={(e) => setRegEmail(e.target.value)}
-                    placeholder="nombre@correo.com"
-                    className={`w-full min-h-[42px] rounded-xl border bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm ${
-                      !isRegEmailValid
-                        ? 'border-rose-400 dark:border-rose-700'
-                        : 'border-slate-200 dark:border-slate-700'
-                    }`}
-                  />
-                  {!isRegEmailValid && (
-                    <p className="mt-1 text-[11px] font-medium text-rose-600 dark:text-rose-400">
-                      Ingresa un formato de correo electrónico válido.
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div>
-                  <label className="block text-xs font-semibold mb-1">Cargo u ocupación *</label>
-                  <input
-                    type="text"
-                    required
-                    value={occupation}
-                    onChange={(e) => setOccupation(e.target.value)}
-                    placeholder="Ej: Estudiante, líder juvenil, deportista..."
-                    className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold mb-1">
-                    Barrio / vereda o institución *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={neighborhoodOrSchool}
-                    onChange={(e) => setNeighborhoodOrSchool(e.target.value)}
-                    placeholder="Ej: Barrio La Paz / I.E. Jorge Eliécer Gaitán"
-                    className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div>
-                  <label className="block text-xs font-semibold mb-1">Teléfono / WhatsApp (opcional)</label>
-                  <input
-                    type="tel"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder="300 000 0000"
-                    className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm"
-                  />
-                </div>
-                <div className="flex items-end pb-1">
-                  <label className="flex items-center gap-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2.5 w-full cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={isMinor}
-                      onChange={(e) => setIsMinor(e.target.checked)}
-                      className="h-4 w-4 accent-teal-700"
-                    />
-                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
-                      Soy menor de 18 años
-                    </span>
-                  </label>
-                </div>
-              </div>
-
-              {isMinor && (
-                <div className="rounded-2xl border border-teal-200 dark:border-teal-900/60 bg-teal-50/50 dark:bg-teal-950/20 p-3.5 space-y-3">
-                  <p className="text-xs font-bold text-teal-800 dark:text-teal-300">
-                    Autorización parental obligatoria (Ley 1581 de 2012 — Niños, Niñas y Adolescentes)
-                  </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <input
-                      type="text"
-                      required={isMinor}
-                      value={guardianName}
-                      onChange={(e) => setGuardianName(e.target.value)}
-                      placeholder="Nombre del padre, madre o acudiente *"
-                      className="w-full min-h-[40px] rounded-xl border border-teal-200 dark:border-teal-800 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
-                    />
-                    <input
-                      type="text"
-                      required={isMinor}
-                      value={guardianPhoneOrId}
-                      onChange={(e) => setGuardianPhoneOrId(e.target.value)}
-                      placeholder="Teléfono o contacto del acudiente *"
-                      className="w-full min-h-[40px] rounded-xl border border-teal-200 dark:border-teal-800 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
-                    />
-                  </div>
-                  <label className="flex items-start gap-2 text-xs text-slate-700 dark:text-slate-200 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      required={isMinor}
-                      checked={guardianAuthorized}
-                      onChange={(e) => setGuardianAuthorized(e.target.checked)}
-                      className="mt-0.5 h-4 w-4 accent-teal-700"
-                    />
-                    <span>
-                      Declaro contar con la autorización expresa de mi padre, madre o acudiente legal para participar en el Canal Ciudadano del CMJ Flandes.
-                    </span>
-                  </label>
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div>
-                  <label className="block text-xs font-semibold mb-1">Contraseña *</label>
-                  <PasswordInput
-                    required
-                    showStrength
-                    value={regPassword}
-                    onChange={setRegPassword}
-                    placeholder="Mín. 8 chars, Mayús, minús y número"
-                    ariaLabel="Contraseña"
-                    autoComplete="new-password"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold mb-1">Confirmar contraseña *</label>
-                  <PasswordInput
-                    required
-                    value={regConfirmPassword}
-                    onChange={setRegConfirmPassword}
-                    placeholder="Repite tu contraseña"
-                    ariaLabel="Confirmar contraseña"
-                    autoComplete="new-password"
-                  />
-                  {!doRegPasswordsMatch && (
-                    <p className="mt-1 text-[11px] font-medium text-rose-600 dark:text-rose-400">
-                      Las contraseñas no coinciden.
-                    </p>
-                  )}
-                  {regConfirmPassword && doRegPasswordsMatch && (
-                    <p className="mt-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
-                      Las contraseñas coinciden.
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              {/* Avisos legales obligatorios */}
-              <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 p-3.5 space-y-2.5">
-                <button
-                  type="button"
-                  onClick={() => setShowLegalDetails((v) => !v)}
-                  className="w-full flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer"
-                >
-                  <span className="inline-flex items-center gap-1.5">
-                    <ShieldCheck className="h-4 w-4 text-emerald-600" />
-                    Alcance institucional y política de datos (Ley 1581 / Ley 1622)
-                  </span>
-                  {showLegalDetails ? (
-                    <ChevronUp className="h-4 w-4" />
-                  ) : (
-                    <ChevronDown className="h-4 w-4" />
-                  )}
-                </button>
-                {showLegalDetails && (
-                  <div className="space-y-2 text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed border-t border-slate-200 dark:border-slate-800 pt-2">
-                    <p>
-                      {portalConfig?.legalNoticeRegister ||
-                        'El CMJ Flandes es un mecanismo autónomo de participación juvenil (Ley 1622 de 2013 y Ley 1885 de 2018). No presta asesoría jurídica, médica ni psicológica. Emergencias: línea 123.'}
-                    </p>
-                    <p>
-                      {portalConfig?.dataPolicyText ||
-                        'Autorizo el tratamiento de mis datos personales exclusivamente para gestionar mi cuenta y solicitudes ciudadanas conforme a la Ley 1581 de 2012.'}
-                    </p>
-                  </div>
-                )}
-
-                <label className="flex items-start gap-2 text-xs text-slate-700 dark:text-slate-200 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={acceptedTerms}
-                    onChange={(e) => setAcceptedTerms(e.target.checked)}
-                    className="mt-0.5 h-4 w-4 accent-teal-700"
-                  />
-                  <span>
-                    Acepto los términos de uso del Canal Ciudadano, normas de respeto y límites de alcance del CMJ Flandes.
-                  </span>
-                </label>
-
-                <label className="flex items-start gap-2 text-xs text-slate-700 dark:text-slate-200 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={acceptedDataPolicy}
-                    onChange={(e) => setAcceptedDataPolicy(e.target.checked)}
-                    className="mt-0.5 h-4 w-4 accent-teal-700"
-                  />
-                  <span>
-                    Autorizo el tratamiento de mis datos personales conforme a la <strong>Ley 1581 de 2012</strong> (Habeas Data).
-                  </span>
-                </label>
-              </div>
-
-              <button
-                type="submit"
-                disabled={submitting}
-                className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--cmj-accent)] hover:bg-[var(--cmj-accent-strong)] px-5 py-2.5 text-sm font-bold text-[var(--cmj-accent-contrast)] disabled:opacity-60 cursor-pointer"
-              >
-                <UserPlus className="h-4 w-4" />
-                {submitting ? 'Registrando...' : 'Crear cuenta de ciudadano'}
-              </button>
-            </form>
+            <RegistrationWizard
+              defaultAccountType="ciudadano"
+              portalConfig={portalConfig}
+              onCitizenAuthenticated={(citizen) => {
+                onAuthenticated(citizen);
+                onClose();
+              }}
+              onCitizenVerifyNeeded={(targetEmail, previewCode) => {
+                setVerifyEmail(targetEmail);
+                setPreviewVerifyCode(previewCode || '');
+                setVerifyDoneMsg('');
+                setMode('verify');
+              }}
+              onSwitchToLogin={(targetEmail) => {
+                if (targetEmail) setLoginEmail(targetEmail);
+                setMode('login');
+              }}
+            />
           )}
 
           {mode === 'verify' && (

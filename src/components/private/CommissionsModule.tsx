@@ -10,21 +10,28 @@ import {
   FolderKanban,
   Plus,
   Save,
+  ShieldCheck,
   Trash2,
   Users,
   X,
 } from 'lucide-react';
 import { ApiRequestError, apiRequest } from '../../lib/apiClient';
+import { computeCommissionAttendanceRate } from '../../lib/attendanceUtils';
 import { exportStyledWorkbook } from '../../lib/excelExport';
+import { buildCleanExportFileName } from '../../lib/exportSignatures';
 import { deleteStorageFile } from '../../lib/storageUtils';
 import type {
   AccessTier,
+  AttendanceRecord,
   Commission,
   CommissionTask,
+  CouncilSession,
   GalleryItem,
+  PortalActa,
   PortalDocument,
   PublicCouncilor,
   RoleLabel,
+  RoleTerm,
   TaskStatus,
 } from '../../types/cmj';
 import { MediaPreviewModal, type PreviewMediaPayload } from '../MediaPreviewModal';
@@ -45,6 +52,10 @@ export function CommissionsModule({
   publicCouncilors,
   documents,
   galleryItems,
+  sessions = [],
+  attendanceRecords = [],
+  actas = [],
+  roleTerms = [],
 }: {
   uid: string;
   actorName: string;
@@ -56,6 +67,10 @@ export function CommissionsModule({
   publicCouncilors: PublicCouncilor[];
   documents: PortalDocument[];
   galleryItems: GalleryItem[];
+  sessions?: CouncilSession[];
+  attendanceRecords?: AttendanceRecord[];
+  actas?: PortalActa[];
+  roleTerms?: RoleTerm[];
 }) {
   const { showToast } = useToast();
   const { can, isCoordinatorOf } = usePermissions();
@@ -153,6 +168,24 @@ export function CommissionsModule({
 
   const commDocs = documents.filter((d) => d.commissionId === currentComm.id);
   const commGallery = galleryItems.filter((g) => g.commissionId === currentComm.id);
+  const commSessionIds = new Set(
+    sessions.filter((s) => s.commissionId === currentComm.id).map((s) => s.id)
+  );
+  const commActas = actas.filter(
+    (a) =>
+      a.commissionId === currentComm.id ||
+      (a.sessionId ? commSessionIds.has(a.sessionId) : false)
+  );
+  const commAttendance = useMemo(
+    () =>
+      computeCommissionAttendanceRate(
+        currentComm.id,
+        sessions,
+        publicCouncilors,
+        attendanceRecords
+      ),
+    [currentComm.id, sessions, publicCouncilors, attendanceRecords]
+  );
 
   const progressPct = allTasks.length
     ? Math.round(
@@ -167,7 +200,7 @@ export function CommissionsModule({
     setExporting(true);
     try {
       await exportStyledWorkbook({
-        fileName: `Comisiones_y_Tareas_CMJ_${new Date().toISOString().slice(0, 10)}.xlsx`,
+        fileName: buildCleanExportFileName('Comisiones-Tareas', 'xlsx', currentComm.name.slice(0, 22)),
         reportTitle: `Plan y Tareas de ${currentComm.name}`,
         moduleName: 'Comisiones',
         generatedBy: actorName,
@@ -176,6 +209,13 @@ export function CommissionsModule({
           {
             name: `Tareas Com. ${currentComm.number}`,
             title: `Tareas de ${currentComm.name}`,
+            signatures: {
+              scope: 'commission',
+              commissionId: currentComm.id,
+              roleTerms,
+              publicCouncilors,
+              commissions,
+            },
             kpis: [
               { label: 'Total tareas', value: allTasks.length },
               { label: 'Hechas', value: allTasks.filter((t) => t.status === 'hecha').length },
@@ -199,6 +239,12 @@ export function CommissionsModule({
           {
             name: 'Todas las Comisiones',
             title: 'Consolidado General de las Comisiones CMJ',
+            signatures: {
+              scope: 'cmj',
+              roleTerms,
+              publicCouncilors,
+              commissions,
+            },
             columns: [
               { key: 'numero', header: 'N.º', type: 'integer', minWidth: 8, maxWidth: 10 },
               { key: 'nombre', header: 'Comisión', type: 'text', minWidth: 24, maxWidth: 36 },
@@ -526,7 +572,7 @@ export function CommissionsModule({
             className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 px-3.5 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 cursor-pointer whitespace-nowrap"
           >
             <FileSpreadsheet className="h-3.5 w-3.5" />
-            {exporting ? 'Exportando...' : 'Exportar Excel (.xlsx)'}
+            {exporting ? 'Generando...' : 'Exportar Excel (.xlsx)'}
           </button>
         )}
       </div>
@@ -589,28 +635,57 @@ export function CommissionsModule({
             )}
           </div>
 
-          {/* Avance automático */}
-          <div className="rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 p-4 space-y-2">
-            <div className="flex items-center justify-between text-xs font-semibold">
-              <span className="text-slate-700 dark:text-slate-200">
-                Avance automático de tareas ({allTasks.filter((t) => t.status === 'hecha').length}/{allTasks.length})
-              </span>
-              <span className="font-mono-num text-emerald-700 dark:text-emerald-400">{progressPct}%</span>
+          {/* Avance automático y asistencia de la comisión */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="md:col-span-2 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 p-4 space-y-2">
+              <div className="flex items-center justify-between text-xs font-semibold">
+                <span className="text-slate-700 dark:text-slate-200">
+                  Avance automático de tareas ({allTasks.filter((t) => t.status === 'hecha').length}/{allTasks.length})
+                </span>
+                <span className="font-mono-num text-emerald-700 dark:text-emerald-400">{progressPct}%</span>
+              </div>
+              <div className="h-2.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                <div
+                  className="h-full rounded-full transition-all duration-500"
+                  style={{
+                    width: `${progressPct}%`,
+                    backgroundColor: currentComm.accentColor || '#047857',
+                  }}
+                />
+              </div>
+              {currentComm.workPlanSummary && (
+                <p className="pt-2 text-xs text-slate-600 dark:text-slate-300">
+                  <strong>Plan de trabajo:</strong> {currentComm.workPlanSummary}
+                </p>
+              )}
             </div>
-            <div className="h-2.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-              <div
-                className="h-full rounded-full transition-all duration-500"
-                style={{
-                  width: `${progressPct}%`,
-                  backgroundColor: currentComm.accentColor || '#047857',
-                }}
-              />
-            </div>
-            {currentComm.workPlanSummary && (
-              <p className="pt-2 text-xs text-slate-600 dark:text-slate-300">
-                <strong>Plan de trabajo:</strong> {currentComm.workPlanSummary}
+
+            <div className="rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 p-4 flex flex-col justify-between gap-2">
+              <div className="flex items-center justify-between text-xs font-semibold">
+                <span className="text-slate-700 dark:text-slate-200">Asistencia de la comisión</span>
+                <span
+                  className={`font-mono-num font-extrabold ${
+                    commAttendance.pct >= 80
+                      ? 'text-emerald-700 dark:text-emerald-400'
+                      : commAttendance.pct >= 60
+                        ? 'text-amber-600 dark:text-amber-400'
+                        : 'text-rose-600 dark:text-rose-400'
+                  }`}
+                >
+                  {commAttendance.recordedEntries > 0 ? `${commAttendance.pct}%` : 'Sin datos'}
+                </span>
+              </div>
+              <div className="h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-emerald-600 transition-all duration-500"
+                  style={{ width: `${commAttendance.pct}%` }}
+                />
+              </div>
+              <p className="text-[11px] text-slate-500 font-mono-num">
+                {commAttendance.attendedEntries} de {commAttendance.recordedEntries} asistencias ·{' '}
+                {commAttendance.memberCount} integrantes
               </p>
-            )}
+            </div>
           </div>
 
           {editingComm && (
@@ -1045,6 +1120,39 @@ export function CommissionsModule({
                     >
                       {d.title} ({d.version})
                     </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div className="cmj-card p-5 space-y-3">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <ShieldCheck className="h-4 w-4 text-emerald-700 dark:text-emerald-400" /> Actas de la Comisión ({commActas.length})
+            </h3>
+            {commActas.length === 0 ? (
+              <p className="text-xs text-slate-500">Aún no hay actas asociadas a esta comisión.</p>
+            ) : (
+              <ul className="space-y-2 text-xs">
+                {commActas.slice(0, 6).map((a) => (
+                  <li
+                    key={a.id}
+                    className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 px-3 py-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono-num text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
+                        {a.consecutive}
+                      </span>
+                      <span className="text-[10px] font-semibold uppercase text-slate-500">
+                        {a.status}
+                      </span>
+                    </div>
+                    <p className="font-semibold text-slate-800 dark:text-slate-100 truncate mt-0.5">
+                      {a.title}
+                    </p>
+                    <p className="font-mono-num text-[10px] text-slate-500">
+                      {a.meetingDate} · Quórum {a.quorumCount}/{a.quorumRequired}
+                    </p>
                   </li>
                 ))}
               </ul>

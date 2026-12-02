@@ -10,23 +10,33 @@ import {
 } from 'lucide-react';
 import { ApiRequestError, apiRequest } from '../../lib/apiClient';
 import {
+  ATTENDANCE_STATUS_META,
+  computeCouncilorAttendanceStats,
+  getEffectiveAttendanceMap,
+} from '../../lib/attendanceUtils';
+import {
   exportCsvWithBom,
   exportStyledWorkbook,
   parseCouncilorImportFile,
   type ExcelSheetSpec,
   type ImportedCouncilorRow,
 } from '../../lib/excelExport';
+import { buildCleanExportFileName } from '../../lib/exportSignatures';
 import type {
   AffiliationType,
+  AttendanceRecord,
   Commission,
   CommissionTask,
   Commitment,
   CouncilSession,
   CouncilVote,
   CouncilorPrivate,
+  PortalActa,
   PublicCouncilor,
   RoleLabel,
+  RoleTerm,
 } from '../../types/cmj';
+import { ExportSignatureBlock } from '../ExportSignatureBlock';
 import { useToast } from '../ToastProvider';
 import { EmptyState } from '../ui/AnimatedPrimitives';
 import { DataToolbar, PaginationBar } from '../ui/DataTableUI';
@@ -44,8 +54,11 @@ export function SpreadsheetsModule({
   publicCouncilors,
   privateCouncilors,
   sessions,
+  attendanceRecords = [],
+  actas: _actas = [],
   votes,
   commitments,
+  roleTerms = [],
 }: {
   uid: string;
   actorName: string;
@@ -55,8 +68,11 @@ export function SpreadsheetsModule({
   publicCouncilors: PublicCouncilor[];
   privateCouncilors: CouncilorPrivate[];
   sessions: CouncilSession[];
+  attendanceRecords?: AttendanceRecord[];
+  actas?: PortalActa[];
   votes: CouncilVote[];
   commitments: Commitment[];
+  roleTerms?: RoleTerm[];
 }) {
   const { showToast } = useToast();
   const { can } = usePermissions();
@@ -118,15 +134,20 @@ export function SpreadsheetsModule({
 
   const attendanceMatrix = useMemo(() => {
     return activeCouncilors.map((c) => {
-      const cells = sessions.map((s) => s.attendance?.[c.uid] || '—');
-      const recorded = sessions.filter((s) => s.attendance && c.uid in s.attendance);
-      const presentCount = recorded.filter(
-        (s) => s.attendance?.[c.uid] === 'presente' || s.attendance?.[c.uid] === 'tarde'
-      ).length;
-      const pct = recorded.length ? Math.round((presentCount / recorded.length) * 100) : 0;
-      return { councilor: c, cells, pct, recordedCount: recorded.length, presentCount };
+      const cells = sessions.map((s) => {
+        const eff = getEffectiveAttendanceMap(s, attendanceRecords);
+        return eff[c.uid] || '—';
+      });
+      const stats = computeCouncilorAttendanceStats(c.uid, sessions, attendanceRecords);
+      return {
+        councilor: c,
+        cells,
+        pct: stats.pct,
+        recordedCount: stats.recordedCount,
+        presentCount: stats.attended,
+      };
     });
-  }, [activeCouncilors, sessions]);
+  }, [activeCouncilors, sessions, attendanceRecords]);
 
   const filteredVotes = useMemo(
     () =>
@@ -204,7 +225,24 @@ export function SpreadsheetsModule({
         minWidth: 15,
         maxWidth: 24,
         align: 'center' as const,
+        statusBadgeStyle: true,
       }));
+      const avgPct =
+        attendanceMatrix.length > 0
+          ? attendanceMatrix.reduce((acc, r) => acc + r.pct, 0) / attendanceMatrix.length / 100
+          : 0;
+      const totalsRow: Record<string, unknown> = {
+        consejero: `TOTAL ASISTENTES (${attendanceMatrix.length})`,
+        cargo: 'Promedio / Conteo',
+        comision: 'Consolidado',
+        asistenciaPct: avgPct,
+      };
+      sessions.forEach((_s, idx) => {
+        const attendedInSess = attendanceMatrix.filter(
+          (r) => r.cells[idx] === 'presente' || r.cells[idx] === 'tarde'
+        ).length;
+        totalsRow[`ses_${idx}`] = `${attendedInSess} asist.`;
+      });
       return {
         name: 'Asistencia',
         title: 'Matriz Consolidada de Asistencia a Sesiones',
@@ -223,10 +261,15 @@ export function SpreadsheetsModule({
             asistenciaPct: row.pct / 100,
           };
           sessions.forEach((_s, idx) => {
-            r[`ses_${idx}`] = row.cells[idx];
+            const st: string = row.cells[idx];
+            r[`ses_${idx}`] =
+              st !== '—' && st in ATTENDANCE_STATUS_META
+                ? ATTENDANCE_STATUS_META[st as keyof typeof ATTENDANCE_STATUS_META].label
+                : '—';
           });
           return r;
         }),
+        totalsRow,
       };
     }
 
@@ -315,10 +358,11 @@ export function SpreadsheetsModule({
       showToast('No hay filas para exportar en esta planilla', 'info');
       return;
     }
-    const dateTag = new Date().toISOString().slice(0, 10);
+    const tabLabel = tab.charAt(0).toUpperCase() + tab.slice(1);
+    const isCommScope = commFilter !== 'todas' && commFilter !== 'sin_comision';
     if (format === 'csv') {
       exportCsvWithBom({
-        fileName: `CMJ_Flandes_${tab}_${dateTag}.csv`,
+        fileName: buildCleanExportFileName(`Planilla-${tabLabel}`, 'csv'),
         headers: spec.columns.map((c) => ({ key: c.key, label: c.header })),
         rows: spec.rows.map((r) => {
           const out: Record<string, unknown> = { ...r };
@@ -337,10 +381,17 @@ export function SpreadsheetsModule({
     setExporting(true);
     try {
       await exportStyledWorkbook({
-        fileName: `CMJ_Flandes_${tab}_${dateTag}.xlsx`,
+        fileName: buildCleanExportFileName(`Planilla-${tabLabel}`, 'xlsx'),
         reportTitle: spec.title || `Planilla ${tab}`,
         moduleName: 'Planillas y Matrices',
         generatedBy: `${actorName} (${actorRoleLabel})`,
+        signatures: {
+          scope: isCommScope ? 'commission' : 'cmj',
+          commissionId: isCommScope ? commFilter : undefined,
+          roleTerms,
+          publicCouncilors,
+          commissions,
+        },
         sheets: [spec],
       });
       showToast('Planilla Excel (.xlsx) generada con formato institucional', 'success');
@@ -353,14 +404,21 @@ export function SpreadsheetsModule({
 
   const handleExportFullWorkbook = async () => {
     setExporting(true);
+    const isCommScope = commFilter !== 'todas' && commFilter !== 'sin_comision';
     try {
-      const dateTag = new Date().toISOString().slice(0, 10);
       await exportStyledWorkbook({
-        fileName: `CMJ_Flandes_Libro_Consolidado_${dateTag}.xlsx`,
+        fileName: buildCleanExportFileName('Libro-Consolidado', 'xlsx'),
         reportTitle: 'Libro Consolidado General del CMJ Flandes',
         moduleName: 'Planillas Consolidadas',
         generatedBy: `${actorName} (${actorRoleLabel})`,
         includeSummarySheet: true,
+        signatures: {
+          scope: isCommScope ? 'commission' : 'cmj',
+          commissionId: isCommScope ? commFilter : undefined,
+          roleTerms,
+          publicCouncilors,
+          commissions,
+        },
         sheets: [
           buildSheetSpec('asistencia'),
           buildSheetSpec('votaciones'),
@@ -501,7 +559,7 @@ export function SpreadsheetsModule({
                   onClick={() => handleExportSingle('xlsx')}
                   className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-60 cursor-pointer whitespace-nowrap"
                 >
-                  <Download className="h-3.5 w-3.5" /> Excel (.xlsx)
+                  <Download className="h-3.5 w-3.5" /> {exporting ? 'Generando...' : 'Excel (.xlsx)'}
                 </button>
                 <button
                   type="button"
@@ -509,7 +567,7 @@ export function SpreadsheetsModule({
                   onClick={handleExportFullWorkbook}
                   className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-60 cursor-pointer whitespace-nowrap"
                 >
-                  <FileSpreadsheet className="h-3.5 w-3.5" /> Libro Completo
+                  <FileSpreadsheet className="h-3.5 w-3.5" /> {exporting ? 'Generando...' : 'Libro Completo'}
                 </button>
                 <button
                   type="button"
@@ -719,7 +777,7 @@ export function SpreadsheetsModule({
               />
             ) : (
               <>
-                <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+                <div className="md:hidden print:hidden divide-y divide-slate-100 dark:divide-slate-800">
                   {pagedAttendance.map((row) => (
                     <div key={row.councilor.uid} className="py-3 space-y-1.5">
                       <div className="flex items-center justify-between gap-2">
@@ -750,7 +808,7 @@ export function SpreadsheetsModule({
                   ))}
                 </div>
 
-                <div className="hidden md:block overflow-x-auto">
+                <div className="hidden md:block print:block overflow-x-auto print:overflow-visible">
                   <table className="w-full text-xs text-left border border-slate-200 dark:border-slate-800">
                     <thead className="bg-slate-100 dark:bg-slate-800/80">
                       <tr>
@@ -779,28 +837,25 @@ export function SpreadsheetsModule({
                           <td className="p-2.5 border border-slate-200 dark:border-slate-800">
                             {row.councilor.roleLabel}
                           </td>
-                          {row.cells.map((st, idx) => (
-                            <td
-                              key={idx}
-                              className="p-2.5 border border-slate-200 dark:border-slate-800 capitalize text-center"
-                            >
-                              <span
-                                className={`font-semibold ${
-                                  st === 'presente'
-                                    ? 'text-emerald-700 dark:text-emerald-400'
-                                    : st === 'tarde'
-                                    ? 'text-amber-700 dark:text-amber-400'
-                                    : st === 'excusa'
-                                    ? 'text-blue-700 dark:text-cyan-400'
-                                    : st === 'ausente'
-                                    ? 'text-rose-700 dark:text-rose-400'
-                                    : 'text-slate-400'
-                                }`}
+                          {row.cells.map((st, idx) => {
+                            const cellVal: string = st;
+                            const meta =
+                              cellVal !== '—' && cellVal in ATTENDANCE_STATUS_META
+                                ? ATTENDANCE_STATUS_META[cellVal as keyof typeof ATTENDANCE_STATUS_META]
+                                : null;
+                            return (
+                              <td
+                                key={idx}
+                                className="p-2.5 border border-slate-200 dark:border-slate-800 text-center"
                               >
-                                {st}
-                              </span>
-                            </td>
-                          ))}
+                                <span
+                                  className={`font-semibold ${meta ? meta.textCls : 'text-slate-400'}`}
+                                >
+                                  {meta ? meta.label : '—'}
+                                </span>
+                              </td>
+                            );
+                          })}
                           <td className="p-2.5 border border-slate-200 dark:border-slate-800 text-right font-mono-num font-bold">
                             <span
                               className={
@@ -834,7 +889,7 @@ export function SpreadsheetsModule({
               />
             ) : (
               <>
-                <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+                <div className="md:hidden print:hidden divide-y divide-slate-100 dark:divide-slate-800">
                   {pagedVotes.map((v) => (
                     <div key={v.id} className="py-3 space-y-1">
                       <p className="text-sm font-bold text-slate-900 dark:text-white">{v.title}</p>
@@ -849,7 +904,7 @@ export function SpreadsheetsModule({
                   ))}
                 </div>
 
-                <div className="hidden md:block overflow-x-auto">
+                <div className="hidden md:block print:block overflow-x-auto print:overflow-visible">
                   <table className="w-full text-xs text-left border border-slate-200 dark:border-slate-800">
                     <thead className="bg-slate-100 dark:bg-slate-800/80">
                       <tr>
@@ -898,7 +953,7 @@ export function SpreadsheetsModule({
               />
             ) : (
               <>
-                <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+                <div className="md:hidden print:hidden divide-y divide-slate-100 dark:divide-slate-800">
                   {pagedCommitments.map((item) => (
                     <div key={item.id} className="py-3 space-y-1">
                       <div className="flex items-center justify-between gap-2">
@@ -916,7 +971,7 @@ export function SpreadsheetsModule({
                   ))}
                 </div>
 
-                <div className="hidden md:block overflow-x-auto">
+                <div className="hidden md:block print:block overflow-x-auto print:overflow-visible">
                   <table className="w-full text-xs text-left border border-slate-200 dark:border-slate-800">
                     <thead className="bg-slate-100 dark:bg-slate-800/80">
                       <tr>
@@ -975,8 +1030,8 @@ export function SpreadsheetsModule({
                 description="No hay consejeros activos que coincidan con tu búsqueda."
               />
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs text-left border border-slate-200 dark:border-slate-800 min-w-[760px]">
+              <div className="overflow-x-auto print:overflow-visible">
+                <table className="w-full text-xs text-left border border-slate-200 dark:border-slate-800 min-w-[760px] print:min-w-0">
                   <thead className="bg-slate-100 dark:bg-slate-800/80">
                     <tr>
                       <th className="p-2 border border-slate-200 dark:border-slate-700">Nombre</th>
@@ -1132,13 +1187,26 @@ export function SpreadsheetsModule({
           </>
         )}
 
-        <PaginationBar
-          totalItems={currentItemsCount}
-          page={page}
-          pageSize={pageSize}
-          onPageChange={setPage}
-          onPageSizeChange={setPageSize}
+        <ExportSignatureBlock
+          scope={commFilter !== 'todas' && commFilter !== 'sin_comision' ? 'commission' : 'cmj'}
+          commissionId={
+            commFilter !== 'todas' && commFilter !== 'sin_comision' ? commFilter : undefined
+          }
+          roleTerms={roleTerms}
+          publicCouncilors={publicCouncilors}
+          commissions={commissions}
+          className="hidden print:block"
         />
+
+        <div className="no-print">
+          <PaginationBar
+            totalItems={currentItemsCount}
+            page={page}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+          />
+        </div>
       </div>
     </div>
   );

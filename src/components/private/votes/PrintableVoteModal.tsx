@@ -1,20 +1,31 @@
 import React from 'react';
 import { Printer, X } from 'lucide-react';
-import type { CouncilVote, PublicCouncilor } from '../../../types/cmj';
+import type { Commission, CouncilVote, PublicCouncilor, RoleTerm } from '../../../types/cmj';
 import { BrandLogo } from '../../BrandLogo';
-import { MAJORITY_LABELS, MODE_LABELS, VOTE_STATUS_META } from './voteShared';
+import { ExportSignatureBlock } from '../../ExportSignatureBlock';
+import { MAJORITY_LABELS, MODE_LABELS, VOTE_SCOPE_LABELS, VOTE_STATUS_META } from './voteShared';
 
 export function PrintableVoteModal({
   vote,
   publicCouncilors,
+  commissions = [],
+  roleTerms = [],
   onClose,
 }: {
   vote: CouncilVote | null;
   publicCouncilors: PublicCouncilor[];
+  commissions?: Commission[];
+  roleTerms?: RoleTerm[];
   onClose: () => void;
 }) {
   if (!vote) return null;
   const statusMeta = VOTE_STATUS_META[vote.status] || VOTE_STATUS_META.cerrada;
+  const resolvedScope =
+    vote.voteScope || (vote.kind === 'eleccion_cargo' ? 'eleccion_cargo' : 'plenaria');
+  const scopeLabel = VOTE_SCOPE_LABELS[resolvedScope];
+  const commName = vote.commissionId
+    ? commissions.find((c) => c.id === vote.commissionId)?.name
+    : undefined;
 
   return (
     <div className="fixed inset-0 z-[85] bg-slate-950/80 p-0 sm:p-4 overflow-y-auto flex items-stretch sm:items-center justify-center print:static print:bg-white print:p-0 print:block">
@@ -28,7 +39,9 @@ export function PrintableVoteModal({
               </p>
               <h2 className="mt-1 text-xl font-extrabold">{vote.title}</h2>
               <p className="text-xs text-slate-600">
-                Estado: {statusMeta.label} · Modalidad: {MODE_LABELS[vote.voteMode || 'nominal']} · Regla:{' '}
+                Ámbito: {scopeLabel}
+                {commName ? ` (${commName})` : ''} · Estado: {statusMeta.label} · Modalidad:{' '}
+                {MODE_LABELS[vote.voteMode || 'nominal']} · Regla:{' '}
                 {MAJORITY_LABELS[vote.majorityType || 'simple']} · Participantes:{' '}
                 {vote.voterUids.length}
               </p>
@@ -126,6 +139,13 @@ export function PrintableVoteModal({
               </div>
             </div>
           )}
+        <ExportSignatureBlock
+          scope={vote.commissionId ? 'commission' : 'cmj'}
+          commissionId={vote.commissionId}
+          roleTerms={roleTerms}
+          publicCouncilors={publicCouncilors}
+          commissions={commissions}
+        />
       </div>
     </div>
   );

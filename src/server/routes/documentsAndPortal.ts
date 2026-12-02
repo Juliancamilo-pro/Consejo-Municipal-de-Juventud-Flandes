@@ -459,6 +459,12 @@ export function registerDocumentsAndPortalRoutes(app: express.Express) {
         if (typeof body.heroStoragePath === 'string') {
           patch.heroStoragePath = body.heroStoragePath.slice(0, 512);
         }
+        if (typeof body.customEmblemUrl === 'string' && isSafeUrl(body.customEmblemUrl)) {
+          patch.customEmblemUrl = body.customEmblemUrl;
+        }
+        if (typeof body.customEmblemStoragePath === 'string') {
+          patch.customEmblemStoragePath = body.customEmblemStoragePath.slice(0, 512);
+        }
         if (typeof body.aboutText === 'string') patch.aboutText = body.aboutText.slice(0, 2000);
         if (typeof body.missionText === 'string') patch.missionText = body.missionText.slice(0, 1000);
         if (typeof body.visionText === 'string') patch.visionText = body.visionText.slice(0, 1000);

@@ -281,17 +281,17 @@ export function RoomInfoPanel({
   };
 
   return (
-    <aside className="flex flex-col h-full w-full lg:w-80 border-l border-[var(--cmj-border)] bg-[var(--cmj-surface)] shrink-0">
-      <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-[var(--cmj-border)] shrink-0">
+    <aside className="flex flex-col h-full w-full lg:w-[336px] border-l border-[var(--cmj-border)] bg-[var(--cmj-surface)] shrink-0">
+      <div className="h-16 flex items-center justify-between gap-2 px-4 border-b border-[var(--cmj-border)] bg-[var(--cmj-surface)]/95 backdrop-blur-md shrink-0">
         <div className="min-w-0">
-          <h3 className="text-sm font-extrabold truncate">Información de sala</h3>
+          <h3 className="text-sm font-extrabold tracking-tight truncate">Información de sala</h3>
           <p className="text-[11px] text-[var(--cmj-text-muted)] truncate">{room.name}</p>
         </div>
         <button
           type="button"
           onClick={onClose}
           aria-label="Cerrar panel de información"
-          className="min-h-[36px] min-w-[36px] rounded-xl hover:bg-[var(--cmj-surface-muted)] flex items-center justify-center cursor-pointer"
+          className="min-h-[40px] min-w-[40px] rounded-xl hover:bg-[var(--cmj-surface-muted)] flex items-center justify-center cursor-pointer transition-colors"
         >
           <X className="h-4 w-4" />
         </button>
@@ -363,28 +363,30 @@ export function RoomInfoPanel({
       </div>
 
       {/* Tabs principales */}
-      <div className="grid grid-cols-4 gap-1 p-1.5 border-b border-[var(--cmj-border)] shrink-0">
-        {(
-          [
-            { id: 'miembros', label: `Miembros` },
-            { id: 'fijados', label: `Fijados` },
-            { id: 'destacados', label: `Destac.` },
-            { id: 'archivos', label: `Archivos` },
-          ] as const
-        ).map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setActiveTab(t.id)}
-            className={`py-1.5 px-1 rounded-lg text-[11px] font-semibold cursor-pointer whitespace-nowrap truncate ${
-              activeTab === t.id
-                ? 'bg-emerald-700 text-white'
-                : 'text-[var(--cmj-text-muted)] hover:bg-[var(--cmj-surface-muted)]'
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
+      <div className="p-2 border-b border-[var(--cmj-border)] shrink-0">
+        <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[var(--cmj-surface-muted)]">
+          {(
+            [
+              { id: 'miembros', label: `Miembros` },
+              { id: 'fijados', label: `Fijados` },
+              { id: 'destacados', label: `Destac.` },
+              { id: 'archivos', label: `Archivos` },
+            ] as const
+          ).map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setActiveTab(t.id)}
+              className={`min-h-[32px] py-1 px-1 rounded-lg text-[11px] font-semibold cursor-pointer whitespace-nowrap truncate transition-colors ${
+                activeTab === t.id
+                  ? 'bg-[var(--cmj-surface)] text-[var(--cmj-text)] shadow-2xs'
+                  : 'text-[var(--cmj-text-muted)] hover:text-[var(--cmj-text)]'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* Contenido de tab */}
@@ -705,12 +707,12 @@ export function RoomInfoPanel({
       </div>
 
       {/* Footer de acciones de sala */}
-      <div className="p-3 border-t border-[var(--cmj-border)] space-y-1.5 shrink-0 bg-[var(--cmj-surface-muted)]/35">
+      <div className="p-3 border-t border-[var(--cmj-border)] space-y-2 shrink-0 bg-[var(--cmj-surface-muted)]/35">
         {room.type === 'direct' && room.otherMember && onToggleBlockUser && (
           <button
             type="button"
             onClick={() => onToggleBlockUser(room.otherMember!.uid, !isBlockedByMe)}
-            className={`w-full min-h-[36px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+            className={`w-full min-h-[40px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
               isBlockedByMe
                 ? 'border-emerald-500 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/30'
                 : 'border-rose-300 dark:border-rose-900 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30'
@@ -726,7 +728,7 @@ export function RoomInfoPanel({
             <button
               type="button"
               onClick={() => setConfirmAction('clear')}
-              className="flex-1 min-h-[36px] px-2.5 rounded-xl border border-[var(--cmj-border)] hover:bg-[var(--cmj-surface-muted)] text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
+              className="flex-1 min-h-[40px] px-2.5 rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface)] hover:bg-[var(--cmj-surface-muted)] text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
             >
               <Eraser className="h-3.5 w-3.5" />
               Vaciar chat
@@ -736,7 +738,7 @@ export function RoomInfoPanel({
             <button
               type="button"
               onClick={onOpenReportRoom}
-              className="flex-1 min-h-[36px] px-2.5 rounded-xl border border-[var(--cmj-border)] hover:bg-amber-50 dark:hover:bg-amber-950/30 text-amber-700 dark:text-amber-400 text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
+              className="flex-1 min-h-[40px] px-2.5 rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface)] hover:bg-amber-50 dark:hover:bg-amber-950/30 text-amber-700 dark:text-amber-400 text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
             >
               <Flag className="h-3.5 w-3.5" />
               Reportar
@@ -748,7 +750,7 @@ export function RoomInfoPanel({
           <button
             type="button"
             onClick={() => setConfirmAction('leave')}
-            className="w-full min-h-[36px] px-3 rounded-xl border border-rose-300 dark:border-rose-900 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            className="w-full min-h-[40px] px-3 rounded-xl border border-rose-300 dark:border-rose-900 bg-[var(--cmj-surface)] text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
           >
             <LogOut className="h-3.5 w-3.5" />
             Salir del grupo

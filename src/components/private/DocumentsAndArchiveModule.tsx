@@ -4,22 +4,35 @@ import {
   CheckCircle2,
   Download,
   Edit3,
+  ExternalLink,
   Eye,
+  FileDown,
   FileSpreadsheet,
   FileText,
   Folder,
   Globe,
   History,
   Lock,
+  ShieldCheck,
   Trash2,
   UploadCloud,
   X,
 } from 'lucide-react';
 import { ApiRequestError, apiRequest } from '../../lib/apiClient';
+import { downloadActaDocx } from '../../lib/actaDocxExport';
 import { exportStyledWorkbook } from '../../lib/excelExport';
+import { buildCleanExportFileName } from '../../lib/exportSignatures';
 import { formatBytes } from '../../lib/mediaProcessor';
 import { deleteStorageFile } from '../../lib/storageUtils';
-import type { AccessTier, Commission, PortalDocument, RoleLabel } from '../../types/cmj';
+import type {
+  AccessTier,
+  Commission,
+  PortalActa,
+  PortalDocument,
+  PublicCouncilor,
+  RoleLabel,
+  RoleTerm,
+} from '../../types/cmj';
 import { MediaPreviewModal, type PreviewMediaPayload } from '../MediaPreviewModal';
 import { MediaUploader, type UploadedFileInfo } from '../MediaUploader';
 import { useToast } from '../ToastProvider';
@@ -44,6 +57,9 @@ export function DocumentsAndArchiveModule({
   accessTier: _accessTier,
   commissions,
   documents,
+  actas = [],
+  publicCouncilors = [],
+  roleTerms = [],
 }: {
   uid: string;
   actorName: string;
@@ -51,6 +67,9 @@ export function DocumentsAndArchiveModule({
   accessTier: AccessTier;
   commissions: Commission[];
   documents: PortalDocument[];
+  actas?: PortalActa[];
+  publicCouncilors?: PublicCouncilor[];
+  roleTerms?: RoleTerm[];
 }) {
   const { showToast } = useToast();
   const { can, isCoordinatorOf } = usePermissions();
@@ -76,6 +95,7 @@ export function DocumentsAndArchiveModule({
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(8);
   const [exporting, setExporting] = useState(false);
+  const [downloadingActaId, setDownloadingActaId] = useState<string | null>(null);
 
   const [preview, setPreview] = useState<PreviewMediaPayload | null>(null);
 
@@ -124,6 +144,27 @@ export function DocumentsAndArchiveModule({
     [filtered, safePage, pageSize]
   );
 
+  const syncedOfficialActas = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return actas
+      .filter((a) => a.status === 'firmada' || a.status === 'archivada')
+      .filter(
+        (a) => commissionFilter === 'todas' || (a.commissionId || '') === commissionFilter
+      )
+      .filter(
+        (a) =>
+          !q ||
+          a.consecutive.toLowerCase().includes(q) ||
+          a.title.toLowerCase().includes(q) ||
+          (a.verificationHash || '').toLowerCase().includes(q)
+      );
+  }, [actas, search, commissionFilter]);
+
+  const showSyncedActasShelf =
+    (folderFilter === 'todas' || folderFilter === 'Actas') &&
+    (categoryFilter === 'todas' || categoryFilter === 'Acta') &&
+    syncedOfficialActas.length > 0;
+
   const handleExportInventory = async () => {
     if (filtered.length === 0) {
       showToast('No hay documentos en el filtro actual para exportar', 'info');
@@ -134,10 +175,17 @@ export function DocumentsAndArchiveModule({
       const publicCount = filtered.filter((d) => d.visibility === 'publico').length;
       const approvedCount = filtered.filter((d) => d.approvedByPresidente).length;
       await exportStyledWorkbook({
-        fileName: `Inventario_Documental_CMJ_${new Date().toISOString().slice(0, 10)}.xlsx`,
+        fileName: buildCleanExportFileName('Inventario-Documental', 'xlsx'),
         reportTitle: 'Inventario del Archivo Documental CMJ',
         moduleName: 'Documentos y Archivo',
         generatedBy: actorName,
+        signatures: {
+          scope: commissionFilter !== 'todas' ? 'commission' : 'cmj',
+          commissionId: commissionFilter !== 'todas' ? commissionFilter : undefined,
+          roleTerms,
+          publicCouncilors,
+          commissions,
+        },
         sheets: [
           {
             name: 'Documentos',
@@ -368,7 +416,7 @@ export function DocumentsAndArchiveModule({
               className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 cursor-pointer whitespace-nowrap self-start sm:self-auto"
             >
               <FileSpreadsheet className="h-3.5 w-3.5" />
-              {exporting ? 'Exportando...' : 'Exportar Inventario (.xlsx)'}
+              {exporting ? 'Generando...' : 'Exportar Inventario (.xlsx)'}
             </button>
           ) : (
             <PermissionDeniedBanner permission="documentos.exportar" compact />
@@ -550,6 +598,85 @@ export function DocumentsAndArchiveModule({
             </select>
           </DataToolbar>
         </div>
+
+        {showSyncedActasShelf && (
+          <div className="rounded-2xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/40 dark:bg-emerald-950/20 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
+                <h4 className="text-xs font-extrabold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
+                  Actas Oficiales Firmadas y Archivadas ({syncedOfficialActas.length})
+                </h4>
+              </div>
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                Sincronizadas automáticamente desde el módulo de Actas
+              </span>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              {syncedOfficialActas.slice(0, 6).map((a) => (
+                <div
+                  key={a.id}
+                  className="rounded-xl border border-emerald-200/80 dark:border-emerald-900/50 bg-white dark:bg-slate-900 p-3 flex flex-col gap-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono-num text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
+                      {a.consecutive}
+                    </span>
+                    <span className="rounded-md bg-emerald-100 dark:bg-emerald-950/60 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-800 dark:text-emerald-300">
+                      {a.status} · {a.signatures.length} firma(s)
+                    </span>
+                  </div>
+                  <p className="text-xs font-bold text-slate-900 dark:text-white line-clamp-1">
+                    {a.title}
+                  </p>
+                  <p className="font-mono-num text-[10px] text-slate-500 truncate">
+                    {a.meetingDate}
+                    {a.verificationHash ? ` · SHA-256: ${a.verificationHash}` : ''}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      disabled={downloadingActaId === a.id}
+                      onClick={async () => {
+                        setDownloadingActaId(a.id);
+                        try {
+                          await downloadActaDocx({
+                            acta: a,
+                            commissionName: commissions.find((c) => c.id === a.commissionId)?.name,
+                            attendanceList: [],
+                            votes: [],
+                            publicCouncilors,
+                            roleTerms,
+                            commissions,
+                          });
+                          showToast('Acta Word (.docx) descargada', 'success');
+                        } catch {
+                          showToast('No se pudo generar el documento Word', 'error');
+                        } finally {
+                          setDownloadingActaId(null);
+                        }
+                      }}
+                      className="min-h-[34px] inline-flex items-center gap-1 rounded-lg border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 cursor-pointer disabled:opacity-60"
+                    >
+                      <FileDown className="h-3.5 w-3.5" />{' '}
+                      {downloadingActaId === a.id ? 'Generando...' : 'Word (.docx)'}
+                    </button>
+                    {a.scannedPdfUrl && (
+                      <a
+                        href={a.scannedPdfUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="min-h-[34px] inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:border-emerald-500"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" /> PDF escaneado
+                      </a>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {pagedDocs.length === 0 ? (
           <p className="py-8 text-center text-xs text-slate-500">

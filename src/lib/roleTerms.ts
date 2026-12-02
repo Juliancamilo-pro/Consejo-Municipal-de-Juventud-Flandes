@@ -90,6 +90,18 @@ export const ROLE_TERM_CONFIG: Record<ElectiveRoleLabel, RoleTermConfigEntry> = 
     priority: 6,
     description: 'Miembro plenario electo del Consejo Municipal de Juventudes de Flandes.',
   },
+  'Administrador técnico': {
+    roleLabel: 'Administrador técnico',
+    shortLabel: 'Admin Técnico',
+    unique: false,
+    perCommission: false,
+    maxHolders: null,
+    defaultTermMonths: 12,
+    handoverDeadlineDays: HANDOVER_DEADLINE_DAYS,
+    canElectViaVote: false,
+    priority: 7,
+    description: 'Soporte tecnológico, mantenimiento del portal y gestión operativa sin derecho a voto en plenaria.',
+  },
 };
 
 export const ELECTIVE_ROLE_OPTIONS: RoleTermConfigEntry[] = Object.values(ROLE_TERM_CONFIG)

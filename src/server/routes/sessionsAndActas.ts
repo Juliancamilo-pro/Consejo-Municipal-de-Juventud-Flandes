@@ -5,6 +5,9 @@ import { GoogleGenAI, Type } from '@google/genai';
 import { db } from '../../db/index.ts';
 import {
   actas,
+  attendanceHistory,
+  attendanceRecords,
+  commissions,
   commitments,
   publicCouncilors,
   sessionAgendaProposals,
@@ -12,7 +15,21 @@ import {
   users,
   votes,
 } from '../../db/schema.ts';
-import { isLeadershipTier } from '../security.ts';
+import {
+  computeSessionQuorum,
+  formatActaAttendanceSummary,
+  getEffectiveAttendanceMap,
+  isAttendanceStatus,
+} from '../../lib/attendanceUtils.ts';
+import type {
+  ActaPublicVisibility,
+  ActaSectionKey,
+  ActaTemplateType,
+  AttendanceChannel,
+  AttendanceStatus,
+  PublicCouncilor,
+  RoleLabel,
+} from '../../types/cmj.ts';
 import {
   type AuthedRequest,
   createPortalNotification,
@@ -25,6 +42,26 @@ import {
   userHasPermission,
 } from '../helpers.ts';
 
+const VALID_TEMPLATES: ActaTemplateType[] = [
+  'plenaria_ordinaria',
+  'extraordinaria',
+  'comision',
+  'mesa_directiva',
+  'correccion',
+];
+
+const VALID_ACTA_STATUSES = ['borrador', 'revision', 'aprobada', 'firmada', 'archivada'] as const;
+const VALID_PUBLIC_VISIBILITY: ActaPublicVisibility[] = ['oculto', 'publicado', 'programado'];
+const VALID_SECTIONS: ActaSectionKey[] = [
+  'general',
+  'quorum',
+  'agenda',
+  'development',
+  'propositions',
+  'commitmentsSummary',
+  'closingNotes',
+];
+
 function computeActaVerificationHash(acta: {
   id: string;
   consecutive: string;
@@ -34,6 +71,7 @@ function computeActaVerificationHash(acta: {
   development: string;
   propositions: string;
   commitmentsSummary: string;
+  closingNotes?: string;
 }): string {
   return crypto
     .createHash('sha256')
@@ -47,6 +85,7 @@ function computeActaVerificationHash(acta: {
         acta.development,
         acta.propositions,
         acta.commitmentsSummary,
+        acta.closingNotes || '',
       ].join('|')
     )
     .digest('hex')
@@ -54,12 +93,98 @@ function computeActaVerificationHash(acta: {
     .toUpperCase();
 }
 
+async function generateGaplessConsecutive(year: number): Promise<string> {
+  const existing = await db
+    .select({ consecutive: actas.consecutive })
+    .from(actas)
+    .where(eq(actas.year, year));
+
+  let maxNum = 0;
+  const usedStrings = new Set(existing.map((r) => r.consecutive.trim().toUpperCase()));
+  for (const row of existing) {
+    const match =
+      row.consecutive.match(/Acta\s*No\.?\s*(\d+)/i) ||
+      row.consecutive.match(/^\s*(\d+)/) ||
+      row.consecutive.match(/(\d{2,4})/);
+    if (match) {
+      const parsed = Number.parseInt(match[1], 10);
+      if (Number.isFinite(parsed) && parsed > maxNum) {
+        maxNum = parsed;
+      }
+    }
+  }
+
+  let candidateNum = maxNum + 1;
+  let candidate = `Acta No. ${String(candidateNum).padStart(3, '0')} de ${year}`;
+  while (usedStrings.has(candidate.toUpperCase())) {
+    candidateNum += 1;
+    candidate = `Acta No. ${String(candidateNum).padStart(3, '0')} de ${year}`;
+  }
+  return candidate;
+}
+
+async function upsertAttendanceAndHistory(params: {
+  sessionId: string;
+  uid: string;
+  previousStatus: string;
+  newStatus: AttendanceStatus;
+  channel: AttendanceChannel;
+  actorUid: string;
+  actorName: string;
+  reason?: string;
+  checkInAt?: string;
+}) {
+  const nowIso = new Date().toISOString();
+  const cleanReason = (params.reason || '').trim().slice(0, 400);
+  await db
+    .insert(attendanceRecords)
+    .values({
+      id: `${params.sessionId}:${params.uid}`,
+      sessionId: params.sessionId,
+      uid: params.uid,
+      status: params.newStatus,
+      channel: params.channel,
+      checkInAt: params.checkInAt || (params.channel === 'qr' ? nowIso : ''),
+      recordedByUid: params.actorUid,
+      recordedByName: params.actorName,
+      reason: cleanReason,
+    })
+    .onConflictDoUpdate({
+      target: [attendanceRecords.sessionId, attendanceRecords.uid],
+      set: {
+        status: params.newStatus,
+        channel: params.channel,
+        checkInAt: params.checkInAt || (params.channel === 'qr' ? nowIso : ''),
+        recordedByUid: params.actorUid,
+        recordedByName: params.actorName,
+        reason: cleanReason,
+        updatedAt: new Date(),
+      },
+    });
+
+  if (params.previousStatus !== params.newStatus || cleanReason.length > 0) {
+    await db.insert(attendanceHistory).values({
+      id: newId('ahist'),
+      sessionId: params.sessionId,
+      uid: params.uid,
+      previousStatus: params.previousStatus,
+      newStatus: params.newStatus,
+      channel: params.channel,
+      actorUid: params.actorUid,
+      actorName: params.actorName,
+      reason: cleanReason,
+    });
+  }
+}
+
 export function registerSessionsAndActasRoutes(app: express.Express) {
   app.post('/api/sessions', requireAuth, requirePermission('sesiones.crear'), async (req: AuthedRequest, res) => {
     try {
+      const me = req.authUser!;
       const {
         title,
         sessionType,
+        commissionId,
         dateIso,
         timeRange,
         location,
@@ -67,6 +192,7 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
         checkInCode,
         quorumRequired,
         checkInDurationMinutes,
+        lateAfterMinutes,
       } = req.body || {};
       if (!title || !dateIso || !location) {
         res.status(400).json({ error: 'Título, fecha y lugar son obligatorios.' });
@@ -74,16 +200,22 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
       }
       const now = Date.now();
       const mins = Math.max(5, Math.min(720, Number(checkInDurationMinutes || 120)));
+      const lateMins = Math.max(5, Math.min(120, Number(lateAfterMinutes || 15)));
       const id = newId('sess');
+      const cleanTitle = String(title).trim().slice(0, 180);
+
       await db.insert(sessions).values({
         id,
-        title: String(title).trim().slice(0, 180),
+        title: cleanTitle,
         sessionType: String(sessionType || 'Ordinaria').slice(0, 64),
+        commissionId: typeof commissionId === 'string' ? commissionId.trim().slice(0, 64) : '',
         dateIso: String(dateIso).slice(0, 40),
         timeRange: String(timeRange || '').slice(0, 64),
         location: String(location).trim().slice(0, 160),
         agenda: String(agenda || '').slice(0, 2000),
         status: 'programada',
+        startedAt: '',
+        lateAfterMinutes: lateMins,
         actaUrl: '',
         attendance: {},
         excuses: {},
@@ -91,8 +223,26 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
         checkInExpiresAt: new Date(now + mins * 60_000).toISOString(),
         qrRotatedAt: new Date(now).toISOString(),
         quorumRequired: Math.max(1, Number(quorumRequired || 1)),
-        createdByUid: req.authUser!.uid,
+        createdByUid: me.uid,
       });
+
+      const activeUsers = await db.select({ uid: users.uid }).from(users).where(eq(users.active, true));
+      await Promise.all(
+        activeUsers
+          .filter((u) => u.uid !== me.uid)
+          .map((u) =>
+            createPortalNotification({
+              userUid: u.uid,
+              type: 'sesion_convocada',
+              title: 'Nueva sesión convocada',
+              message: `${me.fullName} convocó "${cleanTitle}" para el ${String(dateIso).slice(0, 40)} en ${String(location).trim().slice(0, 80)}.`,
+              linkModule: 'sesiones',
+              relatedId: id,
+            })
+          )
+      );
+
+      await logServerAudit(me, 'Convocó nueva sesión', 'Sesiones', cleanTitle);
       res.json({ id, ok: true });
     } catch (error) {
       console.error('Session create failed:', error);
@@ -100,12 +250,34 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
     }
   });
 
-  app.patch('/api/sessions/:id', requireAuth, requirePermission('sesiones.editar'), async (req, res) => {
+  app.patch('/api/sessions/:id', requireAuth, requirePermission('sesiones.editar'), async (req: AuthedRequest, res) => {
     try {
+      const me = req.authUser!;
       const id = String(req.params.id);
+      const [existing] = await db.select().from(sessions).where(eq(sessions.id, id)).limit(1);
+      if (!existing) {
+        res.status(404).json({ error: 'Sesión no encontrada.' });
+        return;
+      }
+
       const body = req.body || {};
       const patch: Record<string, unknown> = { updatedAt: new Date() };
-      if (['programada', 'en_curso', 'finalizada'].includes(body.status)) patch.status = body.status;
+      if (['programada', 'en_curso', 'finalizada'].includes(body.status)) {
+        patch.status = body.status;
+        if (body.status === 'en_curso' && !existing.startedAt) {
+          patch.startedAt = new Date().toISOString();
+        }
+      }
+      if (typeof body.startedAt === 'string' && body.startedAt.trim()) {
+        patch.startedAt = body.startedAt.trim().slice(0, 48);
+      }
+      if (typeof body.lateAfterMinutes === 'number' || typeof body.lateAfterMinutes === 'string') {
+        const lm = Number(body.lateAfterMinutes);
+        if (!Number.isNaN(lm)) patch.lateAfterMinutes = Math.max(5, Math.min(120, Math.round(lm)));
+      }
+      if (typeof body.commissionId === 'string') {
+        patch.commissionId = body.commissionId.trim().slice(0, 64);
+      }
       if (typeof body.title === 'string' && body.title.trim()) {
         patch.title = body.title.trim().slice(0, 180);
       }
@@ -123,9 +295,15 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
         const q = Number(body.quorumRequired);
         if (!Number.isNaN(q) && q >= 1) patch.quorumRequired = Math.round(q);
       }
-      if (typeof body.actaUrl === 'string' && isSafeUrl(body.actaUrl)) patch.actaUrl = body.actaUrl;
+      if (typeof body.actaUrl === 'string' && (body.actaUrl === '' || isSafeUrl(body.actaUrl))) {
+        patch.actaUrl = body.actaUrl;
+      }
       if (typeof body.agenda === 'string') patch.agenda = body.agenda.slice(0, 2000);
+
       await db.update(sessions).set(patch).where(eq(sessions.id, id));
+      if (patch.status && patch.status !== existing.status) {
+        await logServerAudit(me, `Cambió estado de sesión a ${patch.status}`, 'Sesiones', existing.title);
+      }
       res.json({ ok: true });
     } catch (error) {
       console.error('Session update failed:', error);
@@ -133,11 +311,12 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
     }
   });
 
-  app.post('/api/sessions/:id/attendance', requireAuth, requirePermission('sesiones.asistencia_gestionar'), async (req, res) => {
+  app.post('/api/sessions/:id/attendance', requireAuth, requirePermission('sesiones.asistencia_gestionar'), async (req: AuthedRequest, res) => {
     try {
+      const me = req.authUser!;
       const id = String(req.params.id);
-      const { targetUid, status } = req.body || {};
-      if (!targetUid || !['presente', 'tarde', 'excusa', 'ausente'].includes(status)) {
+      const { targetUid, status, reason } = req.body || {};
+      if (!targetUid || !isAttendanceStatus(status)) {
         res.status(400).json({ error: 'Datos de asistencia inválidos.' });
         return;
       }
@@ -146,11 +325,45 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
         res.status(404).json({ error: 'Sesión no encontrada.' });
         return;
       }
-      const nextAttendance = { ...(sess.attendance || {}), [String(targetUid)]: String(status) };
+      const cleanReason = String(reason || '').trim();
+      if (sess.status === 'finalizada' && cleanReason.length < 5) {
+        res.status(400).json({
+          error: 'Esta sesión ya finalizó. Indica un motivo de corrección (mínimo 5 caracteres) para auditar el cambio.',
+        });
+        return;
+      }
+
+      const existingRecords = await db
+        .select()
+        .from(attendanceRecords)
+        .where(eq(attendanceRecords.sessionId, id));
+      const effectiveMap = getEffectiveAttendanceMap(
+        { id: sess.id, attendance: sess.attendance as Record<string, AttendanceStatus> },
+        existingRecords
+      );
+      const uidStr = String(targetUid);
+      const prevStatus = effectiveMap[uidStr] || '';
+      const nextAttendance = { ...(sess.attendance || {}), ...effectiveMap, [uidStr]: status };
+
+      await upsertAttendanceAndHistory({
+        sessionId: id,
+        uid: uidStr,
+        previousStatus: prevStatus,
+        newStatus: status,
+        channel: 'manual',
+        actorUid: me.uid,
+        actorName: me.fullName,
+        reason: cleanReason || (sess.status === 'finalizada' ? 'Corrección post-cierre' : ''),
+      });
+
       await db
         .update(sessions)
         .set({ attendance: nextAttendance, updatedAt: new Date() })
         .where(eq(sessions.id, id));
+
+      if (sess.status === 'finalizada') {
+        await logServerAudit(me, `Corrigió asistencia (${status}) en sesión finalizada`, 'Asistencias', `${sess.title} · ${uidStr}`);
+      }
       res.json({ ok: true });
     } catch (error) {
       console.error('Attendance mark failed:', error);
@@ -158,10 +371,11 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
     }
   });
 
-  app.post('/api/sessions/:id/attendance-bulk', requireAuth, requirePermission('sesiones.asistencia_gestionar'), async (req, res) => {
+  app.post('/api/sessions/:id/attendance-bulk', requireAuth, requirePermission('sesiones.asistencia_gestionar'), async (req: AuthedRequest, res) => {
     try {
+      const me = req.authUser!;
       const id = String(req.params.id);
-      const { entries } = req.body || {};
+      const { entries, reason } = req.body || {};
       if (!entries || typeof entries !== 'object') {
         res.status(400).json({ error: 'Envía el mapa de asistencias a actualizar.' });
         return;
@@ -171,24 +385,58 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
         res.status(404).json({ error: 'Sesión no encontrada.' });
         return;
       }
-      const nextAttendance: Record<string, string> = { ...(sess.attendance || {}) };
+      const cleanReason = String(reason || '').trim();
+      if (sess.status === 'finalizada' && cleanReason.length < 5) {
+        res.status(400).json({
+          error: 'Esta sesión ya finalizó. Indica un motivo de corrección (mínimo 5 caracteres) para guardar cambios masivos.',
+        });
+        return;
+      }
+
+      const existingRecords = await db
+        .select()
+        .from(attendanceRecords)
+        .where(eq(attendanceRecords.sessionId, id));
+      const effectiveMap = getEffectiveAttendanceMap(
+        { id: sess.id, attendance: sess.attendance as Record<string, AttendanceStatus> },
+        existingRecords
+      );
+      const nextAttendance: Record<string, string> = { ...(sess.attendance || {}), ...effectiveMap };
+      let changedCount = 0;
+
       for (const [uidKey, val] of Object.entries(entries as Record<string, unknown>)) {
-        if (['presente', 'tarde', 'excusa', 'ausente'].includes(String(val))) {
-          nextAttendance[String(uidKey)] = String(val);
+        const strVal = String(val);
+        if (isAttendanceStatus(strVal)) {
+          const prevStatus = effectiveMap[uidKey] || '';
+          nextAttendance[uidKey] = strVal;
+          await upsertAttendanceAndHistory({
+            sessionId: id,
+            uid: uidKey,
+            previousStatus: prevStatus,
+            newStatus: strVal,
+            channel: 'manual',
+            actorUid: me.uid,
+            actorName: me.fullName,
+            reason: cleanReason || 'Registro masivo de asistencia',
+          });
+          if (prevStatus !== strVal) changedCount += 1;
         }
       }
+
       await db
         .update(sessions)
         .set({ attendance: nextAttendance, updatedAt: new Date() })
         .where(eq(sessions.id, id));
-      res.json({ ok: true });
+
+      await logServerAudit(me, `Actualizó asistencia masiva (${changedCount} cambios)`, 'Asistencias', sess.title);
+      res.json({ ok: true, changedCount });
     } catch (error) {
       console.error('Bulk attendance failed:', error);
       res.status(500).json({ error: 'No fue posible actualizar la asistencia masiva.' });
     }
   });
 
-  app.post('/api/sessions/:id/rotate-code', requireAuth, requirePermission('sesiones.asistencia_gestionar'), async (req, res) => {
+  app.post('/api/sessions/:id/rotate-code', requireAuth, requirePermission('sesiones.asistencia_gestionar'), async (req: AuthedRequest, res) => {
     try {
       const id = String(req.params.id);
       const mins = Math.max(5, Math.min(720, Number(req.body?.durationMinutes || 30)));
@@ -210,6 +458,7 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
           updatedAt: new Date(),
         })
         .where(eq(sessions.id, id));
+      await logServerAudit(req.authUser!, 'Rotó código QR de asistencia', 'Asistencias', sess.title);
       res.json({ ok: true, checkInCode: nextCode, checkInExpiresAt: expiresAt });
     } catch (error) {
       console.error('Rotate QR code failed:', error);
@@ -245,29 +494,164 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
 
       const safeAttachmentUrl =
         typeof attachmentUrl === 'string' && isSafeUrl(attachmentUrl) ? attachmentUrl : undefined;
+      const nowIso = new Date().toISOString();
       const nextExcuses = {
         ...(sess.excuses || {}),
         [resolvedUid]: {
           reason: cleanReason.slice(0, 600),
           attachmentUrl: safeAttachmentUrl,
           attachmentName: typeof attachmentName === 'string' ? attachmentName.slice(0, 160) : undefined,
-          submittedAt: new Date().toISOString(),
+          submittedAt: nowIso,
+          status: 'pendiente' as const,
         },
       };
-      const nextAttendance = { ...(sess.attendance || {}), [resolvedUid]: 'excusa' };
+
       await db
         .update(sessions)
-        .set({ excuses: nextExcuses, attendance: nextAttendance, updatedAt: new Date() })
+        .set({ excuses: nextExcuses, updatedAt: new Date() })
         .where(eq(sessions.id, id));
-      res.json({ ok: true });
+
+      const reviewers = await db
+        .select({ uid: users.uid })
+        .from(users)
+        .where(inArray(users.roleLabel, ['Presidente', 'Vicepresidente', 'Secretario']));
+      await Promise.all(
+        reviewers
+          .filter((r) => r.uid !== me.uid)
+          .map((r) =>
+            createPortalNotification({
+              userUid: r.uid,
+              type: 'excusa_recibida',
+              title: 'Nueva excusa pendiente de revisión',
+              message: `${me.fullName} radicó soporte de excusa para la sesión "${sess.title}".`,
+              linkModule: 'sesiones',
+              relatedId: id,
+            })
+          )
+      );
+
+      await logServerAudit(me, 'Radicó excusa de inasistencia (pendiente)', 'Asistencias', sess.title);
+      res.json({ ok: true, status: 'pendiente' });
     } catch (error) {
       console.error('Submit excuse failed:', error);
       res.status(500).json({ error: 'No fue posible registrar la excusa.' });
     }
   });
 
+  app.post(
+    '/api/sessions/:id/excuses/:targetUid/decide',
+    requireAuth,
+    requirePermission('sesiones.asistencia_gestionar'),
+    async (req: AuthedRequest, res) => {
+      try {
+        const me = req.authUser!;
+        const id = String(req.params.id);
+        const targetUid = String(req.params.targetUid);
+        const decision = String(req.body?.decision || '');
+        const reviewNote = String(req.body?.reviewNote || '').trim().slice(0, 400);
+
+        if (decision !== 'aprobada' && decision !== 'rechazada') {
+          res.status(400).json({ error: 'La decisión debe ser aprobada o rechazada.' });
+          return;
+        }
+
+        const [sess] = await db.select().from(sessions).where(eq(sessions.id, id)).limit(1);
+        if (!sess) {
+          res.status(404).json({ error: 'Sesión no encontrada.' });
+          return;
+        }
+        const existingExcuse = (sess.excuses || {})[targetUid];
+        if (!existingExcuse) {
+          res.status(404).json({ error: 'No existe una excusa radicada para ese consejero.' });
+          return;
+        }
+
+        const nowIso = new Date().toISOString();
+        const nextExcuses = {
+          ...(sess.excuses || {}),
+          [targetUid]: {
+            ...existingExcuse,
+            status: decision as 'aprobada' | 'rechazada',
+            reviewedByUid: me.uid,
+            reviewedByName: me.fullName,
+            reviewedAt: nowIso,
+            reviewNote: reviewNote || undefined,
+          },
+        };
+
+        const existingRecords = await db
+          .select()
+          .from(attendanceRecords)
+          .where(eq(attendanceRecords.sessionId, id));
+        const effectiveMap = getEffectiveAttendanceMap(
+          { id: sess.id, attendance: sess.attendance as Record<string, AttendanceStatus> },
+          existingRecords
+        );
+        const prevStatus = effectiveMap[targetUid] || '';
+        const nextAttendance: Record<string, string> = { ...(sess.attendance || {}), ...effectiveMap };
+
+        let resolvedNewStatus: AttendanceStatus | null = null;
+        if (decision === 'aprobada') {
+          resolvedNewStatus = 'excusa';
+        } else if (!prevStatus || prevStatus === 'excusa') {
+          resolvedNewStatus = 'ausente';
+        }
+
+        if (resolvedNewStatus) {
+          nextAttendance[targetUid] = resolvedNewStatus;
+          await upsertAttendanceAndHistory({
+            sessionId: id,
+            uid: targetUid,
+            previousStatus: prevStatus,
+            newStatus: resolvedNewStatus,
+            channel: 'excuse',
+            actorUid: me.uid,
+            actorName: me.fullName,
+            reason:
+              reviewNote ||
+              (decision === 'aprobada' ? 'Excusa formal aprobada' : 'Excusa rechazada por Secretaría/Mesa'),
+          });
+        }
+
+        await db
+          .update(sessions)
+          .set({
+            excuses: nextExcuses,
+            attendance: nextAttendance,
+            updatedAt: new Date(),
+          })
+          .where(eq(sessions.id, id));
+
+        await createPortalNotification({
+          userUid: targetUid,
+          type: 'excusa_decidida',
+          title: decision === 'aprobada' ? 'Excusa aprobada' : 'Excusa rechazada',
+          message:
+            decision === 'aprobada'
+              ? `${me.fullName} aprobó tu excusa para "${sess.title}"${reviewNote ? `: ${reviewNote}` : '.'}`
+              : `${me.fullName} rechazó tu excusa para "${sess.title}"${reviewNote ? `: ${reviewNote}` : '.'}`,
+          linkModule: 'sesiones',
+          relatedId: id,
+        });
+
+        await logServerAudit(
+          me,
+          decision === 'aprobada' ? 'Aprobó excusa de sesión' : 'Rechazó excusa de sesión',
+          'Asistencias',
+          `${sess.title} · ${targetUid}`
+        );
+
+        res.json({ ok: true, decision, attendanceStatus: resolvedNewStatus || prevStatus });
+      } catch (error) {
+        console.error('Decide excuse failed:', error);
+        res.status(500).json({ error: 'No fue posible resolver la excusa.' });
+      }
+    }
+  );
+
   app.post('/api/sessions/:id/checkin', requireAuth, requirePermission('sesiones.autoregistro'), async (req: AuthedRequest, res) => {
     try {
+      const me = req.authUser!;
       const id = String(req.params.id);
       const code = String(req.body?.code || '').trim().toUpperCase();
       const [sess] = await db.select().from(sessions).where(eq(sessions.id, id)).limit(1);
@@ -285,21 +669,131 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
         });
         return;
       }
-      const nextAttendance = { ...(sess.attendance || {}), [req.authUser!.uid]: 'presente' };
+
+      const existingRecords = await db
+        .select()
+        .from(attendanceRecords)
+        .where(eq(attendanceRecords.sessionId, id));
+      const effectiveMap = getEffectiveAttendanceMap(
+        { id: sess.id, attendance: sess.attendance as Record<string, AttendanceStatus> },
+        existingRecords
+      );
+      const prevStatus = effectiveMap[me.uid];
+      if (prevStatus === 'presente' || prevStatus === 'tarde') {
+        res.status(400).json({ error: 'Ya registraste tu asistencia en esta sesión.' });
+        return;
+      }
+
+      const lateMinutes = Math.max(5, Number(sess.lateAfterMinutes || 15));
+      let resolvedStatus: AttendanceStatus = 'presente';
+      if (sess.status === 'en_curso' && sess.startedAt) {
+        const startedMs = Date.parse(sess.startedAt);
+        if (!Number.isNaN(startedMs) && Date.now() - startedMs > lateMinutes * 60_000) {
+          resolvedStatus = 'tarde';
+        }
+      }
+
+      const nowIso = new Date().toISOString();
+      const nextAttendance = { ...(sess.attendance || {}), ...effectiveMap, [me.uid]: resolvedStatus };
+
+      await upsertAttendanceAndHistory({
+        sessionId: id,
+        uid: me.uid,
+        previousStatus: prevStatus || '',
+        newStatus: resolvedStatus,
+        channel: 'qr',
+        actorUid: me.uid,
+        actorName: me.fullName,
+        reason:
+          resolvedStatus === 'tarde'
+            ? `Auto-registro QR después de ${lateMinutes} min de iniciada la sesión`
+            : 'Auto-registro QR a tiempo',
+        checkInAt: nowIso,
+      });
+
       await db
         .update(sessions)
         .set({ attendance: nextAttendance, updatedAt: new Date() })
         .where(eq(sessions.id, id));
-      res.json({ ok: true });
+
+      res.json({ ok: true, status: resolvedStatus, checkInAt: nowIso });
     } catch (error) {
       console.error('Check-in failed:', error);
       res.status(500).json({ error: 'No fue posible registrar tu asistencia.' });
     }
   });
 
-  app.delete('/api/sessions/:id', requireAuth, requirePermission('sesiones.eliminar'), async (req, res) => {
+  app.post('/api/sessions/:id/remind', requireAuth, requirePermission('sesiones.editar'), async (req: AuthedRequest, res) => {
     try {
-      await db.delete(sessions).where(eq(sessions.id, String(req.params.id)));
+      const me = req.authUser!;
+      const id = String(req.params.id);
+      const [sess] = await db.select().from(sessions).where(eq(sessions.id, id)).limit(1);
+      if (!sess) {
+        res.status(404).json({ error: 'Sesión no encontrada.' });
+        return;
+      }
+      if (sess.status === 'finalizada') {
+        res.status(400).json({ error: 'No puedes enviar recordatorios para una sesión finalizada.' });
+        return;
+      }
+
+      const [activeUsers, existingRecords] = await Promise.all([
+        db.select({ uid: users.uid }).from(users).where(eq(users.active, true)),
+        db.select().from(attendanceRecords).where(eq(attendanceRecords.sessionId, id)),
+      ]);
+
+      const effectiveMap = getEffectiveAttendanceMap(
+        { id: sess.id, attendance: sess.attendance as Record<string, AttendanceStatus> },
+        existingRecords
+      );
+      const targets = activeUsers.filter((u) => {
+        const st = effectiveMap[u.uid];
+        return st !== 'presente' && st !== 'tarde' && u.uid !== me.uid;
+      });
+
+      await Promise.all(
+        targets.map((u) =>
+          createPortalNotification({
+            userUid: u.uid,
+            type: 'sesion_recordatorio',
+            title: 'Recordatorio de asistencia a sesión',
+            message: `${me.fullName} te recuerda registrar asistencia o presentar excusa para "${sess.title}" (${sess.dateIso}${sess.timeRange ? ` · ${sess.timeRange}` : ''}).`,
+            linkModule: 'sesiones',
+            relatedId: id,
+          })
+        )
+      );
+
+      await logServerAudit(me, `Envió recordatorio de asistencia (${targets.length} avisos)`, 'Sesiones', sess.title);
+      res.json({ ok: true, notifiedCount: targets.length });
+    } catch (error) {
+      console.error('Session remind failed:', error);
+      res.status(500).json({ error: 'No fue posible enviar el recordatorio.' });
+    }
+  });
+
+  app.get('/api/sessions/:id/history', requireAuth, requirePermission('sesiones.ver'), async (req, res) => {
+    try {
+      const id = String(req.params.id);
+      const rows = await db
+        .select()
+        .from(attendanceHistory)
+        .where(eq(attendanceHistory.sessionId, id))
+        .orderBy(desc(attendanceHistory.createdAt));
+      res.json({ history: rows });
+    } catch (error) {
+      console.error('Session history fetch failed:', error);
+      res.status(500).json({ error: 'No fue posible cargar el historial de asistencia.' });
+    }
+  });
+
+  app.delete('/api/sessions/:id', requireAuth, requirePermission('sesiones.eliminar'), async (req: AuthedRequest, res) => {
+    try {
+      const id = String(req.params.id);
+      await db.delete(attendanceRecords).where(eq(attendanceRecords.sessionId, id));
+      await db.delete(attendanceHistory).where(eq(attendanceHistory.sessionId, id));
+      await db.delete(sessions).where(eq(sessions.id, id));
+      await logServerAudit(req.authUser!, 'Eliminó sesión', 'Sesiones', id);
       res.json({ ok: true });
     } catch (error) {
       console.error('Session delete failed:', error);
@@ -309,6 +803,7 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
 
   app.post('/api/actas', requireAuth, requirePermission('actas.crear'), async (req: AuthedRequest, res) => {
     try {
+      const me = req.authUser!;
       const body = req.body || {};
       const title = String(body.title || '').trim();
       if (!title) {
@@ -316,15 +811,13 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
         return;
       }
       const year = Number(body.year) || new Date().getFullYear();
-      const existingSameYear = await db
-        .select({ id: actas.id })
-        .from(actas)
-        .where(eq(actas.year, year));
-      const nextNum = String(existingSameYear.length + 1).padStart(3, '0');
       const consecutive =
         typeof body.consecutive === 'string' && body.consecutive.trim()
           ? body.consecutive.trim().slice(0, 64)
-          : `Acta No. ${nextNum} de ${year}`;
+          : await generateGaplessConsecutive(year);
+
+      let commissionId = typeof body.commissionId === 'string' ? body.commissionId.trim().slice(0, 64) : '';
+      const sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : '';
 
       let sessionMeta = {
         location: String(body.location || 'Recinto CMJ Flandes, Tolima').trim(),
@@ -334,24 +827,103 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
         quorumRequired: Math.max(1, Number(body.quorumRequired || 1)),
         agenda: String(body.agenda || '').trim(),
       };
+      let autoDevelopment = String(body.development || '');
+      let autoPropositions = String(body.propositions || '');
+      let autoCommitments = String(body.commitmentsSummary || '');
+      let autoVoteIds: string[] = Array.isArray(body.linkedVoteIds)
+        ? body.linkedVoteIds.map(String).slice(0, 25)
+        : [];
 
-      const sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : '';
       if (sessionId) {
         const [sess] = await db.select().from(sessions).where(eq(sessions.id, sessionId)).limit(1);
         if (sess) {
-          const presentCount = Object.values(sess.attendance || {}).filter(
-            (st) => st === 'presente' || st === 'tarde'
-          ).length;
+          if (!commissionId && sess.commissionId) {
+            commissionId = sess.commissionId;
+          }
+          const [sessRecords, allCouncilors, sessVotes, activeComms] = await Promise.all([
+            db.select().from(attendanceRecords).where(eq(attendanceRecords.sessionId, sess.id)),
+            db.select().from(publicCouncilors),
+            db.select().from(votes).where(eq(votes.sessionId, sess.id)),
+            db.select().from(commitments).orderBy(desc(commitments.createdAt)).limit(15),
+          ]);
+          const normalizedSess = {
+            ...sess,
+            status: (
+              sess.status === 'en_curso' || sess.status === 'finalizada' ? sess.status : 'programada'
+            ) as 'programada' | 'en_curso' | 'finalizada',
+            attendance: sess.attendance as Record<string, AttendanceStatus>,
+          };
+          const activeCouncilorsList = allCouncilors.filter(
+            (c) => c.active
+          ) as unknown as PublicCouncilor[];
+          const quorumStats = computeSessionQuorum(normalizedSess, activeCouncilorsList, sessRecords);
+
           sessionMeta = {
-            location: String(body.location || sess.location || 'CMJ Flandes').trim(),
+            location: String(body.location || sess.location || 'Recinto CMJ Flandes, Tolima').trim(),
             meetingDate: String(body.meetingDate || sess.dateIso).trim(),
             timeRange: String(body.timeRange || sess.timeRange || '').trim(),
-            quorumCount: Number(body.quorumCount ?? presentCount),
+            quorumCount: Number(body.quorumCount ?? quorumStats.presentForQuorum),
             quorumRequired: Math.max(1, Number(body.quorumRequired || sess.quorumRequired || 1)),
             agenda: String(body.agenda || sess.agenda || '').trim(),
           };
+
+          if (!autoDevelopment.trim()) {
+            const attSummary = formatActaAttendanceSummary(
+              normalizedSess,
+              activeCouncilorsList,
+              sessRecords
+            );
+            autoDevelopment = [
+              `1. VERIFICACIÓN DE ASISTENCIA Y QUÓRUM (${quorumStats.presentForQuorum}/${quorumStats.quorumRequired} — ${quorumStats.hasQuorum ? 'Quórum reglamentario alcanzado' : 'Quórum pendiente'})`,
+              attSummary,
+              '',
+              '2. DESARROLLO DEL ORDEN DEL DÍA',
+              sess.agenda ? `Se dio lectura y aprobación al orden del día:\n${sess.agenda}` : 'Desarrollo de los puntos tratados en la sesión...',
+            ].join('\n');
+          }
+
+          if (autoVoteIds.length === 0 && sessVotes.length > 0) {
+            autoVoteIds = sessVotes.map((v) => v.id).slice(0, 25);
+          }
+
+          if (!autoPropositions.trim() && sessVotes.length > 0) {
+            autoPropositions = sessVotes
+              .map(
+                (v, idx) =>
+                  `${idx + 1}. ${v.title} (${v.voteMode || 'nominal'}, mayoría ${v.majorityType || 'simple'}): ${
+                    v.resultSummary || JSON.stringify(v.tallies)
+                  }`
+              )
+              .join('\n');
+          }
+
+          if (!autoCommitments.trim()) {
+            const scopedCommitments = activeComms.filter(
+              (c) => (c.status === 'pendiente' || c.status === 'en_progreso') && (!commissionId || c.commissionId === commissionId)
+            );
+            if (scopedCommitments.length > 0) {
+              autoCommitments = scopedCommitments
+                .slice(0, 8)
+                .map(
+                  (c, idx) =>
+                    `${idx + 1}. ${c.title} — Responsable: ${c.responsibleName}${c.dueDate ? ` (Plazo: ${c.dueDate})` : ''}`
+                )
+                .join('\n');
+            }
+          }
         }
       }
+
+      const rawTemplate = String(body.templateType || (commissionId ? 'comision' : 'plenaria_ordinaria'));
+      const templateType: ActaTemplateType = VALID_TEMPLATES.includes(rawTemplate as ActaTemplateType)
+        ? (rawTemplate as ActaTemplateType)
+        : 'plenaria_ordinaria';
+
+      const requiredSignatoryRoles: RoleLabel[] = Array.isArray(body.requiredSignatoryRoles)
+        ? (body.requiredSignatoryRoles.filter(Boolean).slice(0, 6) as RoleLabel[])
+        : templateType === 'comision'
+          ? ['Presidente', 'Secretario']
+          : ['Presidente', 'Secretario'];
 
       const id = newId('acta');
       const nowIso = new Date().toISOString();
@@ -360,38 +932,130 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
         consecutive,
         year,
         title: title.slice(0, 200),
+        templateType,
         sessionId,
-        commissionId: typeof body.commissionId === 'string' ? body.commissionId.trim().slice(0, 64) : '',
+        commissionId,
         location: sessionMeta.location.slice(0, 180),
         meetingDate: sessionMeta.meetingDate.slice(0, 40),
         timeRange: sessionMeta.timeRange.slice(0, 64),
         quorumCount: sessionMeta.quorumCount,
         quorumRequired: sessionMeta.quorumRequired,
         agenda: sessionMeta.agenda.slice(0, 4000),
-        development: String(body.development || '').slice(0, 16000),
-        propositions: String(body.propositions || '').slice(0, 8000),
-        commitmentsSummary: String(body.commitmentsSummary || '').slice(0, 8000),
-        linkedVoteIds: Array.isArray(body.linkedVoteIds)
-          ? body.linkedVoteIds.map(String).slice(0, 25)
-          : [],
+        development: autoDevelopment.slice(0, 16000),
+        propositions: autoPropositions.slice(0, 8000),
+        commitmentsSummary: autoCommitments.slice(0, 8000),
+        closingNotes: String(body.closingNotes || '').slice(0, 4000),
+        linkedVoteIds: autoVoteIds,
         status: 'borrador',
-        authorUid: req.authUser!.uid,
-        authorName: req.authUser!.fullName,
+        parentActaId: '',
+        isCorrection: false,
+        correctionReason: '',
+        publicVisibility: 'oculto',
+        publicPublishAt: '',
+        publicPublishedAt: '',
+        redactSensitive: Boolean(body.redactSensitive),
+        scannedPdfUrl: '',
+        scannedPdfName: '',
+        aiGeneratedSections: [],
+        requiredSignatoryRoles,
+        authorUid: me.uid,
+        authorName: me.fullName,
         signatures: [],
         comments: [],
         history: [
           {
             at: nowIso,
-            actorName: req.authUser!.fullName,
-            action: `Creó ${consecutive} en estado borrador`,
+            actorName: me.fullName,
+            action: `Creó ${consecutive} en estado borrador${sessionId ? ' (autocompletada desde sesión)' : ''}`,
+            changedFields: ['creacion'],
           },
         ],
         verificationHash: '',
       });
+      await logServerAudit(me, 'Creó borrador de acta', 'Actas', consecutive);
       res.json({ id, consecutive, ok: true });
     } catch (error) {
       console.error('Acta create failed:', error);
       res.status(500).json({ error: 'No fue posible crear el acta.' });
+    }
+  });
+
+  app.post('/api/actas/:id/correction', requireAuth, requirePermission('actas.crear'), async (req: AuthedRequest, res) => {
+    try {
+      const me = req.authUser!;
+      const parentId = String(req.params.id);
+      const correctionReason = String(req.body?.correctionReason || '').trim();
+      if (correctionReason.length < 10) {
+        res.status(400).json({ error: 'Describe el motivo de la adenda o corrección (mínimo 10 caracteres).' });
+        return;
+      }
+
+      const [parent] = await db.select().from(actas).where(eq(actas.id, parentId)).limit(1);
+      if (!parent) {
+        res.status(404).json({ error: 'Acta original no encontrada.' });
+        return;
+      }
+      if (parent.status !== 'firmada' && parent.status !== 'archivada') {
+        res.status(400).json({ error: 'Solo se crean adendas o actas de corrección sobre actas firmadas o archivadas.' });
+        return;
+      }
+
+      const year = new Date().getFullYear();
+      const consecutive = await generateGaplessConsecutive(year);
+      const id = newId('acta');
+      const nowIso = new Date().toISOString();
+
+      await db.insert(actas).values({
+        id,
+        consecutive,
+        year,
+        title: `Adenda / Corrección a ${parent.consecutive}: ${parent.title}`.slice(0, 200),
+        templateType: 'correccion',
+        sessionId: parent.sessionId,
+        commissionId: parent.commissionId,
+        location: parent.location,
+        meetingDate: new Date().toISOString().slice(0, 10),
+        timeRange: parent.timeRange,
+        quorumCount: parent.quorumCount,
+        quorumRequired: parent.quorumRequired,
+        agenda: `1. Objeto de la adenda o corrección respecto a ${parent.consecutive}.\n2. Aprobación de rectificación puntual.`,
+        development: `En virtud de la facultad secretarial del CMJ Flandes, se deja constancia de la rectificación solicitada sobre ${parent.consecutive} (${parent.meetingDate}):\n\nMotivo: ${correctionReason}\n\nTexto rectificado:\n`,
+        propositions: '',
+        commitmentsSummary: '',
+        closingNotes: `Esta adenda se incorpora al expediente oficial de ${parent.consecutive}.`,
+        linkedVoteIds: [],
+        status: 'borrador',
+        parentActaId: parent.id,
+        isCorrection: true,
+        correctionReason: correctionReason.slice(0, 600),
+        publicVisibility: 'oculto',
+        publicPublishAt: '',
+        publicPublishedAt: '',
+        redactSensitive: parent.redactSensitive,
+        scannedPdfUrl: '',
+        scannedPdfName: '',
+        aiGeneratedSections: [],
+        requiredSignatoryRoles: parent.requiredSignatoryRoles || ['Presidente', 'Secretario'],
+        authorUid: me.uid,
+        authorName: me.fullName,
+        signatures: [],
+        comments: [],
+        history: [
+          {
+            at: nowIso,
+            actorName: me.fullName,
+            action: `Creó adenda / acta de corrección ${consecutive} vinculada a ${parent.consecutive}`,
+            changedFields: ['correccion'],
+          },
+        ],
+        verificationHash: '',
+      });
+
+      await logServerAudit(me, 'Creó acta de corrección / adenda', 'Actas', `${consecutive} -> ${parent.consecutive}`);
+      res.json({ id, consecutive, ok: true });
+    } catch (error) {
+      console.error('Acta correction failed:', error);
+      res.status(500).json({ error: 'No fue posible crear el acta de corrección.' });
     }
   });
 
@@ -406,43 +1070,159 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
 
       const me = req.authUser!;
       const canEdit = userHasPermission(me, 'actas.editar');
-      if (!canEdit && existing.authorUid !== me.uid) {
+      const canApprove = userHasPermission(me, 'actas.aprobar');
+      if (!canEdit && !canApprove && existing.authorUid !== me.uid) {
         sendPermissionDenied(res, 'actas.editar');
         return;
       }
 
       const body = req.body || {};
+      const isImmutable = existing.status === 'firmada' || existing.status === 'archivada';
+
+      if (isImmutable) {
+        const contentAttempted =
+          body.title !== undefined ||
+          body.consecutive !== undefined ||
+          body.templateType !== undefined ||
+          body.sessionId !== undefined ||
+          body.commissionId !== undefined ||
+          body.location !== undefined ||
+          body.meetingDate !== undefined ||
+          body.timeRange !== undefined ||
+          body.quorumCount !== undefined ||
+          body.quorumRequired !== undefined ||
+          body.agenda !== undefined ||
+          body.development !== undefined ||
+          body.propositions !== undefined ||
+          body.commitmentsSummary !== undefined ||
+          body.closingNotes !== undefined ||
+          body.linkedVoteIds !== undefined ||
+          body.requiredSignatoryRoles !== undefined ||
+          (typeof body.status === 'string' && body.status !== existing.status && body.status !== 'archivada');
+
+        if (contentAttempted) {
+          res.status(403).json({
+            error: 'Las actas firmadas o archivadas son inmutables. Usa "Crear Adenda / Acta de corrección" para rectificar.',
+          });
+          return;
+        }
+      }
+
       const patch: Record<string, unknown> = { updatedAt: new Date() };
       const actions: string[] = [];
+      const changedFields: string[] = [];
+      const snapshot: Record<string, string> = {};
 
-      if (typeof body.title === 'string' && body.title.trim()) {
-        patch.title = body.title.trim().slice(0, 200);
-      }
-      if (typeof body.consecutive === 'string' && body.consecutive.trim()) {
-        patch.consecutive = body.consecutive.trim().slice(0, 64);
-      }
-      if (typeof body.sessionId === 'string') patch.sessionId = body.sessionId.trim().slice(0, 64);
-      if (typeof body.commissionId === 'string') patch.commissionId = body.commissionId.trim().slice(0, 64);
-      if (typeof body.location === 'string') patch.location = body.location.trim().slice(0, 180);
-      if (typeof body.meetingDate === 'string') patch.meetingDate = body.meetingDate.trim().slice(0, 40);
-      if (typeof body.timeRange === 'string') patch.timeRange = body.timeRange.trim().slice(0, 64);
-      if (typeof body.quorumCount === 'number') patch.quorumCount = Math.max(0, Math.round(body.quorumCount));
-      if (typeof body.quorumRequired === 'number') {
-        patch.quorumRequired = Math.max(1, Math.round(body.quorumRequired));
-      }
-      if (typeof body.agenda === 'string') patch.agenda = body.agenda.slice(0, 4000);
-      if (typeof body.development === 'string') patch.development = body.development.slice(0, 16000);
-      if (typeof body.propositions === 'string') patch.propositions = body.propositions.slice(0, 8000);
-      if (typeof body.commitmentsSummary === 'string') {
-        patch.commitmentsSummary = body.commitmentsSummary.slice(0, 8000);
-      }
-      if (Array.isArray(body.linkedVoteIds)) {
-        patch.linkedVoteIds = body.linkedVoteIds.map(String).slice(0, 25);
+      if (!isImmutable) {
+        if (typeof body.title === 'string' && body.title.trim() && body.title.trim() !== existing.title) {
+          patch.title = body.title.trim().slice(0, 200);
+          changedFields.push('título');
+          snapshot.title = String(patch.title);
+        }
+        if (typeof body.consecutive === 'string' && body.consecutive.trim() && body.consecutive.trim() !== existing.consecutive) {
+          patch.consecutive = body.consecutive.trim().slice(0, 64);
+          changedFields.push('consecutivo');
+        }
+        if (typeof body.templateType === 'string' && VALID_TEMPLATES.includes(body.templateType as ActaTemplateType)) {
+          patch.templateType = body.templateType;
+          if (body.templateType !== existing.templateType) changedFields.push('plantilla');
+        }
+        if (typeof body.sessionId === 'string') patch.sessionId = body.sessionId.trim().slice(0, 64);
+        if (typeof body.commissionId === 'string') patch.commissionId = body.commissionId.trim().slice(0, 64);
+        if (typeof body.location === 'string') patch.location = body.location.trim().slice(0, 180);
+        if (typeof body.meetingDate === 'string') patch.meetingDate = body.meetingDate.trim().slice(0, 40);
+        if (typeof body.timeRange === 'string') patch.timeRange = body.timeRange.trim().slice(0, 64);
+        if (typeof body.quorumCount === 'number') patch.quorumCount = Math.max(0, Math.round(body.quorumCount));
+        if (typeof body.quorumRequired === 'number') {
+          patch.quorumRequired = Math.max(1, Math.round(body.quorumRequired));
+        }
+        if (typeof body.agenda === 'string' && body.agenda !== existing.agenda) {
+          patch.agenda = body.agenda.slice(0, 4000);
+          changedFields.push('orden del día');
+        }
+        if (typeof body.development === 'string' && body.development !== existing.development) {
+          patch.development = body.development.slice(0, 16000);
+          changedFields.push('desarrollo');
+          snapshot.developmentExcerpt = body.development.trim().slice(0, 240);
+        }
+        if (typeof body.propositions === 'string' && body.propositions !== existing.propositions) {
+          patch.propositions = body.propositions.slice(0, 8000);
+          changedFields.push('proposiciones');
+        }
+        if (typeof body.commitmentsSummary === 'string' && body.commitmentsSummary !== existing.commitmentsSummary) {
+          patch.commitmentsSummary = body.commitmentsSummary.slice(0, 8000);
+          changedFields.push('compromisos');
+        }
+        if (typeof body.closingNotes === 'string' && body.closingNotes !== existing.closingNotes) {
+          patch.closingNotes = body.closingNotes.slice(0, 4000);
+          changedFields.push('cierre');
+        }
+        if (Array.isArray(body.linkedVoteIds)) {
+          patch.linkedVoteIds = body.linkedVoteIds.map(String).slice(0, 25);
+        }
+        if (Array.isArray(body.aiGeneratedSections)) {
+          patch.aiGeneratedSections = body.aiGeneratedSections.map(String).slice(0, 10);
+        }
+        if (Array.isArray(body.requiredSignatoryRoles)) {
+          patch.requiredSignatoryRoles = body.requiredSignatoryRoles.map(String).slice(0, 6) as RoleLabel[];
+        }
       }
 
-      const VALID_STATUSES = ['borrador', 'revision', 'aprobada', 'firmada', 'archivada'];
-      if (typeof body.status === 'string' && VALID_STATUSES.includes(body.status) && body.status !== existing.status) {
-        if ((body.status === 'aprobada' || body.status === 'archivada') && !userHasPermission(me, 'actas.aprobar')) {
+      if (typeof body.scannedPdfUrl === 'string') {
+        if (body.scannedPdfUrl === '' || isSafeUrl(body.scannedPdfUrl)) {
+          patch.scannedPdfUrl = body.scannedPdfUrl;
+          patch.scannedPdfName = typeof body.scannedPdfName === 'string' ? body.scannedPdfName.slice(0, 180) : '';
+          actions.push(body.scannedPdfUrl ? 'Adjuntó acta escaneada PDF' : 'Retiró adjunto PDF');
+          changedFields.push('pdf_escaneado');
+        } else {
+          res.status(400).json({ error: 'La URL del PDF escaneado no es válida.' });
+          return;
+        }
+      }
+
+      let becamePublicNow = false;
+      if (
+        body.publicVisibility !== undefined ||
+        body.publicPublishAt !== undefined ||
+        body.redactSensitive !== undefined
+      ) {
+        if (!canApprove) {
+          sendPermissionDenied(
+            res,
+            'actas.aprobar',
+            undefined,
+            'Solo Presidencia o Secretaría autorizada (actas.aprobar) puede publicar actas en el portal ciudadano.'
+          );
+          return;
+        }
+        if (
+          typeof body.publicVisibility === 'string' &&
+          VALID_PUBLIC_VISIBILITY.includes(body.publicVisibility as ActaPublicVisibility)
+        ) {
+          patch.publicVisibility = body.publicVisibility;
+          if (body.publicVisibility === 'publicado' && existing.publicVisibility !== 'publicado') {
+            patch.publicPublishedAt = new Date().toISOString();
+            becamePublicNow = true;
+          }
+          actions.push(`Visibilidad pública: ${body.publicVisibility}`);
+          changedFields.push('visibilidad_publica');
+        }
+        if (typeof body.publicPublishAt === 'string') {
+          patch.publicPublishAt = body.publicPublishAt.slice(0, 40);
+        }
+        if (typeof body.redactSensitive === 'boolean') {
+          patch.redactSensitive = body.redactSensitive;
+          changedFields.push('proteccion_datos');
+        }
+      }
+
+      let statusNotificationType: 'acta_revision' | 'acta_aprobada' | null = null;
+      if (
+        typeof body.status === 'string' &&
+        VALID_ACTA_STATUSES.includes(body.status as typeof VALID_ACTA_STATUSES[number]) &&
+        body.status !== existing.status
+      ) {
+        if ((body.status === 'aprobada' || body.status === 'archivada') && !canApprove) {
           sendPermissionDenied(
             res,
             'actas.aprobar',
@@ -456,7 +1236,13 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
           return;
         }
         patch.status = body.status;
+        snapshot.status = body.status;
         actions.push(`Cambió estado de ${existing.status} a ${body.status}`);
+        changedFields.push('estado');
+
+        if (body.status === 'revision') statusNotificationType = 'acta_revision';
+        if (body.status === 'aprobada') statusNotificationType = 'acta_aprobada';
+
         if (['aprobada', 'firmada', 'archivada'].includes(body.status)) {
           await logServerAudit(me, `Cambió estado de acta a ${body.status}`, 'Actas', existing.consecutive);
           patch.verificationHash = computeActaVerificationHash({
@@ -468,22 +1254,86 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
             development: (patch.development as string) ?? existing.development,
             propositions: (patch.propositions as string) ?? existing.propositions,
             commitmentsSummary: (patch.commitmentsSummary as string) ?? existing.commitmentsSummary,
+            closingNotes: (patch.closingNotes as string) ?? existing.closingNotes,
           });
         }
-      } else {
-        actions.push('Actualizó contenido del acta');
+      } else if (actions.length === 0) {
+        actions.push(
+          changedFields.length > 0
+            ? `Editó: ${changedFields.join(', ')}`
+            : 'Actualizó contenido del acta'
+        );
       }
 
       patch.history = [
         {
           at: new Date().toISOString(),
-          actorName: req.authUser!.fullName,
+          actorName: me.fullName,
           action: actions.join(' · '),
+          changedFields,
+          snapshot: Object.keys(snapshot).length > 0 ? snapshot : undefined,
         },
         ...(existing.history || []),
-      ].slice(0, 40);
+      ].slice(0, 50);
 
       await db.update(actas).set(patch).where(eq(actas.id, id));
+
+      if (statusNotificationType === 'acta_revision') {
+        const reviewers = await db
+          .select({ uid: users.uid })
+          .from(users)
+          .where(inArray(users.roleLabel, ['Presidente', 'Vicepresidente', 'Secretario']));
+        await Promise.all(
+          reviewers
+            .filter((u) => u.uid !== me.uid)
+            .map((u) =>
+              createPortalNotification({
+                userUid: u.uid,
+                type: 'acta_revision',
+                title: 'Acta enviada a revisión',
+                message: `${me.fullName} envió "${existing.consecutive}" a revisión para aprobación y firmas.`,
+                linkModule: 'actas',
+                relatedId: id,
+              })
+            )
+        );
+      } else if (statusNotificationType === 'acta_aprobada') {
+        const activeUsers = await db.select({ uid: users.uid }).from(users).where(eq(users.active, true));
+        await Promise.all(
+          activeUsers
+            .filter((u) => u.uid !== me.uid)
+            .map((u) =>
+              createPortalNotification({
+                userUid: u.uid,
+                type: 'acta_aprobada',
+                title: 'Acta aprobada por Presidencia',
+                message: `${me.fullName} aprobó "${existing.consecutive}". Lista para recolección de firmas digitales.`,
+                linkModule: 'actas',
+                relatedId: id,
+              })
+            )
+        );
+      }
+
+      if (becamePublicNow) {
+        const activeUsers = await db.select({ uid: users.uid }).from(users).where(eq(users.active, true));
+        await Promise.all(
+          activeUsers
+            .filter((u) => u.uid !== me.uid)
+            .map((u) =>
+              createPortalNotification({
+                userUid: u.uid,
+                type: 'acta_publicada',
+                title: 'Acta publicada en Transparencia',
+                message: `${existing.consecutive} ya es visible en el portal público de Transparencia.`,
+                linkModule: 'actas',
+                relatedId: id,
+              })
+            )
+        );
+        await logServerAudit(me, 'Publicó acta en portal ciudadano', 'Actas', existing.consecutive);
+      }
+
       res.json({ ok: true });
     } catch (error) {
       console.error('Acta update failed:', error);
@@ -493,13 +1343,18 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
 
   app.post('/api/actas/:id/sign', requireAuth, requirePermission('actas.firmar'), async (req: AuthedRequest, res) => {
     try {
+      const me = req.authUser!;
       const id = String(req.params.id);
       const [existing] = await db.select().from(actas).where(eq(actas.id, id)).limit(1);
       if (!existing) {
         res.status(404).json({ error: 'Acta no encontrada.' });
         return;
       }
-      if ((existing.signatures || []).some((s) => s.uid === req.authUser!.uid)) {
+      if (existing.status === 'archivada') {
+        res.status(400).json({ error: 'El acta archivada ya cerró su ciclo de firmas.' });
+        return;
+      }
+      if ((existing.signatures || []).some((s) => s.uid === me.uid)) {
         res.status(400).json({ error: 'Ya registraste tu firma digital en esta acta.' });
         return;
       }
@@ -508,7 +1363,7 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
       const docHash = computeActaVerificationHash(existing);
       const sigHash = crypto
         .createHash('sha256')
-        .update(`${docHash}:${req.authUser!.uid}:${signedAt}`)
+        .update(`${docHash}:${me.uid}:${signedAt}`)
         .digest('hex')
         .slice(0, 16)
         .toUpperCase();
@@ -516,34 +1371,45 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
       const nextSignatures = [
         ...(existing.signatures || []),
         {
-          uid: req.authUser!.uid,
-          name: req.authUser!.fullName,
-          roleLabel: req.authUser!.roleLabel,
+          uid: me.uid,
+          name: me.fullName,
+          roleLabel: me.roleLabel,
           signedAt,
           hash: sigHash,
         },
       ];
 
-      const nextStatus = existing.status === 'archivada' ? 'archivada' : 'firmada';
-
       await db
         .update(actas)
         .set({
           signatures: nextSignatures,
-          status: nextStatus,
+          status: 'firmada',
           verificationHash: docHash,
           history: [
             {
               at: signedAt,
-              actorName: req.authUser!.fullName,
-              action: `Firmó digitalmente (${req.authUser!.roleLabel}) · Sello ${sigHash}`,
+              actorName: me.fullName,
+              action: `Firmó digitalmente (${me.roleLabel}) · Sello ${sigHash}`,
+              changedFields: ['firma_digital'],
             },
             ...(existing.history || []),
-          ].slice(0, 40),
+          ].slice(0, 50),
           updatedAt: new Date(),
         })
         .where(eq(actas.id, id));
 
+      if (existing.authorUid && existing.authorUid !== me.uid) {
+        await createPortalNotification({
+          userUid: existing.authorUid,
+          type: 'acta_aprobada',
+          title: 'Nueva firma digital registrada',
+          message: `${me.fullName} (${me.roleLabel}) firmó digitalmente ${existing.consecutive}.`,
+          linkModule: 'actas',
+          relatedId: id,
+        });
+      }
+
+      await logServerAudit(me, 'Firmó acta digitalmente', 'Actas', `${existing.consecutive} (${sigHash})`);
       res.json({ ok: true, verificationHash: docHash, signatureHash: sigHash });
     } catch (error) {
       console.error('Acta sign failed:', error);
@@ -551,8 +1417,63 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
     }
   });
 
+  app.post('/api/actas/:id/sign-reminder', requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const me = req.authUser!;
+      if (!userHasPermission(me, 'actas.editar') && !userHasPermission(me, 'actas.aprobar')) {
+        sendPermissionDenied(res, 'actas.editar');
+        return;
+      }
+      const id = String(req.params.id);
+      const [existing] = await db.select().from(actas).where(eq(actas.id, id)).limit(1);
+      if (!existing) {
+        res.status(404).json({ error: 'Acta no encontrada.' });
+        return;
+      }
+
+      const requiredRoles =
+        Array.isArray(existing.requiredSignatoryRoles) && existing.requiredSignatoryRoles.length > 0
+          ? existing.requiredSignatoryRoles
+          : ['Presidente', 'Vicepresidente', 'Secretario'];
+      const signedUids = new Set((existing.signatures || []).map((s) => s.uid));
+
+      const candidates = await db
+        .select({
+          uid: publicCouncilors.uid,
+          fullName: publicCouncilors.fullName,
+          roleLabel: publicCouncilors.roleLabel,
+        })
+        .from(publicCouncilors)
+        .where(eq(publicCouncilors.active, true));
+
+      const pendingUsers = candidates.filter(
+        (u) => requiredRoles.includes(u.roleLabel) && !signedUids.has(u.uid) && u.uid !== me.uid
+      );
+
+      await Promise.all(
+        pendingUsers.map((u) =>
+          createPortalNotification({
+            userUid: u.uid,
+            type: 'acta_firma_pendiente',
+            title: 'Firma digital pendiente en acta',
+            message: `${me.fullName} solicita tu firma digital (${u.roleLabel}) en ${existing.consecutive}: "${existing.title}".`,
+            linkModule: 'actas',
+            relatedId: id,
+          })
+        )
+      );
+
+      await logServerAudit(me, `Solicitó firmas pendientes (${pendingUsers.length})`, 'Actas', existing.consecutive);
+      res.json({ ok: true, notifiedCount: pendingUsers.length });
+    } catch (error) {
+      console.error('Acta sign reminder failed:', error);
+      res.status(500).json({ error: 'No fue posible enviar recordatorio de firmas.' });
+    }
+  });
+
   app.post('/api/actas/:id/comment', requireAuth, requirePermission('actas.comentar'), async (req: AuthedRequest, res) => {
     try {
+      const me = req.authUser!;
       const id = String(req.params.id);
       const bodyText = String(req.body?.body || '').trim();
       if (bodyText.length < 2) {
@@ -564,22 +1485,60 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
         res.status(404).json({ error: 'Acta no encontrada.' });
         return;
       }
+
+      const rawSection = String(req.body?.section || 'general') as ActaSectionKey;
+      const section: ActaSectionKey = VALID_SECTIONS.includes(rawSection) ? rawSection : 'general';
+      const mentions = Array.isArray(req.body?.mentions)
+        ? (req.body.mentions as Array<{ uid?: unknown; name?: unknown }>)
+            .filter((m) => m && typeof m.uid === 'string' && typeof m.name === 'string')
+            .map((m) => ({ uid: String(m.uid), name: String(m.name).slice(0, 120) }))
+            .slice(0, 10)
+        : [];
+
       const nextComments = [
         {
           id: newId('acmt'),
-          authorUid: req.authUser!.uid,
-          authorName: req.authUser!.fullName,
-          authorRoleLabel: req.authUser!.roleLabel,
+          authorUid: me.uid,
+          authorName: me.fullName,
+          authorRoleLabel: me.roleLabel,
+          section,
+          mentions: mentions.length > 0 ? mentions : undefined,
           body: bodyText.slice(0, 1200),
           createdAt: new Date().toISOString(),
         },
         ...(existing.comments || []),
-      ].slice(0, 60);
+      ].slice(0, 80);
 
       await db
         .update(actas)
         .set({ comments: nextComments, updatedAt: new Date() })
         .where(eq(actas.id, id));
+
+      const notified = new Set<string>([me.uid]);
+      for (const m of mentions) {
+        if (!notified.has(m.uid)) {
+          notified.add(m.uid);
+          await createPortalNotification({
+            userUid: m.uid,
+            type: 'acta_mencion',
+            title: 'Te mencionaron en una revisión de acta',
+            message: `${me.fullName} te mencionó en ${existing.consecutive}: "${bodyText.slice(0, 90)}"`,
+            linkModule: 'actas',
+            relatedId: id,
+          });
+        }
+      }
+      if (existing.authorUid && !notified.has(existing.authorUid)) {
+        await createPortalNotification({
+          userUid: existing.authorUid,
+          type: 'acta_comentario',
+          title: 'Nueva observación en acta',
+          message: `${me.fullName} comentó en ${existing.consecutive}: "${bodyText.slice(0, 90)}"`,
+          linkModule: 'actas',
+          relatedId: id,
+        });
+      }
+
       res.json({ ok: true });
     } catch (error) {
       console.error('Acta comment failed:', error);
@@ -610,15 +1569,31 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
         return;
       }
 
+      const rawMode = String(req.body?.mode || 'redactar');
+      const mode: 'redactar' | 'resumir' | 'corregir' | 'compromisos' =
+        rawMode === 'resumir' || rawMode === 'corregir' || rawMode === 'compromisos'
+          ? rawMode
+          : 'redactar';
+
       const notes = String(req.body?.notes || '').trim().slice(0, 4000);
+      const currentDevelopment = String(req.body?.currentDevelopment || acta.development || '').trim().slice(0, 12000);
+      const currentPropositions = String(req.body?.currentPropositions || acta.propositions || '').trim().slice(0, 6000);
+      const currentAgenda = String(req.body?.currentAgenda || acta.agenda || '').trim().slice(0, 3000);
       const sessionId = String(req.body?.sessionId || acta.sessionId || '').trim();
 
       let sessionContext = 'Sin sesión vinculada.';
       if (sessionId) {
         const [sess] = await db.select().from(sessions).where(eq(sessions.id, sessionId)).limit(1);
         if (sess) {
-          const allCouncilors = await db.select().from(publicCouncilors);
-          const attEntries = Object.entries(sess.attendance || {}).map(([cUid, st]) => {
+          const [allCouncilors, sessRecords] = await Promise.all([
+            db.select().from(publicCouncilors),
+            db.select().from(attendanceRecords).where(eq(attendanceRecords.sessionId, sess.id)),
+          ]);
+          const effectiveMap = getEffectiveAttendanceMap(
+            { id: sess.id, attendance: sess.attendance as Record<string, AttendanceStatus> },
+            sessRecords
+          );
+          const attEntries = Object.entries(effectiveMap).map(([cUid, st]) => {
             const cName = allCouncilors.find((c) => c.uid === cUid)?.fullName || cUid;
             return `- ${cName}: ${st}`;
           });
@@ -670,6 +1645,17 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
               .join('\n')
           : 'Sin compromisos activos.';
 
+      const modeInstructions = {
+        redactar:
+          'Redacta un borrador formal completo de Desarrollo, Proposiciones y Compromisos integrando el contexto de sesión y apuntes.',
+        resumir:
+          'Sintetiza en párrafos ejecutivos y puntuales el texto actual del acta manteniendo fidelidad absoluta a hechos, quórum y decisiones.',
+        corregir:
+          'Mejora la ortografía, puntuación, estilo jurídico-administrativo colombiano (Ley 1622 de 2013 y Ley 1885 de 2018) y claridad formal del texto actual sin alterar datos ni cifras.',
+        compromisos:
+          'Extrae y estructura en formato numerado todos los compromisos, tareas, responsables y plazos mencionados en las notas, texto actual y compromisos activos.',
+      }[mode];
+
       const ai = new GoogleGenAI({
         apiKey,
         httpOptions: {
@@ -680,14 +1666,17 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
       });
 
       const prompt = [
-        `Redacta en español formal institucional colombiano (Ley Estatutaria 1622 de 2013 y Ley 1885 de 2018) el borrador de los bloques principales del acta "${acta.consecutive} — ${acta.title}" del Consejo Municipal de Juventudes (CMJ) de Flandes, Tolima.`,
+        `TAREA (${mode.toUpperCase()}): ${modeInstructions}`,
+        `Acta "${acta.consecutive} — ${acta.title}" del Consejo Municipal de Juventudes (CMJ) de Flandes, Tolima.`,
         `Lugar: ${acta.location} | Fecha: ${acta.meetingDate} ${acta.timeRange || ''}`,
-        `Orden del día:\n${acta.agenda || 'Por definir'}`,
+        `Orden del día:\n${currentAgenda || 'Por definir'}`,
+        currentDevelopment ? `Texto actual de Desarrollo:\n${currentDevelopment}` : '',
+        currentPropositions ? `Texto actual de Proposiciones:\n${currentPropositions}` : '',
         `Contexto de sesión y asistencia:\n${sessionContext}`,
         `Votaciones:\n${votesContext}`,
         `Compromisos registrados:\n${commitmentsContext}`,
-        notes ? `Notas adicionales de secretaría:\n${notes}` : '',
-        `No inventes cifras ni acuerdos que no estén respaldados por los datos entregados.`,
+        notes ? `Notas o apuntes adicionales de secretaría:\n${notes}` : '',
+        'Regla estricta: No inventes cifras, votos, asistentes ni acuerdos que no estén respaldados en el texto o contexto entregado.',
       ]
         .filter(Boolean)
         .join('\n\n');
@@ -697,7 +1686,7 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
         contents: prompt,
         config: {
           systemInstruction:
-            'Eres secretario técnico institucional del Consejo Municipal de Juventudes de Flandes, Tolima (Colombia). Responde únicamente en JSON con tres campos claros y bien redactados en español formal.',
+            'Eres secretario técnico institucional del Consejo Municipal de Juventudes de Flandes, Tolima (Colombia). Responde únicamente en JSON válido en español formal colombiano.',
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
@@ -705,7 +1694,7 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
               development: {
                 type: Type.STRING,
                 description:
-                  'Desarrollo cronológico y formal de la sesión, verificación de quórum e intervenciones principales.',
+                  'Desarrollo cronológico y formal de la sesión o versión corregida/resumida según la tarea.',
               },
               propositions: {
                 type: Type.STRING,
@@ -715,7 +1704,7 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
               commitmentsSummary: {
                 type: Type.STRING,
                 description:
-                  'Listado claro de compromisos, responsables y fechas acordadas.',
+                  'Listado numerado de compromisos, responsables y fechas acordadas.',
               },
             },
             required: ['development', 'propositions', 'commitmentsSummary'],
@@ -731,9 +1720,11 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
 
       res.json({
         ok: true,
-        development: parsed.development || '',
-        propositions: parsed.propositions || '',
-        commitmentsSummary: parsed.commitmentsSummary || '',
+        mode,
+        aiGenerated: true,
+        development: parsed.development || currentDevelopment || '',
+        propositions: parsed.propositions || currentPropositions || '',
+        commitmentsSummary: parsed.commitmentsSummary || acta.commitmentsSummary || '',
       });
     } catch (error) {
       console.error('Acta AI draft failed:', error);
@@ -743,9 +1734,18 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
     }
   });
 
-  app.delete('/api/actas/:id', requireAuth, requirePermission('actas.eliminar'), async (req, res) => {
+  app.delete('/api/actas/:id', requireAuth, requirePermission('actas.eliminar'), async (req: AuthedRequest, res) => {
     try {
-      await db.delete(actas).where(eq(actas.id, String(req.params.id)));
+      const id = String(req.params.id);
+      const [existing] = await db.select().from(actas).where(eq(actas.id, id)).limit(1);
+      if (existing && (existing.status === 'firmada' || existing.status === 'archivada')) {
+        res.status(403).json({
+          error: 'No se pueden eliminar actas firmadas o archivadas para preservar la trazabilidad histórica del CMJ.',
+        });
+        return;
+      }
+      await db.delete(actas).where(eq(actas.id, id));
+      await logServerAudit(req.authUser!, 'Eliminó borrador de acta', 'Actas', existing?.consecutive || id);
       res.json({ ok: true });
     } catch (error) {
       console.error('Acta delete failed:', error);

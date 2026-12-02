@@ -465,6 +465,7 @@ export function CitizenWorkspaceModal({
               }}
               onNewMessage={() => setTab('new')}
               onOpenNotifications={() => setTab('notifications')}
+              onJumpToPublicSection={handleJumpToPublicSection}
             />
           )}
 

@@ -1,6 +1,10 @@
 import ExcelJS from 'exceljs';
 import * as XLSX from 'xlsx';
 import type { AffiliationType, Commission, RoleLabel } from '../types/cmj';
+import {
+  appendExcelSignatureFooter,
+  type ExportSignatureContext,
+} from './exportSignatures';
 
 export type ExcelColumnType = 'text' | 'number' | 'integer' | 'percent' | 'currency' | 'date';
 
@@ -12,6 +16,7 @@ export interface ExcelColumnDef {
   maxWidth?: number;
   align?: 'left' | 'center' | 'right';
   wrap?: boolean;
+  statusBadgeStyle?: boolean;
 }
 
 export interface ExcelSheetSpec {
@@ -20,7 +25,9 @@ export interface ExcelSheetSpec {
   subtitle?: string;
   columns: ExcelColumnDef[];
   rows: Record<string, unknown>[];
+  totalsRow?: Record<string, unknown>;
   kpis?: { label: string; value: string | number }[];
+  signatures?: ExportSignatureContext | false;
 }
 
 export interface ExportWorkbookOptions {
@@ -29,6 +36,7 @@ export interface ExportWorkbookOptions {
   moduleName: string;
   generatedBy?: string;
   includeSummarySheet?: boolean;
+  signatures?: ExportSignatureContext | false;
   sheets: ExcelSheetSpec[];
 }
 
@@ -135,23 +143,27 @@ function buildWorksheet(
   spec: ExcelSheetSpec,
   reportTitle: string,
   moduleName: string,
-  generatedBy?: string
+  generatedBy?: string,
+  workbookSignatures?: ExportSignatureContext | false
 ) {
   const ws = wb.addWorksheet(sheetName, {
     pageSetup: {
       orientation: 'landscape',
-      paperSize: 9,
+      paperSize: 1 as ExcelJS.PaperSize, // Carta (Letter)
       fitToPage: true,
       fitToWidth: 1,
       fitToHeight: 0,
       margins: {
-        left: 0.4,
-        right: 0.4,
-        top: 0.5,
-        bottom: 0.5,
-        header: 0.25,
-        footer: 0.25,
+        left: 0.78,
+        right: 0.78,
+        top: 0.98, // ~2.5 cm
+        bottom: 0.98, // ~2.5 cm
+        header: 0.35,
+        footer: 0.35,
       },
+    },
+    headerFooter: {
+      oddFooter: '&C&8Consejo Municipal de Juventudes de Flandes, Tolima · Página &P de &N',
     },
   });
 
@@ -274,6 +286,23 @@ function buildWorksheet(
         cell.numFmt = '$#,##0';
       }
 
+      if (col.statusBadgeStyle) {
+        const norm = String(val ?? '').trim().toUpperCase();
+        if (norm === 'PRESENTE' || norm === 'P') {
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDCFCE7' } };
+          cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF166534' } };
+        } else if (norm === 'TARDE' || norm === 'T') {
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF3C7' } };
+          cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF92400E' } };
+        } else if (norm === 'EXCUSA' || norm === 'E') {
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDBEAFE' } };
+          cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF1E40AF' } };
+        } else if (norm === 'AUSENTE' || norm === 'A') {
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEE2E2' } };
+          cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF991B1B' } };
+        }
+      }
+
       const defaultAlign: 'left' | 'center' | 'right' =
         col.align ||
         (type === 'integer' || type === 'number' || type === 'currency'
@@ -308,6 +337,44 @@ function buildWorksheet(
     excelRow.height = Math.max(21, maxLines * 15 + 6);
   });
 
+  if (spec.totalsRow) {
+    const totValues = spec.columns.map((col) => {
+      const raw = spec.totalsRow![col.key];
+      if (raw === undefined || raw === null) return '';
+      const type = col.type || 'text';
+      if (type === 'integer' || type === 'number' || type === 'currency') return toNumericValue(raw);
+      if (type === 'percent') {
+        const n = toNumericValue(raw);
+        return typeof n === 'number' && n > 1.0001 ? n / 100 : n;
+      }
+      return String(raw);
+    });
+    const totRow = ws.addRow(totValues);
+    totRow.height = 24;
+    spec.columns.forEach((col, colIdx) => {
+      const cell = totRow.getCell(colIdx + 1);
+      const type = col.type || 'text';
+      const val = totValues[colIdx];
+      cell.fill = SUBBANNER_FILL;
+      cell.border = HEADER_BORDER;
+      cell.font = { name: 'Calibri', size: 10.5, bold: true, color: { argb: 'FF065F46' } };
+      if (type === 'integer' && typeof val === 'number') cell.numFmt = '#,##0';
+      else if (type === 'number' && typeof val === 'number') cell.numFmt = '#,##0.##';
+      else if (type === 'percent' && typeof val === 'number') cell.numFmt = '0.0%';
+      else if (type === 'currency' && typeof val === 'number') cell.numFmt = '$#,##0';
+      cell.alignment = {
+        vertical: 'middle',
+        horizontal:
+          col.align ||
+          (type === 'integer' || type === 'number' || type === 'currency'
+            ? 'right'
+            : type === 'percent' || type === 'date'
+            ? 'center'
+            : 'left'),
+      };
+    });
+  }
+
   // Aplicar anchos automáticos
   ws.columns.forEach((column, idx) => {
     const colDef = spec.columns[idx];
@@ -325,6 +392,16 @@ function buildWorksheet(
     };
   }
   ws.pageSetup.printTitlesRow = `${headerRowNumber}:${headerRowNumber}`;
+
+  const effectiveSignatures =
+    spec.signatures !== undefined ? spec.signatures : workbookSignatures;
+  if (effectiveSignatures !== false) {
+    appendExcelSignatureFooter(
+      ws,
+      colCount,
+      effectiveSignatures || { scope: 'cmj' }
+    );
+  }
 }
 
 export async function exportStyledWorkbook({
@@ -333,6 +410,7 @@ export async function exportStyledWorkbook({
   moduleName,
   generatedBy,
   includeSummarySheet = false,
+  signatures,
   sheets,
 }: ExportWorkbookOptions): Promise<void> {
   const wb = new ExcelJS.Workbook();
@@ -347,6 +425,7 @@ export async function exportStyledWorkbook({
     const summarySpec: ExcelSheetSpec = {
       name: summaryName,
       title: `${reportTitle} — Resumen Ejecutivo`,
+      signatures: false,
       columns: [
         { key: 'seccion', header: 'Sección / Hoja', type: 'text', minWidth: 22, maxWidth: 34 },
         { key: 'descripcion', header: 'Descripción del contenido', type: 'text', minWidth: 32, maxWidth: 52, wrap: true },
@@ -360,12 +439,20 @@ export async function exportStyledWorkbook({
         columnas: s.columns.length,
       })),
     };
-    buildWorksheet(wb, summaryName, summarySpec, reportTitle, moduleName, generatedBy);
+    buildWorksheet(wb, summaryName, summarySpec, reportTitle, moduleName, generatedBy, false);
   }
 
   for (const spec of sheets) {
     const safeName = sanitizeSheetName(spec.name, usedNames);
-    buildWorksheet(wb, safeName, spec, reportTitle, moduleName, generatedBy);
+    buildWorksheet(
+      wb,
+      safeName,
+      spec,
+      reportTitle,
+      moduleName,
+      generatedBy,
+      signatures
+    );
   }
 
   const buffer = await wb.xlsx.writeBuffer();
@@ -540,6 +627,7 @@ export async function parseCouncilorImportFile(
     else if (normalizedRole === 'vicepresidente') roleLabel = 'Vicepresidente';
     else if (normalizedRole === 'secretario') roleLabel = 'Secretario';
     else if (normalizedRole.includes('departamental')) roleLabel = 'Consejero Departamental';
+    else if (normalizedRole.includes('administrador') || normalizedRole.includes('tecnic')) roleLabel = 'Administrador técnico';
     else if (rawRole && normalizedRole !== 'consejero') {
       warnings.push(`Cargo "${rawRole}" ajustado a Consejero`);
     }

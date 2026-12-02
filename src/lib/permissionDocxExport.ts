@@ -17,7 +17,18 @@ import {
   WidthType,
 } from 'docx';
 import { CMJ_LOGO_SRC } from '../components/BrandLogo';
-import type { PermissionApprovalStep, PermissionRequest } from '../types/cmj';
+import type {
+  Commission,
+  PermissionApprovalStep,
+  PermissionRequest,
+  PublicCouncilor,
+  RoleTerm,
+} from '../types/cmj';
+import {
+  buildCleanExportFileName,
+  buildDocxSignatureBlock,
+  CMJ_DOCX_LETTER_PAGE,
+} from './exportSignatures';
 
 export interface PermissionDocxInput {
   request: PermissionRequest;
@@ -25,6 +36,9 @@ export interface PermissionDocxInput {
   applicantCommission?: string;
   steps?: PermissionApprovalStep[];
   effectiveStatusLabel?: string;
+  roleTerms?: RoleTerm[];
+  publicCouncilors?: PublicCouncilor[];
+  commissions?: Commission[];
 }
 
 function formatDocDate(value: unknown): string {
@@ -58,6 +72,7 @@ async function fetchLogoBytes(): Promise<{ bytes: Uint8Array; type: 'jpg' | 'png
 
 function infoRow(label: string, value: string): TableRow {
   return new TableRow({
+    cantSplit: true,
     children: [
       new TableCell({
         width: { size: 32, type: WidthType.PERCENTAGE },
@@ -114,6 +129,7 @@ function infoRow(label: string, value: string): TableRow {
 function sectionTitle(text: string): Paragraph {
   return new Paragraph({
     spacing: { before: 240, after: 100 },
+    keepNext: true,
     border: {
       bottom: { style: BorderStyle.SINGLE, size: 6, color: '047857' },
     },
@@ -130,7 +146,16 @@ function sectionTitle(text: string): Paragraph {
 }
 
 export async function downloadPermissionRequestDocx(input: PermissionDocxInput): Promise<void> {
-  const { request, applicantPosition, applicantCommission, steps = [], effectiveStatusLabel } = input;
+  const {
+    request,
+    applicantPosition,
+    applicantCommission,
+    steps = [],
+    effectiveStatusLabel,
+    roleTerms = [],
+    publicCouncilors = [],
+    commissions = [],
+  } = input;
   const logo = await fetchLogoBytes();
 
   const durationText =
@@ -338,177 +363,25 @@ export async function downloadPermissionRequestDocx(input: PermissionDocxInput):
   }
 
   bodyChildren.push(
-    sectionTitle(stepSummaryLines.length > 0 ? '6. Espacios para firmas y validación institucional' : '5. Espacios para firmas y validación institucional'),
+    sectionTitle(
+      stepSummaryLines.length > 0
+        ? '6. Concepto del solicitante y decisión'
+        : '5. Concepto del solicitante y decisión'
+    ),
     new Table({
       width: { size: 100, type: WidthType.PERCENTAGE },
       rows: [
-        new TableRow({
-          children: [
-            new TableCell({
-              width: { size: 50, type: WidthType.PERCENTAGE },
-              margins: { top: 220, bottom: 140, left: 160, right: 160 },
-              borders: {
-                top: { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' },
-                bottom: { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' },
-                left: { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' },
-                right: { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' },
-              },
-              children: [
-                new Paragraph({
-                  spacing: { before: 280, after: 40 },
-                  children: [
-                    new TextRun({
-                      text: '________________________________________',
-                      size: 18,
-                      color: '475569',
-                      font: 'Calibri',
-                    }),
-                  ],
-                }),
-                new Paragraph({
-                  children: [
-                    new TextRun({
-                      text: 'Firma del/la Solicitante',
-                      bold: true,
-                      size: 19,
-                      color: '0F172A',
-                      font: 'Calibri',
-                    }),
-                  ],
-                }),
-                new Paragraph({
-                  children: [
-                    new TextRun({
-                      text: `${request.requesterName} · ${request.requesterRoleLabel}`,
-                      size: 17,
-                      color: '64748B',
-                      font: 'Calibri',
-                    }),
-                  ],
-                }),
-              ],
-            }),
-            new TableCell({
-              width: { size: 50, type: WidthType.PERCENTAGE },
-              margins: { top: 220, bottom: 140, left: 160, right: 160 },
-              borders: {
-                top: { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' },
-                bottom: { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' },
-                left: { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' },
-                right: { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' },
-              },
-              children: [
-                new Paragraph({
-                  spacing: { before: 280, after: 40 },
-                  children: [
-                    new TextRun({
-                      text: '________________________________________',
-                      size: 18,
-                      color: '475569',
-                      font: 'Calibri',
-                    }),
-                  ],
-                }),
-                new Paragraph({
-                  children: [
-                    new TextRun({
-                      text: 'Vo. Bo. Coordinador/a de Comisión',
-                      bold: true,
-                      size: 19,
-                      color: '0F172A',
-                      font: 'Calibri',
-                    }),
-                  ],
-                }),
-                new Paragraph({
-                  children: [
-                    new TextRun({
-                      text: request.targetCommissionName || 'Comisión competente (si aplica)',
-                      size: 17,
-                      color: '64748B',
-                      font: 'Calibri',
-                    }),
-                  ],
-                }),
-              ],
-            }),
-          ],
-        }),
-        new TableRow({
-          children: [
-            new TableCell({
-              columnSpan: 2,
-              margins: { top: 180, bottom: 160, left: 160, right: 160 },
-              shading: { fill: 'F8FAFC', type: ShadingType.CLEAR },
-              borders: {
-                top: { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' },
-                bottom: { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' },
-                left: { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' },
-                right: { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' },
-              },
-              children: [
-                new Paragraph({
-                  spacing: { after: 100 },
-                  children: [
-                    new TextRun({
-                      text: 'DECISIÓN DE MESA DIRECTIVA (Presidencia · Vicepresidencia · Secretaría):',
-                      bold: true,
-                      size: 19,
-                      color: '0F172A',
-                      font: 'Calibri',
-                    }),
-                  ],
-                }),
-                new Paragraph({
-                  spacing: { after: 100 },
-                  children: [
-                    new TextRun({
-                      text: '[  ] APROBADO     [  ] RECHAZADO',
-                      bold: true,
-                      size: 20,
-                      color: '047857',
-                      font: 'Calibri',
-                    }),
-                  ],
-                }),
-                new Paragraph({
-                  spacing: { after: 160 },
-                  children: [
-                    new TextRun({
-                      text: 'Observaciones: ____________________________________________________________________________',
-                      size: 18,
-                      color: '475569',
-                      font: 'Calibri',
-                    }),
-                  ],
-                }),
-                new Paragraph({
-                  spacing: { before: 160 },
-                  children: [
-                    new TextRun({
-                      text: '_______________________       _______________________       _______________________',
-                      size: 17,
-                      color: '475569',
-                      font: 'Calibri',
-                    }),
-                  ],
-                }),
-                new Paragraph({
-                  children: [
-                    new TextRun({
-                      text: '          Presidencia                             Vicepresidencia                            Secretaría',
-                      size: 16,
-                      bold: true,
-                      color: '334155',
-                      font: 'Calibri',
-                    }),
-                  ],
-                }),
-              ],
-            }),
-          ],
-        }),
+        infoRow('Solicitante', `${request.requesterName} · ${request.requesterRoleLabel}`),
+        infoRow('Resolución administrativa', '[  ] APROBADO     [  ] RECHAZADO'),
+        infoRow('Observaciones', '____________________________________________________________________'),
       ],
+    }),
+    ...buildDocxSignatureBlock({
+      scope: 'cmj',
+      roleTerms,
+      publicCouncilors,
+      commissions,
+      title: 'Firmas Institucionales de Validación',
     })
   );
 
@@ -516,9 +389,7 @@ export async function downloadPermissionRequestDocx(input: PermissionDocxInput):
     sections: [
       {
         properties: {
-          page: {
-            margin: { top: 1400, bottom: 1100, left: 1100, right: 1100 },
-          },
+          page: CMJ_DOCX_LETTER_PAGE,
         },
         headers: {
           default: new Header({ children: headerChildren }),
@@ -534,11 +405,11 @@ export async function downloadPermissionRequestDocx(input: PermissionDocxInput):
   const blob = await Packer.toBlob(doc);
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
-  const safeId = (request.id || 'solicitud').replace(/[^A-Za-z0-9_-]/g, '_');
+  const safeName = buildCleanExportFileName('Permiso', 'docx', request.id.slice(-8));
   anchor.href = url;
-  anchor.download = `Solicitud_Permiso_Especial_${safeId}.docx`;
+  anchor.download = safeName;
   document.body.appendChild(anchor);
   anchor.click();
   document.body.removeChild(anchor);
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
