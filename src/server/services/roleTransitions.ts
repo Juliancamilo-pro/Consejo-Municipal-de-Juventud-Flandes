@@ -22,6 +22,7 @@ import {
 } from '../../lib/roleTerms.ts';
 import { roleLabelToAccessTier } from '../security.ts';
 import {
+  INITIAL_PRESIDENT_BOOTSTRAP_UID,
   createPortalNotification,
   newId,
   roleDefaultDisplayOrder,
@@ -254,28 +255,52 @@ export async function bootstrapInitialRoleTermsIfEmpty(): Promise<void> {
       if (hasVigente) continue;
 
       const holder = activeUsers.find((u) => u.roleLabel === r);
-      if (!holder) continue;
-
-      const startIso = holder.createdAt
-        ? new Date(holder.createdAt).toISOString()
-        : nowIso;
-      await db
-        .insert(roleTerms)
-        .values({
-          id: newId('term'),
-          councilorUid: holder.uid,
-          councilorName: nameByUid.get(holder.uid) || holder.email.split('@')[0],
-          roleLabel: r,
-          commissionId: '',
-          status: 'vigente',
-          startDate: startIso,
-          endDate: '',
-          electedByVoteId: '',
-          previousTermId: '',
-          handoverNotes: 'Periodo inicial reconocido en el sistema',
-          createdByUid: 'system',
-        })
-        .onConflictDoNothing();
+      if (holder) {
+        const startIso = holder.createdAt
+          ? new Date(holder.createdAt).toISOString()
+          : nowIso;
+        await db
+          .insert(roleTerms)
+          .values({
+            id: newId('term'),
+            councilorUid: holder.uid,
+            councilorName: nameByUid.get(holder.uid) || holder.email.split('@')[0],
+            roleLabel: r,
+            commissionId: '',
+            status: 'vigente',
+            startDate: startIso,
+            endDate: '',
+            electedByVoteId: '',
+            previousTermId: '',
+            handoverNotes: 'Periodo inicial reconocido en el sistema',
+            createdByUid: 'system',
+          })
+          .onConflictDoNothing();
+      } else if (r === 'Presidente') {
+        const holderPub = pubRows.find((p) => p.active && p.roleLabel === 'Presidente');
+        if (holderPub) {
+          await db
+            .insert(roleTerms)
+            .values({
+              id:
+                holderPub.uid === INITIAL_PRESIDENT_BOOTSTRAP_UID
+                  ? 'term_presidente_bootstrap'
+                  : newId('term'),
+              councilorUid: holderPub.uid,
+              councilorName: holderPub.fullName,
+              roleLabel: 'Presidente',
+              commissionId: '',
+              status: 'vigente',
+              startDate: nowIso,
+              endDate: '',
+              electedByVoteId: '',
+              previousTermId: '',
+              handoverNotes: 'Presidencia actual registrada en el sistema',
+              createdByUid: 'system',
+            })
+            .onConflictDoNothing();
+        }
+      }
     }
 
     for (const c of commRows) {
@@ -699,7 +724,20 @@ export async function processDueRoleTransitions(): Promise<number> {
             .from(users)
             .where(eq(users.uid, outUid))
             .limit(1);
-          if (!outUser) continue;
+          if (!outUser) {
+            if (targetRole !== 'Coordinador de Comisión') {
+              await tx
+                .update(publicCouncilors)
+                .set({
+                  roleLabel: 'Consejero',
+                  cargoDeclarado: 'Consejero',
+                  displayOrder: roleDefaultDisplayOrder('Consejero'),
+                  updatedAt: new Date(),
+                })
+                .where(eq(publicCouncilors.uid, outUid));
+            }
+            continue;
+          }
 
           if (targetRole === 'Coordinador de Comisión') {
             // Quitar permisos temporales específicos de esa comisión si tenía

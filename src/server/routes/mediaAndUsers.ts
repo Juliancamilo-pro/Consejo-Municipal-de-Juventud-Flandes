@@ -25,6 +25,7 @@ import {
   portalSettings,
   publicCouncilors,
   roleChangeHistory,
+  roleTerms,
   sessions,
   surveyResponses,
   users,
@@ -38,6 +39,7 @@ import {
 } from '../security.ts';
 import {
   type AuthedRequest,
+  INITIAL_PRESIDENT_BOOTSTRAP_UID,
   createPortalNotification,
   getSecurityRecord,
   isSafeUrl,
@@ -58,6 +60,7 @@ import {
   syncCommissionChatRoom,
   syncUserChatMemberships,
 } from '../services/chatSync.ts';
+import { bootstrapInitialRoleTermsIfEmpty } from '../services/roleTransitions.ts';
 import type { RoleLabel } from '../../types/cmj.ts';
 
 const DANGEROUS_EXTENSIONS = new Set([
@@ -411,6 +414,70 @@ export function registerMediaAndUsersRoutes(app: express.Express) {
           .where(eq(users.uid, uid));
       }
 
+      let carriedBio = '';
+      let carriedPhotoUrl = '';
+      let carriedPhotoThumbUrl = '';
+      let carriedPhotoMediumUrl = '';
+      let carriedStoragePath = '';
+
+      if (validRole === 'Presidente' && uid !== INITIAL_PRESIDENT_BOOTSTRAP_UID) {
+        const [[bootstrapPub], [bootstrapUser]] = await Promise.all([
+          db
+            .select()
+            .from(publicCouncilors)
+            .where(eq(publicCouncilors.uid, INITIAL_PRESIDENT_BOOTSTRAP_UID))
+            .limit(1),
+          db
+            .select({ uid: users.uid })
+            .from(users)
+            .where(eq(users.uid, INITIAL_PRESIDENT_BOOTSTRAP_UID))
+            .limit(1),
+        ]);
+
+        if (bootstrapPub && !bootstrapUser) {
+          const samePerson =
+            bootstrapPub.fullName.trim().toLowerCase() === cleanName.toLowerCase();
+          if (samePerson) {
+            carriedBio = bootstrapPub.bio || '';
+            carriedPhotoUrl = bootstrapPub.photoUrl || '';
+            carriedPhotoThumbUrl = bootstrapPub.photoThumbUrl || '';
+            carriedPhotoMediumUrl = bootstrapPub.photoMediumUrl || '';
+            carriedStoragePath = bootstrapPub.storagePath || '';
+            await db
+              .update(roleTerms)
+              .set({
+                councilorUid: uid,
+                councilorName: cleanName,
+                updatedAt: new Date(),
+              })
+              .where(
+                and(
+                  eq(roleTerms.councilorUid, INITIAL_PRESIDENT_BOOTSTRAP_UID),
+                  eq(roleTerms.status, 'vigente')
+                )
+              );
+          } else {
+            await db
+              .update(roleTerms)
+              .set({
+                status: 'finalizado',
+                endDate: new Date().toISOString(),
+                handoverNotes: `Relevado por ${cleanName} como Presidente.`,
+                updatedAt: new Date(),
+              })
+              .where(
+                and(
+                  eq(roleTerms.councilorUid, INITIAL_PRESIDENT_BOOTSTRAP_UID),
+                  eq(roleTerms.status, 'vigente')
+                )
+              );
+          }
+          await db
+            .delete(publicCouncilors)
+            .where(eq(publicCouncilors.uid, INITIAL_PRESIDENT_BOOTSTRAP_UID));
+        }
+      }
+
       const cleanPhone = String(phone || existingUser?.phone || '').trim().slice(0, 40);
       await db
         .insert(publicCouncilors)
@@ -425,9 +492,11 @@ export function registerMediaAndUsersRoutes(app: express.Express) {
           affiliationName: safeAffName,
           email: cleanEmail,
           phone: cleanPhone,
-          bio: '',
-          photoUrl: '',
-          storagePath: '',
+          bio: carriedBio,
+          photoUrl: carriedPhotoUrl,
+          photoThumbUrl: carriedPhotoThumbUrl,
+          photoMediumUrl: carriedPhotoMediumUrl,
+          storagePath: carriedStoragePath,
           active: true,
           displayOrder: roleDefaultDisplayOrder(validRole),
         })
@@ -449,6 +518,7 @@ export function registerMediaAndUsersRoutes(app: express.Express) {
         });
 
       await syncUserChatMemberships(uid);
+      await bootstrapInitialRoleTermsIfEmpty();
 
       await logServerAudit(
         req.authUser!,
@@ -484,6 +554,15 @@ export function registerMediaAndUsersRoutes(app: express.Express) {
       const sec = await getSecurityRecord();
       const allComms = await db.select().from(commissions);
       const canAssignPres = userHasPermission(me, 'usuarios.asignar_presidencia');
+      const activePresidents = canAssignPres
+        ? []
+        : await db
+            .select({ uid: users.uid })
+            .from(users)
+            .where(and(eq(users.roleLabel, 'Presidente'), eq(users.active, true)));
+      let hasActivePres = activePresidents.length > 0;
+      let importedPresidentName = '';
+      let importedPresidentUid = '';
       let imported = 0;
 
       for (const row of items.slice(0, 100)) {
@@ -501,8 +580,12 @@ export function registerMediaAndUsersRoutes(app: express.Express) {
         ].includes(row.roleLabel)
           ? row.roleLabel
           : 'Consejero';
-        if (validRole === 'Presidente' && !canAssignPres) {
-          validRole = 'Consejero';
+        if (validRole === 'Presidente') {
+          if (!canAssignPres && hasActivePres) {
+            validRole = 'Consejero';
+          } else {
+            hasActivePres = true;
+          }
         }
         const accessTier = roleLabelToAccessTier(validRole);
         const commId = typeof row.commissionId === 'string' ? row.commissionId.trim() : '';
@@ -611,11 +694,60 @@ export function registerMediaAndUsersRoutes(app: express.Express) {
             },
           });
 
+        if (validRole === 'Presidente') {
+          importedPresidentUid = uid;
+          importedPresidentName = cleanName;
+        }
         imported++;
+      }
+
+      if (importedPresidentUid && importedPresidentUid !== INITIAL_PRESIDENT_BOOTSTRAP_UID) {
+        const [[bootstrapPub], [bootstrapUser]] = await Promise.all([
+          db
+            .select()
+            .from(publicCouncilors)
+            .where(eq(publicCouncilors.uid, INITIAL_PRESIDENT_BOOTSTRAP_UID))
+            .limit(1),
+          db
+            .select({ uid: users.uid })
+            .from(users)
+            .where(eq(users.uid, INITIAL_PRESIDENT_BOOTSTRAP_UID))
+            .limit(1),
+        ]);
+        if (bootstrapPub && !bootstrapUser) {
+          const samePerson =
+            bootstrapPub.fullName.trim().toLowerCase() === importedPresidentName.toLowerCase();
+          await db
+            .update(roleTerms)
+            .set(
+              samePerson
+                ? {
+                    councilorUid: importedPresidentUid,
+                    councilorName: importedPresidentName,
+                    updatedAt: new Date(),
+                  }
+                : {
+                    status: 'finalizado',
+                    endDate: new Date().toISOString(),
+                    handoverNotes: `Relevado por ${importedPresidentName} en importación.`,
+                    updatedAt: new Date(),
+                  }
+            )
+            .where(
+              and(
+                eq(roleTerms.councilorUid, INITIAL_PRESIDENT_BOOTSTRAP_UID),
+                eq(roleTerms.status, 'vigente')
+              )
+            );
+          await db
+            .delete(publicCouncilors)
+            .where(eq(publicCouncilors.uid, INITIAL_PRESIDENT_BOOTSTRAP_UID));
+        }
       }
 
       if (imported > 0) {
         await ensureDefaultChatRoomsAndBackfill(true);
+        await bootstrapInitialRoleTermsIfEmpty();
       }
 
       res.json({ imported, ok: true });
@@ -701,9 +833,10 @@ export function registerMediaAndUsersRoutes(app: express.Express) {
         pubPatch.phone = cleanPhone;
       }
 
+      let emailToProvision = '';
       if (typeof body.email === 'string' && body.email.trim()) {
         const nextEmail = body.email.trim().toLowerCase().slice(0, 180);
-        if (nextEmail.includes('@')) {
+        if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextEmail)) {
           if (canEditUsers && existingUser && nextEmail !== existingUser.email) {
             const [collision] = await db
               .select({ uid: users.uid })
@@ -736,6 +869,18 @@ export function registerMediaAndUsersRoutes(app: express.Express) {
                 set: { email: nextEmail, active: true, updatedAt: new Date() },
               });
             userPatch.email = nextEmail;
+            pubPatch.email = nextEmail;
+          } else if (canEditUsers && !existingUser && existingPub) {
+            const [collision] = await db
+              .select({ uid: users.uid })
+              .from(users)
+              .where(eq(users.email, nextEmail))
+              .limit(1);
+            if (collision && collision.uid !== targetUid) {
+              res.status(409).json({ error: 'Ese correo electrónico ya pertenece a otro consejero.' });
+              return;
+            }
+            emailToProvision = nextEmail;
             pubPatch.email = nextEmail;
           } else {
             pubPatch.email = nextEmail;
@@ -957,9 +1102,134 @@ export function registerMediaAndUsersRoutes(app: express.Express) {
             .set(allowPatch)
             .where(eq(allowedAccounts.emailHash, hashEmail(emailForAllow)));
         }
+      } else if (emailToProvision && existingPub) {
+        const effRole = ((pubPatch.roleLabel as RoleLabel) ||
+          (existingPub.roleLabel as RoleLabel) ||
+          'Consejero') as RoleLabel;
+        if (effRole === 'Presidente' && !userHasPermission(me, 'usuarios.asignar_presidencia')) {
+          const activePresidents = await db
+            .select({ uid: users.uid })
+            .from(users)
+            .where(and(eq(users.roleLabel, 'Presidente'), eq(users.active, true)));
+          if (activePresidents.length > 0) {
+            sendPermissionDenied(
+              res,
+              'usuarios.asignar_presidencia',
+              undefined,
+              'Solo Presidencia puede habilitar otra cuenta con cargo de Presidente.'
+            );
+            return;
+          }
+        }
+        const effTier = roleLabelToAccessTier(effRole);
+        const effCommId =
+          typeof pubPatch.commissionId === 'string'
+            ? pubPatch.commissionId
+            : existingPub.commissionId || '';
+        const effActive =
+          typeof pubPatch.active === 'boolean' ? pubPatch.active : existingPub.active;
+        const sec = await getSecurityRecord();
+        const emailH = hashEmail(emailToProvision);
+
+        await db
+          .insert(allowedAccounts)
+          .values({
+            emailHash: emailH,
+            email: emailToProvision,
+            active: effActive,
+            accessTier: effTier,
+            roleLabel: effRole,
+            commissionId: effCommId,
+            affiliationType: normalizeAffiliationType(
+              pubPatch.affiliationType ?? existingPub.affiliationType
+            ),
+            affiliationName: String(pubPatch.affiliationName ?? existingPub.affiliationName ?? ''),
+            accountProvisioned: true,
+            mustChangePassword: true,
+          })
+          .onConflictDoUpdate({
+            target: allowedAccounts.emailHash,
+            set: {
+              active: effActive,
+              accessTier: effTier,
+              roleLabel: effRole,
+              commissionId: effCommId,
+              accountProvisioned: true,
+              updatedAt: new Date(),
+            },
+          });
+
+        await db
+          .insert(users)
+          .values({
+            uid: targetUid,
+            email: emailToProvision,
+            passwordHash: sec.initialPasswordHash,
+            phone: String(pubPatch.phone ?? existingPub.phone ?? ''),
+            accessTier: effTier,
+            roleLabel: effRole,
+            commissionId: effCommId,
+            active: effActive,
+            verificado: Boolean(pubPatch.verificado ?? existingPub.verificado),
+            verificadoAt: String(pubPatch.verificadoAt ?? existingPub.verificadoAt ?? ''),
+            cargoDeclarado: existingPub.cargoDeclarado || effRole,
+            mustChangePassword: true,
+          })
+          .onConflictDoNothing();
+
+        await logServerAudit(
+          me,
+          `Habilitó acceso al portal (${effRole})`,
+          'Usuarios y Mesa',
+          `${(pubPatch.fullName as string) || existingPub.fullName} (${emailToProvision})`
+        );
+      }
+
+      if (pubPatch.roleLabel === 'Presidente' && targetUid !== INITIAL_PRESIDENT_BOOTSTRAP_UID) {
+        const [[bootstrapPub], [bootstrapUser]] = await Promise.all([
+          db
+            .select()
+            .from(publicCouncilors)
+            .where(eq(publicCouncilors.uid, INITIAL_PRESIDENT_BOOTSTRAP_UID))
+            .limit(1),
+          db
+            .select({ uid: users.uid })
+            .from(users)
+            .where(eq(users.uid, INITIAL_PRESIDENT_BOOTSTRAP_UID))
+            .limit(1),
+        ]);
+        if (bootstrapPub && !bootstrapUser) {
+          const targetName =
+            (pubPatch.fullName as string) || existingPub?.fullName || 'Presidente CMJ';
+          await db
+            .update(roleTerms)
+            .set({
+              status: 'finalizado',
+              endDate: new Date().toISOString(),
+              handoverNotes: `Relevado por ${targetName} como Presidente.`,
+              updatedAt: new Date(),
+            })
+            .where(
+              and(
+                eq(roleTerms.councilorUid, INITIAL_PRESIDENT_BOOTSTRAP_UID),
+                eq(roleTerms.status, 'vigente')
+              )
+            );
+          await db
+            .delete(publicCouncilors)
+            .where(eq(publicCouncilors.uid, INITIAL_PRESIDENT_BOOTSTRAP_UID));
+        }
+      }
+
+      if (typeof pubPatch.fullName === 'string' && pubPatch.fullName) {
+        await db
+          .update(roleTerms)
+          .set({ councilorName: pubPatch.fullName, updatedAt: new Date() })
+          .where(and(eq(roleTerms.councilorUid, targetUid), eq(roleTerms.status, 'vigente')));
       }
 
       await syncUserChatMemberships(targetUid);
+      await bootstrapInitialRoleTermsIfEmpty();
 
       res.json({ ok: true });
     } catch (error) {
@@ -996,6 +1266,16 @@ export function registerMediaAndUsersRoutes(app: express.Express) {
         .set({ coordinatorUid: '', coordinatorName: 'Por asignar', updatedAt: new Date() })
         .where(eq(commissions.coordinatorUid, targetUid));
       await db.delete(grantedPermissions).where(eq(grantedPermissions.userUid, targetUid));
+
+      await db
+        .update(roleTerms)
+        .set({
+          status: 'finalizado',
+          endDate: new Date().toISOString(),
+          handoverNotes: 'Registro retirado del directorio oficial.',
+          updatedAt: new Date(),
+        })
+        .where(and(eq(roleTerms.councilorUid, targetUid), eq(roleTerms.status, 'vigente')));
 
       if (existingUser) {
         await db

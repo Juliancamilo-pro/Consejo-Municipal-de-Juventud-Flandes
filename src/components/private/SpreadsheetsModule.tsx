@@ -80,6 +80,15 @@ export function SpreadsheetsModule({
   const canImport = can('planillas.importar');
   const canEditDirectory = can('usuarios.editar');
   const canAssignPresidency = can('usuarios.asignar_presidencia');
+  const hasActivePresAccount = useMemo(
+    () =>
+      privateCouncilors.some((p) => p.roleLabel === 'Presidente' && p.active) ||
+      publicCouncilors.some(
+        (p) => p.roleLabel === 'Presidente' && p.active && p.uid !== 'uid_presidente_bootstrap'
+      ),
+    [privateCouncilors, publicCouncilors]
+  );
+  const canSelectPresidente = canAssignPresidency || !hasActivePresAccount;
   const [tab, setTab] = useState<SheetTab>('asistencia');
   const [commFilter, setCommFilter] = useState('todas');
   const [search, setSearch] = useState('');
@@ -1087,7 +1096,11 @@ export function SpreadsheetsModule({
                           </td>
                           <td className="p-1.5 border border-slate-200 dark:border-slate-800">
                             <select
-                              disabled={!canEditDirectory || c.uid === uid}
+                              disabled={
+                                !canEditDirectory ||
+                                c.uid === uid ||
+                                (c.roleLabel === 'Presidente' && !canSelectPresidente)
+                              }
                               value={draft.roleLabel}
                               onChange={(e) =>
                                 setDraftEdits((prev) => ({
@@ -1095,14 +1108,16 @@ export function SpreadsheetsModule({
                                   [c.id]: { ...draft, roleLabel: e.target.value as RoleLabel },
                                 }))
                               }
-                              className="rounded px-2 py-1 bg-transparent"
+                              className="rounded px-2 py-1 bg-transparent disabled:opacity-60"
                             >
                               <option value="Consejero">Consejero</option>
-                              {(canAssignPresidency || c.roleLabel === 'Presidente') && (
+                              <option value="Consejero Departamental">Consejero Departamental</option>
+                              {(canSelectPresidente || c.roleLabel === 'Presidente') && (
                                 <option value="Presidente">Presidente</option>
                               )}
                               <option value="Vicepresidente">Vicepresidente</option>
                               <option value="Secretario">Secretario</option>
+                              <option value="Administrador técnico">Administrador técnico</option>
                             </select>
                           </td>
                           <td className="p-1.5 border border-slate-200 dark:border-slate-800">

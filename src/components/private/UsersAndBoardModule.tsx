@@ -161,6 +161,15 @@ export function UsersAndBoardModule({
   const canRotateSecurity = can('usuarios.credenciales_rotar');
   const canPurgeSamples = can('usuarios.purgar_ejemplos');
   const canExportUsers = can('planillas.exportar') || can('usuarios.ver');
+  const hasActivePresAccount = useMemo(
+    () =>
+      privateCouncilors.some((p) => p.roleLabel === 'Presidente' && p.active) ||
+      publicCouncilors.some(
+        (p) => p.roleLabel === 'Presidente' && p.active && p.uid !== 'uid_presidente_bootstrap'
+      ),
+    [privateCouncilors, publicCouncilors]
+  );
+  const canSelectPresidente = canAssignPres || !hasActivePresAccount;
 
   const toggleSort = (field: SortField) => {
     if (sortField === field) {
@@ -813,7 +822,7 @@ export function UsersAndBoardModule({
             >
               <option value="Consejero">Consejero</option>
               <option value="Consejero Departamental">Consejero Departamental</option>
-              {canAssignPres && <option value="Presidente">Presidente</option>}
+              {canSelectPresidente && <option value="Presidente">Presidente</option>}
               <option value="Vicepresidente">Vicepresidente</option>
               <option value="Secretario">Secretario</option>
               <option value="Administrador técnico">Administrador técnico</option>
@@ -1087,13 +1096,13 @@ export function UsersAndBoardModule({
                       <div className="grid grid-cols-2 gap-2">
                         <select
                           value={editRole}
-                          disabled={pub.uid === uid || (pub.roleLabel === 'Presidente' && !canAssignPres)}
+                          disabled={pub.uid === uid || (pub.roleLabel === 'Presidente' && !canSelectPresidente)}
                           onChange={(e) => setEditRole(e.target.value as RoleLabel)}
                           className="min-h-[40px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-xs disabled:opacity-60"
                         >
                           <option value="Consejero">Consejero</option>
                           <option value="Consejero Departamental">Consejero Departamental</option>
-                          {(canAssignPres || pub.roleLabel === 'Presidente') && (
+                          {(canSelectPresidente || pub.roleLabel === 'Presidente') && (
                             <option value="Presidente">Presidente</option>
                           )}
                           <option value="Vicepresidente">Vicepresidente</option>
@@ -1377,13 +1386,13 @@ export function UsersAndBoardModule({
                       {isEditing ? (
                         <select
                           value={editRole}
-                          disabled={pub.uid === uid || (pub.roleLabel === 'Presidente' && !canAssignPres)}
+                          disabled={pub.uid === uid || (pub.roleLabel === 'Presidente' && !canSelectPresidente)}
                           onChange={(e) => setEditRole(e.target.value as RoleLabel)}
                           className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-xs disabled:opacity-60"
                         >
                           <option value="Consejero">Consejero</option>
                           <option value="Consejero Departamental">Consejero Departamental</option>
-                          {(canAssignPres || pub.roleLabel === 'Presidente') && (
+                          {(canSelectPresidente || pub.roleLabel === 'Presidente') && (
                             <option value="Presidente">Presidente</option>
                           )}
                           <option value="Vicepresidente">Vicepresidente</option>

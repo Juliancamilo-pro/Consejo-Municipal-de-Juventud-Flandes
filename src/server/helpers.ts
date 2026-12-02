@@ -4,6 +4,7 @@ import { and, desc, eq } from 'drizzle-orm';
 import { db, ensureDatabaseTables } from '../db/index.ts';
 import {
   actas,
+  allowedAccounts,
   attendanceHistory,
   attendanceRecords,
   auditLogs,
@@ -49,6 +50,7 @@ import {
 import { ensureCitizenPortalConfig } from './services/citizenConfig.ts';
 import {
   getInitialSecurityHashesFromEnvOrDefaults,
+  hashEmail,
   hasEnvSessionSecret,
   isLeadershipTier,
   setRuntimeSessionSecret,
@@ -76,6 +78,8 @@ import type {
 
 export const COOKIE_NAME = 'cmj_session';
 export const CITIZEN_COOKIE_NAME = 'cmj_citizen_session';
+export const INITIAL_PRESIDENT_BOOTSTRAP_UID = 'uid_presidente_bootstrap';
+export const INITIAL_PRESIDENT_NAME = 'Juan Felipe Diaz Martinez';
 
 export const STRUCTURAL_COMMISSIONS_BASE = [
   {
@@ -717,6 +721,152 @@ export async function ensureMinimalStructure() {
                 .where(eq(publicCouncilors.uid, u.uid));
             }
           }
+        }
+      }
+
+      const [presUsers, presPubs, presTerms] = await Promise.all([
+        db.select({ uid: users.uid }).from(users).where(eq(users.roleLabel, 'Presidente')).limit(1),
+        db
+          .select()
+          .from(publicCouncilors)
+          .where(eq(publicCouncilors.roleLabel, 'Presidente')),
+        db.select().from(roleTerms).where(eq(roleTerms.roleLabel, 'Presidente')),
+      ]);
+
+      const hasNonBootstrapPresTerm = presTerms.some((t) => t.id !== 'term_presidente_bootstrap');
+
+      if (presUsers.length === 0 && !hasNonBootstrapPresTerm) {
+        const currentPubs = await db.select().from(publicCouncilors);
+        const existingRealJuanFelipe = currentPubs.find(
+          (p) =>
+            p.uid !== INITIAL_PRESIDENT_BOOTSTRAP_UID &&
+            p.active &&
+            p.fullName.trim().toLowerCase() === INITIAL_PRESIDENT_NAME.toLowerCase()
+        );
+
+        const [realUser] = existingRealJuanFelipe
+          ? await db
+              .select()
+              .from(users)
+              .where(eq(users.uid, existingRealJuanFelipe.uid))
+              .limit(1)
+          : [];
+
+        const nowIso = new Date().toISOString();
+
+        if (existingRealJuanFelipe && realUser) {
+          const verAt = realUser.verificadoAt || existingRealJuanFelipe.verificadoAt || nowIso;
+          await db
+            .update(users)
+            .set({
+              roleLabel: 'Presidente',
+              accessTier: 'tier_1_pres',
+              verificado: true,
+              verificadoAt: verAt,
+              cargoDeclarado: realUser.cargoDeclarado || 'Presidente',
+              updatedAt: new Date(),
+            })
+            .where(eq(users.uid, realUser.uid));
+
+          await db
+            .update(allowedAccounts)
+            .set({
+              roleLabel: 'Presidente',
+              accessTier: 'tier_1_pres',
+              updatedAt: new Date(),
+            })
+            .where(eq(allowedAccounts.emailHash, hashEmail(realUser.email)));
+
+          await db
+            .update(publicCouncilors)
+            .set({
+              roleLabel: 'Presidente',
+              displayOrder: 1,
+              verificado: true,
+              verificadoAt: verAt,
+              cargoDeclarado: existingRealJuanFelipe.cargoDeclarado || 'Presidente',
+              updatedAt: new Date(),
+            })
+            .where(eq(publicCouncilors.uid, realUser.uid));
+
+          const existingBootstrapTerm = presTerms.find(
+            (t) => t.id === 'term_presidente_bootstrap'
+          );
+          if (existingBootstrapTerm) {
+            await db
+              .update(roleTerms)
+              .set({
+                councilorUid: realUser.uid,
+                councilorName: existingRealJuanFelipe.fullName,
+                status: 'vigente',
+                updatedAt: new Date(),
+              })
+              .where(eq(roleTerms.id, 'term_presidente_bootstrap'));
+          } else {
+            await db
+              .insert(roleTerms)
+              .values({
+                id: 'term_presidente_bootstrap',
+                councilorUid: realUser.uid,
+                councilorName: existingRealJuanFelipe.fullName,
+                roleLabel: 'Presidente',
+                commissionId: '',
+                status: 'vigente',
+                startDate: nowIso,
+                endDate: '',
+                electedByVoteId: '',
+                previousTermId: '',
+                handoverNotes: 'Presidencia actual registrada en la plataforma CMJ.',
+                createdByUid: 'system',
+              })
+              .onConflictDoNothing();
+          }
+
+          await db
+            .delete(publicCouncilors)
+            .where(eq(publicCouncilors.uid, INITIAL_PRESIDENT_BOOTSTRAP_UID));
+        } else if (presPubs.length === 0 && presTerms.length === 0) {
+          await db
+            .insert(publicCouncilors)
+            .values({
+              id: INITIAL_PRESIDENT_BOOTSTRAP_UID,
+              uid: INITIAL_PRESIDENT_BOOTSTRAP_UID,
+              fullName: INITIAL_PRESIDENT_NAME,
+              roleLabel: 'Presidente',
+              commissionId: '',
+              commissionName: 'Mesa Directiva CMJ',
+              affiliationType: '',
+              affiliationName: '',
+              email: '',
+              phone: '',
+              bio: 'Presidente del Consejo Municipal de Juventudes de Flandes, Tolima.',
+              photoUrl: '',
+              storagePath: '',
+              active: true,
+              verificado: true,
+              verificadoAt: nowIso,
+              cargoDeclarado: 'Presidente',
+              displayOrder: 1,
+            })
+            .onConflictDoNothing();
+
+          await db
+            .insert(roleTerms)
+            .values({
+              id: 'term_presidente_bootstrap',
+              councilorUid: INITIAL_PRESIDENT_BOOTSTRAP_UID,
+              councilorName: INITIAL_PRESIDENT_NAME,
+              roleLabel: 'Presidente',
+              commissionId: '',
+              status: 'vigente',
+              startDate: nowIso,
+              endDate: '',
+              electedByVoteId: '',
+              previousTermId: '',
+              handoverNotes: 'Presidencia actual registrada en la plataforma CMJ.',
+              createdByUid: 'system',
+            })
+            .onConflictDoNothing();
         }
       }
 
