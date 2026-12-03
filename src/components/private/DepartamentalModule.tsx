@@ -1,21 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import {
-  AlertTriangle,
   Building2,
-  CheckCircle2,
-  Download,
-  Edit3,
-  Eye,
   FileSpreadsheet,
-  FileText,
-  Globe,
   Lock,
   Plus,
-  Send,
-  ShieldAlert,
   ShieldCheck,
-  Trash2,
-  XCircle,
 } from 'lucide-react';
 import { ApiRequestError, apiRequest } from '../../lib/apiClient';
 import { exportStyledWorkbook } from '../../lib/excelExport';
@@ -26,59 +15,31 @@ import type {
   DeptInterlocutionReport,
   DeptOversightRecord,
   DeptProposal,
-  DeptPublicationStatus,
   PublicCouncilor,
   RoleLabel,
   RoleTerm,
 } from '../../types/cmj';
-import { MediaUploader, type UploadedFileInfo } from '../MediaUploader';
 import { useToast } from '../ToastProvider';
-import { EmptyState } from '../ui/AnimatedPrimitives';
-import { ConfirmDialog, DataToolbar, ResponsiveModal } from '../ui/DataTableUI';
+import { ConfirmDialog, DataToolbar } from '../ui/DataTableUI';
 import { PermissionDeniedBanner, usePermissions } from './PermissionGate';
-
-type DeptTab = 'propuestas' | 'veeduria' | 'informes' | 'aprobaciones';
-type DeptKind = 'proposals' | 'oversight' | 'reports';
-
-const PUB_STATUS_META: Record<DeptPublicationStatus, { label: string; cls: string }> = {
-  privado: {
-    label: 'Privado interno',
-    cls: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
-  },
-  pendiente_presidencia: {
-    label: 'Pendiente Presidencia',
-    cls: 'bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300',
-  },
-  publicado: {
-    label: 'Publicado en Portal',
-    cls: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300',
-  },
-  rechazado: {
-    label: 'Devuelto por Presidencia',
-    cls: 'bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300',
-  },
-};
-
-const PROPOSAL_STATUS_LABELS: Record<DeptProposal['status'], string> = {
-  borrador: 'Borrador',
-  radicada: 'Radicada',
-  en_concertacion: 'En concertación',
-  aprobada: 'Aprobada / Acogida',
-  archivada: 'Archivada',
-};
-
-const OVERSIGHT_STATUS_LABELS: Record<DeptOversightRecord['status'], string> = {
-  en_seguimiento: 'En seguimiento',
-  alerta: 'Alerta temprana',
-  subsanada: 'Subsanada',
-  cerrada: 'Cerrada',
-};
-
-const RISK_LABELS: Record<DeptOversightRecord['riskLevel'], { label: string; cls: string }> = {
-  bajo: { label: 'Riesgo bajo', cls: 'text-emerald-700 dark:text-emerald-400' },
-  medio: { label: 'Riesgo medio', cls: 'text-amber-700 dark:text-amber-400' },
-  alto: { label: 'Riesgo alto', cls: 'text-rose-600 dark:text-rose-400' },
-};
+import { ShareToChatModal, type ShareToChatTarget } from './shared/ShareToChatModal';
+import {
+  DeptApprovalsTab,
+  type PendingDeptApprovalItem,
+} from './departamental/DeptApprovalsTab';
+import { DeptModals } from './departamental/DeptModals';
+import { DeptOversightTab } from './departamental/DeptOversightTab';
+import { DeptOverviewPanel } from './departamental/DeptOverviewPanel';
+import { DeptProposalsTab } from './departamental/DeptProposalsTab';
+import { DeptReportsTab } from './departamental/DeptReportsTab';
+import {
+  OVERSIGHT_STATUS_LABELS,
+  PROPOSAL_STATUS_LABELS,
+  PUB_STATUS_META,
+  RISK_LABELS,
+  type DeptKind,
+  type DeptTab,
+} from './departamental/deptShared';
 
 export function DepartamentalModule({
   uid,
@@ -109,14 +70,15 @@ export function DepartamentalModule({
   const canManageOversight = can('departamental.veeduria_gestionar');
   const canManageReports = can('departamental.informes_gestionar');
   const canApprovePublish = can('departamental.publicacion_aprobar');
-
+  const canShareChat = can('chat.usar');
   const isLeadership = ['Presidente', 'Vicepresidente', 'Secretario'].includes(actorRoleLabel);
 
-  const [tab, setTab] = useState<DeptTab>('propuestas');
+  const [tab, setTab] = useState<DeptTab>('resumen');
   const [search, setSearch] = useState('');
   const [exporting, setExporting] = useState(false);
+  const [shareTarget, setShareTarget] = useState<ShareToChatTarget | null>(null);
 
-  // Modal / Form Propuestas
+  // Propuestas
   const [proposalFormOpen, setProposalFormOpen] = useState(false);
   const [editingProposal, setEditingProposal] = useState<DeptProposal | null>(null);
   const [propTitle, setPropTitle] = useState('');
@@ -131,7 +93,7 @@ export function DepartamentalModule({
   const [propRequestPub, setPropRequestPub] = useState(false);
   const [savingProp, setSavingProp] = useState(false);
 
-  // Modal / Form Veeduría
+  // Veeduría
   const [oversightFormOpen, setOversightFormOpen] = useState(false);
   const [editingOversight, setEditingOversight] = useState<DeptOversightRecord | null>(null);
   const [ovTitle, setOvTitle] = useState('');
@@ -147,7 +109,7 @@ export function DepartamentalModule({
   const [ovRequestPub, setOvRequestPub] = useState(false);
   const [savingOv, setSavingOv] = useState(false);
 
-  // Modal / Form Informes
+  // Informes
   const [reportFormOpen, setReportFormOpen] = useState(false);
   const [editingReport, setEditingReport] = useState<DeptInterlocutionReport | null>(null);
   const [repTitle, setRepTitle] = useState('');
@@ -163,7 +125,6 @@ export function DepartamentalModule({
   const [repRequestPub, setRepRequestPub] = useState(false);
   const [savingRep, setSavingRep] = useState(false);
 
-  // Eliminar
   const [deleteTarget, setDeleteTarget] = useState<{
     kind: DeptKind;
     id: string;
@@ -171,7 +132,6 @@ export function DepartamentalModule({
   } | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  // Decisión de Presidencia (Rechazo con motivo obligatorio)
   const [rejectTarget, setRejectTarget] = useState<{
     kind: DeptKind;
     id: string;
@@ -180,22 +140,11 @@ export function DepartamentalModule({
   const [rejectReason, setRejectReason] = useState('');
   const [decidingPubId, setDecidingPubId] = useState<string | null>(null);
 
-  const isDirty =
-    proposalFormOpen || oversightFormOpen || reportFormOpen || Boolean(rejectTarget);
+  const isDirty = proposalFormOpen || oversightFormOpen || reportFormOpen || Boolean(rejectTarget);
   useUnsavedChangesGuard('departamental-editor', isDirty);
 
-  const pendingApprovals = useMemo(() => {
-    const items: {
-      kind: DeptKind;
-      kindLabel: string;
-      id: string;
-      title: string;
-      authorName: string;
-      detail: string;
-      subtitle: string;
-      fileUrl?: string;
-      fileName?: string;
-    }[] = [];
+  const pendingApprovals = useMemo<PendingDeptApprovalItem[]>(() => {
+    const items: PendingDeptApprovalItem[] = [];
     deptProposals
       .filter((p) => p.publicationStatus === 'pendiente_presidencia')
       .forEach((p) =>
@@ -288,7 +237,6 @@ export function DepartamentalModule({
     );
   }
 
-  // Helpers abrir modales
   const openCreateProposal = () => {
     setEditingProposal(null);
     setPropTitle('');
@@ -383,7 +331,6 @@ export function DepartamentalModule({
     setReportFormOpen(true);
   };
 
-  // Submits
   const handleSaveProposal = async (e: React.FormEvent) => {
     e.preventDefault();
     if (propTitle.trim().length < 4 || propEntity.trim().length < 3 || propSummary.trim().length < 10) {
@@ -411,10 +358,7 @@ export function DepartamentalModule({
         });
         showToast('Propuesta actualizada', 'success');
       } else {
-        await apiRequest('/api/departamental/proposals', {
-          method: 'POST',
-          body: payload,
-        });
+        await apiRequest('/api/departamental/proposals', { method: 'POST', body: payload });
         showToast(
           propRequestPub
             ? 'Propuesta guardada y enviada a Presidencia para publicación'
@@ -438,7 +382,10 @@ export function DepartamentalModule({
       ovPolicy.trim().length < 3 ||
       ovFindings.trim().length < 10
     ) {
-      showToast('Completa título, entidad vigilada, política/plan y hallazgos (mín. 10 caracteres)', 'error');
+      showToast(
+        'Completa título, entidad vigilada, política/plan y hallazgos (mín. 10 caracteres)',
+        'error'
+      );
       return;
     }
     setSavingOv(true);
@@ -463,10 +410,7 @@ export function DepartamentalModule({
         });
         showToast('Registro de veeduría actualizado', 'success');
       } else {
-        await apiRequest('/api/departamental/oversight', {
-          method: 'POST',
-          body: payload,
-        });
+        await apiRequest('/api/departamental/oversight', { method: 'POST', body: payload });
         showToast(
           ovRequestPub
             ? 'Veeduría guardada y enviada a Presidencia para publicación'
@@ -510,10 +454,7 @@ export function DepartamentalModule({
         });
         showToast('Informe actualizado', 'success');
       } else {
-        await apiRequest('/api/departamental/reports', {
-          method: 'POST',
-          body: payload,
-        });
+        await apiRequest('/api/departamental/reports', { method: 'POST', body: payload });
         showToast(
           repRequestPub
             ? 'Informe guardado y enviado a Presidencia para publicación'
@@ -568,10 +509,7 @@ export function DepartamentalModule({
       setRejectTarget(null);
       setRejectReason('');
     } catch (err) {
-      showToast(
-        err instanceof ApiRequestError ? err.message : 'Error al procesar decisión',
-        'error'
-      );
+      showToast(err instanceof ApiRequestError ? err.message : 'Error al procesar decisión', 'error');
     } finally {
       setDecidingPubId(null);
     }
@@ -602,12 +540,7 @@ export function DepartamentalModule({
         reportTitle: 'Gestión e Interlocución Departamental · Tolima',
         moduleName: 'Gestión Departamental',
         generatedBy: actorName,
-        signatures: {
-          scope: 'cmj',
-          roleTerms,
-          publicCouncilors,
-          commissions,
-        },
+        signatures: { scope: 'cmj', roleTerms, publicCouncilors, commissions },
         sheets: [
           {
             name: 'Propuestas',
@@ -681,7 +614,6 @@ export function DepartamentalModule({
 
   return (
     <div className="space-y-6">
-      {/* Encabezado */}
       <div className="cmj-card p-6 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1 min-w-0">
@@ -705,7 +637,7 @@ export function DepartamentalModule({
               {exporting ? 'Generando...' : 'Exportar Excel'}
             </button>
 
-            {tab === 'propuestas' && canCreateProposal && (
+            {canCreateProposal && (tab === 'propuestas' || tab === 'resumen') && (
               <button
                 type="button"
                 onClick={openCreateProposal}
@@ -735,21 +667,20 @@ export function DepartamentalModule({
           </div>
         </div>
 
-        {/* Regla de visibilidad */}
         <div className="rounded-2xl border border-purple-200/80 dark:border-purple-900/50 bg-purple-50/60 dark:bg-purple-950/20 px-4 py-3 text-xs text-purple-900 dark:text-purple-200 flex items-start gap-2.5">
           <Lock className="h-4 w-4 shrink-0 mt-0.5 text-purple-700 dark:text-purple-400" />
           <p className="leading-relaxed">
-            <strong>Control de publicación ciudadana:</strong> Todo documento creado aquí permanece privado por defecto. Solo <strong>Presidencia</strong> puede autorizar su visibilidad en la sección pública de Transparencia.
+            <strong>Control de publicación ciudadana:</strong> Todo documento creado aquí permanece privado por defecto. Solo <strong>Presidencia</strong> puede autorizar su visibilidad en Transparencia.
           </p>
         </div>
 
-        {/* Pestañas */}
         <div className="flex flex-wrap gap-2 pt-1">
           {(
             [
+              { id: 'resumen', label: 'Tablero Ejecutivo' },
               { id: 'propuestas', label: `Propuestas (${deptProposals.length})` },
-              { id: 'veeduria', label: `Veeduría y Control (${deptOversight.length})` },
-              { id: 'informes', label: `Informes de Interlocución (${deptReports.length})` },
+              { id: 'veeduria', label: `Veeduría (${deptOversight.length})` },
+              { id: 'informes', label: `Informes (${deptReports.length})` },
             ] as { id: DeptTab; label: string }[]
           ).map((item) => (
             <button
@@ -782,7 +713,7 @@ export function DepartamentalModule({
           )}
         </div>
 
-        {tab !== 'aprobaciones' && (
+        {tab !== 'aprobaciones' && tab !== 'resumen' && (
           <DataToolbar
             search={search}
             onSearchChange={setSearch}
@@ -791,859 +722,189 @@ export function DepartamentalModule({
         )}
       </div>
 
-      {/* TAB 1: PROPUESTAS */}
+      {tab === 'resumen' && (
+        <DeptOverviewPanel
+          refreshSignature={`${deptProposals.length}-${deptOversight.length}-${deptReports.length}-${pendingApprovals.length}`}
+          canApprovePublish={canApprovePublish}
+          onSelectTab={setTab}
+        />
+      )}
+
       {tab === 'propuestas' && (
-        <div className="space-y-4">
-          {filteredProposals.length === 0 ? (
-            <div className="cmj-card p-6">
-              <EmptyState
-                icon={FileText}
-                title="No hay propuestas departamentales registradas"
-                description="Registra planes, programas o iniciativas de juventud dirigidas a la administración municipal o departamental."
-                actionLabel={canCreateProposal ? 'Crear primera propuesta' : undefined}
-                onAction={canCreateProposal ? openCreateProposal : undefined}
-              />
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              {filteredProposals.map((p) => {
-                const pubMeta = PUB_STATUS_META[p.publicationStatus];
-                const commName = commissions.find((c) => c.id === p.commissionId)?.name;
-                const canModify = canCreateProposal && (p.authorUid === uid || isLeadership || canApprovePublish);
-                return (
-                  <article
-                    key={p.id}
-                    className="cmj-card p-5 flex flex-col gap-3"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                      <span className="font-bold uppercase tracking-wider text-purple-700 dark:text-purple-400">
-                        {p.thematicAxis} · {PROPOSAL_STATUS_LABELS[p.status]}
-                      </span>
-                      <span className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 font-semibold ${pubMeta.cls}`}>
-                        {p.publicationStatus === 'publicado' ? <Globe className="h-3 w-3" /> : <Lock className="h-3 w-3" />}
-                        {pubMeta.label}
-                      </span>
-                    </div>
-
-                    <div>
-                      <h3 className="text-base font-bold text-slate-900 dark:text-white">{p.title}</h3>
-                      <p className="text-xs text-slate-500 mt-0.5">
-                        Destino: <strong className="text-slate-700 dark:text-slate-300">{p.targetEntity}</strong>
-                        {commName ? ` · ${commName}` : ''}
-                      </p>
-                    </div>
-
-                    <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-wrap">
-                      {p.summary}
-                    </p>
-
-                    {p.justification && (
-                      <div className="rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 p-3 text-[11px] text-slate-600 dark:text-slate-300">
-                        <strong className="text-slate-800 dark:text-slate-100">Impacto / Estrategia juvenil:</strong>{' '}
-                        {p.justification}
-                      </div>
-                    )}
-
-                    {p.publicationStatus === 'rechazado' && p.rejectionReason && (
-                      <div className="rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/30 px-3 py-2 text-[11px] text-rose-800 dark:text-rose-200">
-                        <strong>Observación Presidencia:</strong> {p.rejectionReason}
-                      </div>
-                    )}
-
-                    <div className="mt-auto pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <div className="flex items-center gap-2 text-[11px] text-slate-500 min-w-0">
-                        <span className="truncate">Por {p.authorName}</span>
-                        {p.attachmentUrl && (
-                          <a
-                            href={p.attachmentUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-400 hover:underline shrink-0"
-                          >
-                            <Download className="h-3 w-3" /> {p.attachmentName || 'Adjunto'}
-                          </a>
-                        )}
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {canModify &&
-                          (p.publicationStatus === 'privado' || p.publicationStatus === 'rechazado') && (
-                            <button
-                              type="button"
-                              onClick={() => handleRequestPublish('proposals', p.id)}
-                              className="min-h-[34px] inline-flex items-center gap-1 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50/60 dark:bg-emerald-950/30 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 cursor-pointer"
-                            >
-                              <Send className="h-3 w-3" /> Solicitar publicación
-                            </button>
-                          )}
-                        {canApprovePublish && p.publicationStatus === 'pendiente_presidencia' && (
-                          <button
-                            type="button"
-                            onClick={() => handlePublishDecision('proposals', p.id, 'aprobar')}
-                            className="min-h-[34px] inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer"
-                          >
-                            <CheckCircle2 className="h-3 w-3" /> Publicar
-                          </button>
-                        )}
-                        {canModify && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => openEditProposal(p)}
-                              aria-label={`Editar ${p.title}`}
-                              className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                            >
-                              <Edit3 className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setDeleteTarget({ kind: 'proposals', id: p.id, title: p.title })
-                              }
-                              aria-label={`Eliminar ${p.title}`}
-                              className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          )}
-        </div>
+        <DeptProposalsTab
+          uid={uid}
+          isLeadership={isLeadership}
+          canCreateProposal={canCreateProposal}
+          canApprovePublish={canApprovePublish}
+          canShareChat={canShareChat}
+          proposals={filteredProposals}
+          commissions={commissions}
+          onCreate={openCreateProposal}
+          onEdit={openEditProposal}
+          onDelete={(kind, id, title) => setDeleteTarget({ kind, id, title })}
+          onRequestPublish={handleRequestPublish}
+          onQuickApprove={(kind, id) => handlePublishDecision(kind, id, 'aprobar')}
+          onShareChat={(p) =>
+            setShareTarget({
+              entityType: 'departamental',
+              entityId: p.id,
+              title: p.title,
+              summary: `Propuesta a ${p.targetEntity} · ${p.thematicAxis}`,
+              linkModule: 'departamental',
+            })
+          }
+        />
       )}
 
-      {/* TAB 2: VEEDURÍA */}
       {tab === 'veeduria' && (
-        <div className="space-y-4">
-          {filteredOversight.length === 0 ? (
-            <div className="cmj-card p-6">
-              <EmptyState
-                icon={Eye}
-                title="No hay registros de veeduría juvenil"
-                description="Documenta el control social y seguimiento sobre políticas públicas, planes de desarrollo y programas para la juventud."
-                actionLabel={canManageOversight ? 'Registrar veeduría' : undefined}
-                onAction={canManageOversight ? openCreateOversight : undefined}
-              />
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              {filteredOversight.map((o) => {
-                const pubMeta = PUB_STATUS_META[o.publicationStatus];
-                const riskMeta = RISK_LABELS[o.riskLevel];
-                const canModify =
-                  canManageOversight && (o.authorUid === uid || isLeadership || canApprovePublish);
-                return (
-                  <article key={o.id} className="cmj-card p-5 flex flex-col gap-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                      <span className={`inline-flex items-center gap-1 font-bold uppercase ${riskMeta.cls}`}>
-                        <ShieldAlert className="h-3.5 w-3.5" />
-                        {riskMeta.label} · {OVERSIGHT_STATUS_LABELS[o.status]}
-                      </span>
-                      <span className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 font-semibold ${pubMeta.cls}`}>
-                        {pubMeta.label}
-                      </span>
-                    </div>
-
-                    <div>
-                      <h3 className="text-base font-bold text-slate-900 dark:text-white">{o.title}</h3>
-                      <p className="text-xs text-slate-500 mt-0.5">
-                        Entidad vigilada: <strong className="text-slate-700 dark:text-slate-300">{o.watchedEntity}</strong> · {o.policyOrPlan}
-                      </p>
-                    </div>
-
-                    <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-wrap">
-                      {o.findings}
-                    </p>
-
-                    {o.recommendations && (
-                      <div className="rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 p-3 text-[11px] text-slate-600 dark:text-slate-300">
-                        <strong className="text-slate-800 dark:text-slate-100">Recomendaciones:</strong>{' '}
-                        {o.recommendations}
-                      </div>
-                    )}
-
-                    {o.publicationStatus === 'rechazado' && o.rejectionReason && (
-                      <div className="rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/30 px-3 py-2 text-[11px] text-rose-800 dark:text-rose-200">
-                        <strong>Observación Presidencia:</strong> {o.rejectionReason}
-                      </div>
-                    )}
-
-                    <div className="mt-auto pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <div className="flex items-center gap-2 text-[11px] text-slate-500 min-w-0">
-                        <span className="truncate">Por {o.authorName}</span>
-                        {o.evidenceUrl && (
-                          <a
-                            href={o.evidenceUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-400 hover:underline shrink-0"
-                          >
-                            <Download className="h-3 w-3" /> {o.evidenceName || 'Evidencia'}
-                          </a>
-                        )}
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {canModify &&
-                          (o.publicationStatus === 'privado' || o.publicationStatus === 'rechazado') && (
-                            <button
-                              type="button"
-                              onClick={() => handleRequestPublish('oversight', o.id)}
-                              className="min-h-[34px] inline-flex items-center gap-1 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50/60 dark:bg-emerald-950/30 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 cursor-pointer"
-                            >
-                              <Send className="h-3 w-3" /> Solicitar publicación
-                            </button>
-                          )}
-                        {canApprovePublish && o.publicationStatus === 'pendiente_presidencia' && (
-                          <button
-                            type="button"
-                            onClick={() => handlePublishDecision('oversight', o.id, 'aprobar')}
-                            className="min-h-[34px] inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer"
-                          >
-                            <CheckCircle2 className="h-3 w-3" /> Publicar
-                          </button>
-                        )}
-                        {canModify && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => openEditOversight(o)}
-                              aria-label={`Editar ${o.title}`}
-                              className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                            >
-                              <Edit3 className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setDeleteTarget({ kind: 'oversight', id: o.id, title: o.title })
-                              }
-                              aria-label={`Eliminar ${o.title}`}
-                              className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          )}
-        </div>
+        <DeptOversightTab
+          uid={uid}
+          isLeadership={isLeadership}
+          canManageOversight={canManageOversight}
+          canApprovePublish={canApprovePublish}
+          canShareChat={canShareChat}
+          oversight={filteredOversight}
+          onCreate={openCreateOversight}
+          onEdit={openEditOversight}
+          onDelete={(kind, id, title) => setDeleteTarget({ kind, id, title })}
+          onRequestPublish={handleRequestPublish}
+          onQuickApprove={(kind, id) => handlePublishDecision(kind, id, 'aprobar')}
+          onShareChat={(o) =>
+            setShareTarget({
+              entityType: 'departamental',
+              entityId: o.id,
+              title: o.title,
+              summary: `Veeduría (${o.watchedEntity}) · ${RISK_LABELS[o.riskLevel].label}`,
+              linkModule: 'departamental',
+            })
+          }
+        />
       )}
 
-      {/* TAB 3: INFORMES */}
       {tab === 'informes' && (
-        <div className="space-y-4">
-          {filteredReports.length === 0 ? (
-            <div className="cmj-card p-6">
-              <EmptyState
-                icon={Building2}
-                title="No hay informes de interlocución departamental"
-                description="Documenta sesiones ante el Consejo Departamental de Juventud del Tolima, compromisos intermunicipales y estrategias de participación."
-                actionLabel={canManageReports ? 'Crear informe departamental' : undefined}
-                onAction={canManageReports ? openCreateReport : undefined}
-              />
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              {filteredReports.map((r) => {
-                const pubMeta = PUB_STATUS_META[r.publicationStatus];
-                const canModify =
-                  canManageReports && (r.authorUid === uid || isLeadership || canApprovePublish);
-                return (
-                  <article key={r.id} className="cmj-card p-5 flex flex-col gap-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                      <span className="font-bold uppercase tracking-wider text-purple-700 dark:text-purple-400">
-                        {r.reportPeriod} {r.sessionDate ? `· ${r.sessionDate}` : ''}
-                      </span>
-                      <span className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 font-semibold ${pubMeta.cls}`}>
-                        {pubMeta.label}
-                      </span>
-                    </div>
-
-                    <div>
-                      <h3 className="text-base font-bold text-slate-900 dark:text-white">{r.title}</h3>
-                      <p className="text-xs text-slate-500 mt-0.5">{r.departamentalSpace}</p>
-                    </div>
-
-                    <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-wrap">
-                      {r.summary}
-                    </p>
-
-                    {r.agreements && (
-                      <div className="rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 p-3 text-[11px] text-slate-600 dark:text-slate-300">
-                        <strong className="text-slate-800 dark:text-slate-100">Acuerdos alcanzados:</strong>{' '}
-                        {r.agreements}
-                      </div>
-                    )}
-
-                    {r.participationStrategies && (
-                      <div className="rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 p-3 text-[11px] text-slate-600 dark:text-slate-300">
-                        <strong className="text-slate-800 dark:text-slate-100">Estrategias de participación:</strong>{' '}
-                        {r.participationStrategies}
-                      </div>
-                    )}
-
-                    {r.publicationStatus === 'rechazado' && r.rejectionReason && (
-                      <div className="rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/30 px-3 py-2 text-[11px] text-rose-800 dark:text-rose-200">
-                        <strong>Observación Presidencia:</strong> {r.rejectionReason}
-                      </div>
-                    )}
-
-                    <div className="mt-auto pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <div className="flex items-center gap-2 text-[11px] text-slate-500 min-w-0">
-                        <span className="truncate">Por {r.authorName}</span>
-                        {r.attachmentUrl && (
-                          <a
-                            href={r.attachmentUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-400 hover:underline shrink-0"
-                          >
-                            <Download className="h-3 w-3" /> {r.attachmentName || 'Informe'}
-                          </a>
-                        )}
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {canModify &&
-                          (r.publicationStatus === 'privado' || r.publicationStatus === 'rechazado') && (
-                            <button
-                              type="button"
-                              onClick={() => handleRequestPublish('reports', r.id)}
-                              className="min-h-[34px] inline-flex items-center gap-1 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50/60 dark:bg-emerald-950/30 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 cursor-pointer"
-                            >
-                              <Send className="h-3 w-3" /> Solicitar publicación
-                            </button>
-                          )}
-                        {canApprovePublish && r.publicationStatus === 'pendiente_presidencia' && (
-                          <button
-                            type="button"
-                            onClick={() => handlePublishDecision('reports', r.id, 'aprobar')}
-                            className="min-h-[34px] inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer"
-                          >
-                            <CheckCircle2 className="h-3 w-3" /> Publicar
-                          </button>
-                        )}
-                        {canModify && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => openEditReport(r)}
-                              aria-label={`Editar ${r.title}`}
-                              className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                            >
-                              <Edit3 className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setDeleteTarget({ kind: 'reports', id: r.id, title: r.title })
-                              }
-                              aria-label={`Eliminar ${r.title}`}
-                              className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          )}
-        </div>
+        <DeptReportsTab
+          uid={uid}
+          isLeadership={isLeadership}
+          canManageReports={canManageReports}
+          canApprovePublish={canApprovePublish}
+          canShareChat={canShareChat}
+          reports={filteredReports}
+          onCreate={openCreateReport}
+          onEdit={openEditReport}
+          onDelete={(kind, id, title) => setDeleteTarget({ kind, id, title })}
+          onRequestPublish={handleRequestPublish}
+          onQuickApprove={(kind, id) => handlePublishDecision(kind, id, 'aprobar')}
+          onShareChat={(r) =>
+            setShareTarget({
+              entityType: 'departamental',
+              entityId: r.id,
+              title: r.title,
+              summary: `Informe ${r.reportPeriod} · ${r.departamentalSpace}`,
+              linkModule: 'departamental',
+            })
+          }
+        />
       )}
 
-      {/* TAB 4: BANDEJA PRESIDENCIA */}
       {tab === 'aprobaciones' && canApprovePublish && (
-        <div className="cmj-card p-6 space-y-4">
-          <div className="flex items-center gap-2">
-            <ShieldCheck className="h-5 w-5 text-emerald-700 dark:text-emerald-400" />
-            <div>
-              <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                Bandeja de Publicación Ciudadana (Exclusivo Presidencia)
-              </h3>
-              <p className="text-xs text-slate-500">
-                Revisa las propuestas, veedurías e informes departamentales antes de habilitar su visibilidad en Transparencia.
-              </p>
-            </div>
-          </div>
-
-          {pendingApprovals.length === 0 ? (
-            <EmptyState
-              icon={CheckCircle2}
-              title="Sin publicaciones departamentales pendientes"
-              description="Cuando el Consejero Departamental solicite publicar un registro en el portal público, aparecerá aquí para tu autorización."
-            />
-          ) : (
-            <div className="space-y-3">
-              {pendingApprovals.map((item) => (
-                <div
-                  key={`${item.kind}-${item.id}`}
-                  className="rounded-2xl border border-amber-200 dark:border-amber-900/50 bg-amber-50/40 dark:bg-slate-950 p-4 space-y-3"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <span className="text-[11px] font-bold uppercase text-amber-800 dark:text-amber-300">
-                        {item.kindLabel} · Solicitado por {item.authorName}
-                      </span>
-                      <h4 className="text-sm font-bold text-slate-900 dark:text-white mt-0.5">
-                        {item.title}
-                      </h4>
-                      <p className="text-xs text-slate-500">{item.subtitle}</p>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        disabled={decidingPubId === item.id}
-                        onClick={() => handlePublishDecision(item.kind, item.id, 'aprobar')}
-                        className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3.5 py-1.5 text-xs font-semibold text-white cursor-pointer disabled:opacity-60 whitespace-nowrap"
-                      >
-                        <CheckCircle2 className="h-3.5 w-3.5" /> Aprobar y publicar
-                      </button>
-                      <button
-                        type="button"
-                        disabled={decidingPubId === item.id}
-                        onClick={() => {
-                          setRejectTarget({ kind: item.kind, id: item.id, title: item.title });
-                          setRejectReason('');
-                        }}
-                        className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-rose-200 dark:border-rose-900 px-3.5 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer disabled:opacity-60 whitespace-nowrap"
-                      >
-                        <XCircle className="h-3.5 w-3.5" /> Devolver
-                      </button>
-                    </div>
-                  </div>
-                  <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed whitespace-pre-wrap">
-                    {item.detail}
-                  </p>
-                  {item.fileUrl && (
-                    <a
-                      href={item.fileUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline"
-                    >
-                      <Download className="h-3.5 w-3.5" /> Ver adjunto ({item.fileName || 'Archivo'})
-                    </a>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+        <DeptApprovalsTab
+          pendingApprovals={pendingApprovals}
+          decidingPubId={decidingPubId}
+          onApprove={(kind, id) => handlePublishDecision(kind, id, 'aprobar')}
+          onOpenReject={(item) => {
+            setRejectTarget({ kind: item.kind, id: item.id, title: item.title });
+            setRejectReason('');
+          }}
+        />
       )}
 
-      {/* Modal Crear/Editar Propuesta */}
-      <ResponsiveModal
-        open={proposalFormOpen}
-        onClose={() => setProposalFormOpen(false)}
-        title={editingProposal ? 'Editar Propuesta Departamental' : 'Nueva Propuesta ante Administración'}
-        subtitle="Mecanismo de interlocución y concertación juvenil (Ley 1622 / Ley 1885)"
-        maxWidthClass="sm:max-w-xl"
-      >
-        <form onSubmit={handleSaveProposal} className="space-y-3.5">
-          <input
-            type="text"
-            required
-            value={propTitle}
-            onChange={(e) => setPropTitle(e.target.value)}
-            placeholder="Título de la propuesta *"
-            className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-sm"
-          />
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <input
-              type="text"
-              required
-              value={propEntity}
-              onChange={(e) => setPropEntity(e.target.value)}
-              placeholder="Entidad destinataria *"
-              className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-xs"
-            />
-            <input
-              type="text"
-              value={propAxis}
-              onChange={(e) => setPropAxis(e.target.value)}
-              placeholder="Eje temático"
-              className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-xs"
-            />
-            <select
-              value={propCommId}
-              onChange={(e) => setPropCommId(e.target.value)}
-              aria-label="Comisión vinculada"
-              className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
-            >
-              <option value="">Transversal (sin comisión específica)</option>
-              {commissions.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-            <select
-              value={propStatus}
-              onChange={(e) => setPropStatus(e.target.value as DeptProposal['status'])}
-              aria-label="Estado de la propuesta"
-              className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
-            >
-              {Object.entries(PROPOSAL_STATUS_LABELS).map(([k, label]) => (
-                <option key={k} value={k}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </div>
-          <textarea
-            rows={3}
-            required
-            value={propSummary}
-            onChange={(e) => setPropSummary(e.target.value)}
-            placeholder="Descripción del plan o programa propuesto (mín. 10 caracteres) *"
-            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-xs"
-          />
-          <textarea
-            rows={2}
-            value={propJustification}
-            onChange={(e) => setPropJustification(e.target.value)}
-            placeholder="Estrategia de participación juvenil e impacto esperado..."
-            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-xs"
-          />
-          <MediaUploader
-            storageFolder="departamental/proposals"
-            label="Adjuntar documento soporte (PDF / DOCX opcional)"
-            onUploaded={(files: UploadedFileInfo[]) => {
-              if (files[0]) {
-                setPropFileUrl(files[0].url);
-                setPropFileName(files[0].fileName);
-              }
-            }}
-          />
-          {!editingProposal && (
-            <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={propRequestPub}
-                onChange={(e) => setPropRequestPub(e.target.checked)}
-              />
-              <span>Solicitar autorización de Presidencia para publicar en Transparencia</span>
-            </label>
-          )}
-          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={() => setProposalFormOpen(false)}
-              className="min-h-[42px] sm:min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2 text-xs font-semibold cursor-pointer"
-            >
-              Cancelar
-            </button>
-            <button
-              type="submit"
-              disabled={savingProp}
-              className="min-h-[42px] sm:min-h-[38px] rounded-xl bg-emerald-700 hover:bg-emerald-800 px-4 py-2 text-xs font-semibold text-white cursor-pointer disabled:opacity-60"
-            >
-              {savingProp ? 'Guardando...' : editingProposal ? 'Guardar cambios' : 'Registrar propuesta'}
-            </button>
-          </div>
-        </form>
-      </ResponsiveModal>
+      <DeptModals
+        commissions={commissions}
+        proposalFormOpen={proposalFormOpen}
+        onCloseProposal={() => setProposalFormOpen(false)}
+        editingProposal={editingProposal}
+        propTitle={propTitle}
+        setPropTitle={setPropTitle}
+        propEntity={propEntity}
+        setPropEntity={setPropEntity}
+        propAxis={propAxis}
+        setPropAxis={setPropAxis}
+        propCommId={propCommId}
+        setPropCommId={setPropCommId}
+        propStatus={propStatus}
+        setPropStatus={setPropStatus}
+        propSummary={propSummary}
+        setPropSummary={setPropSummary}
+        propJustification={propJustification}
+        setPropJustification={setPropJustification}
+        setPropFileUrl={setPropFileUrl}
+        setPropFileName={setPropFileName}
+        propRequestPub={propRequestPub}
+        setPropRequestPub={setPropRequestPub}
+        savingProp={savingProp}
+        onSaveProposal={handleSaveProposal}
+        oversightFormOpen={oversightFormOpen}
+        onCloseOversight={() => setOversightFormOpen(false)}
+        editingOversight={editingOversight}
+        ovTitle={ovTitle}
+        setOvTitle={setOvTitle}
+        ovEntity={ovEntity}
+        setOvEntity={setOvEntity}
+        ovPolicy={ovPolicy}
+        setOvPolicy={setOvPolicy}
+        ovCommId={ovCommId}
+        setOvCommId={setOvCommId}
+        ovRisk={ovRisk}
+        setOvRisk={setOvRisk}
+        ovStatus={ovStatus}
+        setOvStatus={setOvStatus}
+        ovFindings={ovFindings}
+        setOvFindings={setOvFindings}
+        ovRecommendations={ovRecommendations}
+        setOvRecommendations={setOvRecommendations}
+        setOvFileUrl={setOvFileUrl}
+        setOvFileName={setOvFileName}
+        ovRequestPub={ovRequestPub}
+        setOvRequestPub={setOvRequestPub}
+        savingOv={savingOv}
+        onSaveOversight={handleSaveOversight}
+        reportFormOpen={reportFormOpen}
+        onCloseReport={() => setReportFormOpen(false)}
+        editingReport={editingReport}
+        repTitle={repTitle}
+        setRepTitle={setRepTitle}
+        repPeriod={repPeriod}
+        setRepPeriod={setRepPeriod}
+        repDate={repDate}
+        setRepDate={setRepDate}
+        repSpace={repSpace}
+        setRepSpace={setRepSpace}
+        repCommId={repCommId}
+        setRepCommId={setRepCommId}
+        repSummary={repSummary}
+        setRepSummary={setRepSummary}
+        repAgreements={repAgreements}
+        setRepAgreements={setRepAgreements}
+        repStrategies={repStrategies}
+        setRepStrategies={setRepStrategies}
+        setRepFileUrl={setRepFileUrl}
+        setRepFileName={setRepFileName}
+        repRequestPub={repRequestPub}
+        setRepRequestPub={setRepRequestPub}
+        savingRep={savingRep}
+        onSaveReport={handleSaveReport}
+        rejectTarget={rejectTarget}
+        onCloseReject={() => setRejectTarget(null)}
+        rejectReason={rejectReason}
+        setRejectReason={setRejectReason}
+        decidingPubId={decidingPubId}
+        onConfirmReject={() =>
+          rejectTarget &&
+          handlePublishDecision(rejectTarget.kind, rejectTarget.id, 'rechazar', rejectReason)
+        }
+      />
 
-      {/* Modal Crear/Editar Veeduría */}
-      <ResponsiveModal
-        open={oversightFormOpen}
-        onClose={() => setOversightFormOpen(false)}
-        title={editingOversight ? 'Editar Registro de Veeduría' : 'Nuevo Registro de Veeduría Juvenil'}
-        subtitle="Control social sobre políticas públicas y planes de desarrollo juvenil"
-        maxWidthClass="sm:max-w-xl"
-      >
-        <form onSubmit={handleSaveOversight} className="space-y-3.5">
-          <input
-            type="text"
-            required
-            value={ovTitle}
-            onChange={(e) => setOvTitle(e.target.value)}
-            placeholder="Título de la veeduría o seguimiento *"
-            className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-sm"
-          />
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <input
-              type="text"
-              required
-              value={ovEntity}
-              onChange={(e) => setOvEntity(e.target.value)}
-              placeholder="Entidad o secretaría vigilada *"
-              className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-xs"
-            />
-            <input
-              type="text"
-              required
-              value={ovPolicy}
-              onChange={(e) => setOvPolicy(e.target.value)}
-              placeholder="Plan de desarrollo o política pública *"
-              className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-xs"
-            />
-            <select
-              value={ovRisk}
-              onChange={(e) => setOvRisk(e.target.value as DeptOversightRecord['riskLevel'])}
-              aria-label="Nivel de riesgo"
-              className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
-            >
-              <option value="bajo">Riesgo bajo</option>
-              <option value="medio">Riesgo medio</option>
-              <option value="alto">Riesgo alto</option>
-            </select>
-            <select
-              value={ovStatus}
-              onChange={(e) => setOvStatus(e.target.value as DeptOversightRecord['status'])}
-              aria-label="Estado de seguimiento"
-              className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
-            >
-              {Object.entries(OVERSIGHT_STATUS_LABELS).map(([k, label]) => (
-                <option key={k} value={k}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </div>
-          <select
-            value={ovCommId}
-            onChange={(e) => setOvCommId(e.target.value)}
-            aria-label="Comisión relacionada"
-            className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
-          >
-            <option value="">Transversal (sin comisión específica)</option>
-            {commissions.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-          <textarea
-            rows={3}
-            required
-            value={ovFindings}
-            onChange={(e) => setOvFindings(e.target.value)}
-            placeholder="Hallazgos, avance presupuestal o ejecución observada (mín. 10 caracteres) *"
-            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-xs"
-          />
-          <textarea
-            rows={2}
-            value={ovRecommendations}
-            onChange={(e) => setOvRecommendations(e.target.value)}
-            placeholder="Recomendaciones y acciones de mejora..."
-            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-xs"
-          />
-          <MediaUploader
-            storageFolder="departamental/oversight"
-            label="Adjuntar evidencia o acta de visita (opcional)"
-            onUploaded={(files: UploadedFileInfo[]) => {
-              if (files[0]) {
-                setOvFileUrl(files[0].url);
-                setOvFileName(files[0].fileName);
-              }
-            }}
-          />
-          {!editingOversight && (
-            <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={ovRequestPub}
-                onChange={(e) => setOvRequestPub(e.target.checked)}
-              />
-              <span>Solicitar autorización de Presidencia para publicar en Transparencia</span>
-            </label>
-          )}
-          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={() => setOversightFormOpen(false)}
-              className="min-h-[42px] sm:min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2 text-xs font-semibold cursor-pointer"
-            >
-              Cancelar
-            </button>
-            <button
-              type="submit"
-              disabled={savingOv}
-              className="min-h-[42px] sm:min-h-[38px] rounded-xl bg-emerald-700 hover:bg-emerald-800 px-4 py-2 text-xs font-semibold text-white cursor-pointer disabled:opacity-60"
-            >
-              {savingOv ? 'Guardando...' : editingOversight ? 'Guardar cambios' : 'Guardar veeduría'}
-            </button>
-          </div>
-        </form>
-      </ResponsiveModal>
-
-      {/* Modal Crear/Editar Informe */}
-      <ResponsiveModal
-        open={reportFormOpen}
-        onClose={() => setReportFormOpen(false)}
-        title={editingReport ? 'Editar Informe Departamental' : 'Nuevo Informe de Interlocución'}
-        subtitle="Representación del municipio ante el Consejo Departamental de Juventud del Tolima"
-        maxWidthClass="sm:max-w-xl"
-      >
-        <form onSubmit={handleSaveReport} className="space-y-3.5">
-          <input
-            type="text"
-            required
-            value={repTitle}
-            onChange={(e) => setRepTitle(e.target.value)}
-            placeholder="Título del informe *"
-            className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-sm"
-          />
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <input
-              type="text"
-              required
-              value={repPeriod}
-              onChange={(e) => setRepPeriod(e.target.value)}
-              placeholder="Período (Ej: Trimestre II - 2026) *"
-              className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-xs"
-            />
-            <input
-              type="date"
-              value={repDate}
-              onChange={(e) => setRepDate(e.target.value)}
-              aria-label="Fecha de sesión"
-              className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-xs"
-            />
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <input
-              type="text"
-              value={repSpace}
-              onChange={(e) => setRepSpace(e.target.value)}
-              placeholder="Espacio departamental"
-              className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-xs"
-            />
-            <select
-              value={repCommId}
-              onChange={(e) => setRepCommId(e.target.value)}
-              aria-label="Comisión vinculada"
-              className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
-            >
-              <option value="">Plenaria / Todas las comisiones</option>
-              {commissions.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <textarea
-            rows={3}
-            required
-            value={repSummary}
-            onChange={(e) => setRepSummary(e.target.value)}
-            placeholder="Resumen ejecutivo de la gestión ante el Tolima (mín. 10 caracteres) *"
-            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-xs"
-          />
-          <textarea
-            rows={2}
-            value={repAgreements}
-            onChange={(e) => setRepAgreements(e.target.value)}
-            placeholder="Acuerdos y compromisos interinstitucionales..."
-            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-xs"
-          />
-          <textarea
-            rows={2}
-            value={repStrategies}
-            onChange={(e) => setRepStrategies(e.target.value)}
-            placeholder="Estrategias para promover la participación juvenil..."
-            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-xs"
-          />
-          <MediaUploader
-            storageFolder="departamental/reports"
-            label="Adjuntar documento del informe (opcional)"
-            onUploaded={(files: UploadedFileInfo[]) => {
-              if (files[0]) {
-                setRepFileUrl(files[0].url);
-                setRepFileName(files[0].fileName);
-              }
-            }}
-          />
-          {!editingReport && (
-            <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={repRequestPub}
-                onChange={(e) => setRepRequestPub(e.target.checked)}
-              />
-              <span>Solicitar autorización de Presidencia para publicar en Transparencia</span>
-            </label>
-          )}
-          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={() => setReportFormOpen(false)}
-              className="min-h-[42px] sm:min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2 text-xs font-semibold cursor-pointer"
-            >
-              Cancelar
-            </button>
-            <button
-              type="submit"
-              disabled={savingRep}
-              className="min-h-[42px] sm:min-h-[38px] rounded-xl bg-emerald-700 hover:bg-emerald-800 px-4 py-2 text-xs font-semibold text-white cursor-pointer disabled:opacity-60"
-            >
-              {savingRep ? 'Guardando...' : editingReport ? 'Guardar cambios' : 'Guardar informe'}
-            </button>
-          </div>
-        </form>
-      </ResponsiveModal>
-
-      {/* Modal Devolución de Presidencia */}
-      <ResponsiveModal
-        open={Boolean(rejectTarget)}
-        onClose={() => setRejectTarget(null)}
-        title="Devolver solicitud de publicación"
-        subtitle={rejectTarget?.title}
-        maxWidthClass="sm:max-w-md"
-      >
-        <div className="space-y-4">
-          <div className="rounded-xl border border-amber-200 dark:border-amber-900/50 bg-amber-50/70 dark:bg-amber-950/30 p-3 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2">
-            <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-600" />
-            <p>
-              El registro permanecerá privado en el portal interno y el autor recibirá una notificación con tus observaciones.
-            </p>
-          </div>
-          <textarea
-            rows={3}
-            value={rejectReason}
-            onChange={(e) => setRejectReason(e.target.value)}
-            placeholder="Describe el ajuste necesario antes de publicar (mín. 5 caracteres)..."
-            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-xs"
-          />
-          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setRejectTarget(null)}
-              className="min-h-[42px] sm:min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2 text-xs font-semibold cursor-pointer"
-            >
-              Cancelar
-            </button>
-            <button
-              type="button"
-              disabled={!rejectTarget || decidingPubId === rejectTarget.id}
-              onClick={() =>
-                rejectTarget &&
-                handlePublishDecision(rejectTarget.kind, rejectTarget.id, 'rechazar', rejectReason)
-              }
-              className="min-h-[42px] sm:min-h-[38px] rounded-xl bg-rose-600 hover:bg-rose-700 px-4 py-2 text-xs font-semibold text-white cursor-pointer disabled:opacity-60"
-            >
-              Confirmar devolución
-            </button>
-          </div>
-        </div>
-      </ResponsiveModal>
+      <ShareToChatModal target={shareTarget} onClose={() => setShareTarget(null)} />
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}

@@ -31,6 +31,7 @@ import type {
   PortalSettings,
   PublicCouncilor,
   PublicDepartamentalBundle,
+  PublicIdeaItem,
   PublicSection,
   PublicVoteSummary,
 } from '../../types/cmj';
@@ -77,6 +78,8 @@ export function PublicPortal({
   publicDepartamental = { proposals: [], oversight: [], reports: [] },
   callsSurveys,
   publicVotes = [],
+  publicIdeas = [],
+  initialVerifyCertCode = '',
   heartCounts = {},
   myHeartedUids = [],
   viewerUid = null,
@@ -98,6 +101,8 @@ export function PublicPortal({
   publicDepartamental?: PublicDepartamentalBundle;
   callsSurveys: CallOrSurvey[];
   publicVotes?: PublicVoteSummary[];
+  publicIdeas?: PublicIdeaItem[];
+  initialVerifyCertCode?: string;
   heartCounts?: Record<string, number>;
   myHeartedUids?: string[];
   viewerUid?: string | null;
@@ -138,6 +143,17 @@ export function PublicPortal({
   useEffect(() => {
     void loadCitizenContext();
   }, [loadCitizenContext]);
+
+  useEffect(() => {
+    if (!initialVerifyCertCode) return;
+    const timer = window.setTimeout(() => {
+      const el =
+        document.getElementById('verificador-certificados') ||
+        document.getElementById('transparencia');
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [initialVerifyCertCode]);
 
   const { resolvedTheme, previewThemeId, setPreviewThemeId } = usePortalTheme();
   const { version: currentVersion, openChangelog } = useAppUpdate();
@@ -414,6 +430,7 @@ export function PublicPortal({
           publicVotes={publicVotes}
           councilors={councilors}
           commissions={commissions}
+          initialVerifyCertCode={initialVerifyCertCode}
         />
 
         <PublicMediaAndCivic
@@ -426,6 +443,7 @@ export function PublicPortal({
           documents={documents}
           actas={actas}
           publicDepartamental={publicDepartamental}
+          publicIdeas={publicIdeas}
           callsSurveys={callsSurveys}
           isAuthenticated={isAuthenticated}
           onEnterPrivatePortal={onEnterPrivatePortal}

@@ -66,9 +66,12 @@ function buildPoolConfig(): PoolConfig {
     return {
       connectionString: sanitizedUrl,
       ssl: sslConfig,
-      max: isServerless ? 5 : 10,
-      idleTimeoutMillis: 15000,
-      connectionTimeoutMillis: 15000,
+      max: isServerless ? 4 : 10,
+      idleTimeoutMillis: isServerless ? 5000 : 15000,
+      connectionTimeoutMillis: 10000,
+      allowExitOnIdle: isServerless,
+      statement_timeout: 12000,
+      query_timeout: 15000,
     };
   }
 
@@ -87,9 +90,12 @@ function buildPoolConfig(): PoolConfig {
     password: process.env.SQL_PASSWORD,
     database: process.env.SQL_DB_NAME,
     ssl: useSsl && process.env.SQL_SSL !== 'false' ? { rejectUnauthorized: false } : false,
-    max: isServerless ? 5 : 10,
-    idleTimeoutMillis: 15000,
-    connectionTimeoutMillis: 15000,
+    max: isServerless ? 4 : 10,
+    idleTimeoutMillis: isServerless ? 5000 : 15000,
+    connectionTimeoutMillis: 10000,
+    allowExitOnIdle: isServerless,
+    statement_timeout: 12000,
+    query_timeout: 15000,
   };
 }
 
@@ -98,7 +104,7 @@ export const createPool = () => {
     global._postgresPool = new Pool(buildPoolConfig());
 
     global._postgresPool.on('error', (err) => {
-      console.error('Unexpected error on idle SQL pool client:', err);
+      console.error('SQL pool idle error:', err instanceof Error ? err.message : err);
     });
   }
   return global._postgresPool;
@@ -1146,6 +1152,61 @@ export async function ensureDatabaseTables(): Promise<void> {
           created_at TIMESTAMP NOT NULL DEFAULT NOW()
         )`,
       ],
+      [
+        'councilor_tokens',
+        `CREATE TABLE IF NOT EXISTS councilor_tokens (
+          id TEXT PRIMARY KEY,
+          uid TEXT NOT NULL,
+          email TEXT NOT NULL,
+          purpose TEXT NOT NULL DEFAULT 'reset_password',
+          token_hash TEXT NOT NULL,
+          expires_at TEXT NOT NULL,
+          used_at TEXT NOT NULL DEFAULT '',
+          created_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )`,
+      ],
+      [
+        'internal_announcements',
+        `CREATE TABLE IF NOT EXISTS internal_announcements (
+          id TEXT PRIMARY KEY,
+          title TEXT NOT NULL,
+          body TEXT NOT NULL,
+          priority TEXT NOT NULL DEFAULT 'normal',
+          audience_type TEXT NOT NULL DEFAULT 'todos',
+          audience_target_id TEXT NOT NULL DEFAULT '',
+          attachments JSONB NOT NULL DEFAULT '[]'::jsonb,
+          read_by_uids JSONB NOT NULL DEFAULT '[]'::jsonb,
+          sent_to_chat_room_id TEXT NOT NULL DEFAULT '',
+          author_uid TEXT NOT NULL,
+          author_name TEXT NOT NULL,
+          author_role_label TEXT NOT NULL DEFAULT 'Consejero',
+          created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )`,
+      ],
+      [
+        'certificates',
+        `CREATE TABLE IF NOT EXISTS certificates (
+          id TEXT PRIMARY KEY,
+          verification_code TEXT NOT NULL UNIQUE,
+          recipient_uid TEXT NOT NULL,
+          recipient_name TEXT NOT NULL,
+          recipient_role TEXT NOT NULL,
+          commission_id TEXT NOT NULL DEFAULT '',
+          commission_name TEXT NOT NULL DEFAULT '',
+          period_label TEXT NOT NULL DEFAULT '2026',
+          cert_type TEXT NOT NULL DEFAULT 'participacion',
+          title TEXT NOT NULL,
+          summary TEXT NOT NULL DEFAULT '',
+          metrics JSONB NOT NULL DEFAULT '{}'::jsonb,
+          issued_by_uid TEXT NOT NULL,
+          issued_by_name TEXT NOT NULL,
+          revoked BOOLEAN NOT NULL DEFAULT false,
+          revoke_reason TEXT NOT NULL DEFAULT '',
+          revoked_at TEXT NOT NULL DEFAULT '',
+          issued_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )`,
+      ],
     ];
 
     try {
@@ -1235,6 +1296,26 @@ export async function ensureDatabaseTables(): Promise<void> {
         [
           'attendance_history_uid_idx',
           `CREATE INDEX IF NOT EXISTS attendance_history_uid_idx ON attendance_history (uid)`,
+        ],
+        [
+          'councilor_tokens_uid_purpose_idx',
+          `CREATE INDEX IF NOT EXISTS councilor_tokens_uid_purpose_idx ON councilor_tokens (uid, purpose)`,
+        ],
+        [
+          'survey_responses_survey_uid_idx',
+          `CREATE INDEX IF NOT EXISTS survey_responses_survey_uid_idx ON survey_responses (survey_id, respondent_uid)`,
+        ],
+        [
+          'internal_announcements_created_idx',
+          `CREATE INDEX IF NOT EXISTS internal_announcements_created_idx ON internal_announcements (created_at)`,
+        ],
+        [
+          'certificates_code_idx',
+          `CREATE INDEX IF NOT EXISTS certificates_code_idx ON certificates (verification_code)`,
+        ],
+        [
+          'certificates_recipient_idx',
+          `CREATE INDEX IF NOT EXISTS certificates_recipient_idx ON certificates (recipient_uid)`,
         ],
       ];
       for (const [idxName, idxSql] of chatIndexes) {
@@ -1365,6 +1446,34 @@ export async function ensureDatabaseTables(): Promise<void> {
         ['actas.scanned_pdf_name', `ALTER TABLE actas ADD COLUMN IF NOT EXISTS scanned_pdf_name TEXT NOT NULL DEFAULT ''`],
         ['actas.ai_generated_sections', `ALTER TABLE actas ADD COLUMN IF NOT EXISTS ai_generated_sections JSONB NOT NULL DEFAULT '[]'::jsonb`],
         ['actas.required_signatory_roles', `ALTER TABLE actas ADD COLUMN IF NOT EXISTS required_signatory_roles JSONB NOT NULL DEFAULT '[]'::jsonb`],
+        ['portal_security.require_invite_code', `ALTER TABLE portal_security ADD COLUMN IF NOT EXISTS require_invite_code BOOLEAN NOT NULL DEFAULT false`],
+        ['portal_security.invite_expires_at', `ALTER TABLE portal_security ADD COLUMN IF NOT EXISTS invite_expires_at TEXT NOT NULL DEFAULT ''`],
+        ['portal_security.invite_max_uses', `ALTER TABLE portal_security ADD COLUMN IF NOT EXISTS invite_max_uses INTEGER NOT NULL DEFAULT 0`],
+        ['portal_security.invite_used_count', `ALTER TABLE portal_security ADD COLUMN IF NOT EXISTS invite_used_count INTEGER NOT NULL DEFAULT 0`],
+        ['ideas_inbox.comments', `ALTER TABLE ideas_inbox ADD COLUMN IF NOT EXISTS comments JSONB NOT NULL DEFAULT '[]'::jsonb`],
+        ['ideas_inbox.attachments', `ALTER TABLE ideas_inbox ADD COLUMN IF NOT EXISTS attachments JSONB NOT NULL DEFAULT '[]'::jsonb`],
+        ['ideas_inbox.rejection_reason', `ALTER TABLE ideas_inbox ADD COLUMN IF NOT EXISTS rejection_reason TEXT NOT NULL DEFAULT ''`],
+        ['ideas_inbox.public_visible', `ALTER TABLE ideas_inbox ADD COLUMN IF NOT EXISTS public_visible BOOLEAN NOT NULL DEFAULT false`],
+        ['ideas_inbox.linked_entity_type', `ALTER TABLE ideas_inbox ADD COLUMN IF NOT EXISTS linked_entity_type TEXT NOT NULL DEFAULT ''`],
+        ['ideas_inbox.linked_entity_id', `ALTER TABLE ideas_inbox ADD COLUMN IF NOT EXISTS linked_entity_id TEXT NOT NULL DEFAULT ''`],
+        ['calls_surveys.questions', `ALTER TABLE calls_surveys ADD COLUMN IF NOT EXISTS questions JSONB NOT NULL DEFAULT '[]'::jsonb`],
+        ['calls_surveys.anonymous', `ALTER TABLE calls_surveys ADD COLUMN IF NOT EXISTS anonymous BOOLEAN NOT NULL DEFAULT false`],
+        ['calls_surveys.audience_type', `ALTER TABLE calls_surveys ADD COLUMN IF NOT EXISTS audience_type TEXT NOT NULL DEFAULT 'publico'`],
+        ['calls_surveys.audience_target_id', `ALTER TABLE calls_surveys ADD COLUMN IF NOT EXISTS audience_target_id TEXT NOT NULL DEFAULT ''`],
+        ['calls_surveys.last_reminded_at', `ALTER TABLE calls_surveys ADD COLUMN IF NOT EXISTS last_reminded_at TEXT NOT NULL DEFAULT ''`],
+        ['survey_responses.answers', `ALTER TABLE survey_responses ADD COLUMN IF NOT EXISTS answers JSONB NOT NULL DEFAULT '{}'::jsonb`],
+        ['survey_responses.respondent_uid', `ALTER TABLE survey_responses ADD COLUMN IF NOT EXISTS respondent_uid TEXT NOT NULL DEFAULT ''`],
+        ['work_plans.description', `ALTER TABLE work_plans ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT ''`],
+        ['work_plans.priority', `ALTER TABLE work_plans ADD COLUMN IF NOT EXISTS priority TEXT NOT NULL DEFAULT 'media'`],
+        ['work_plans.assignee_uid', `ALTER TABLE work_plans ADD COLUMN IF NOT EXISTS assignee_uid TEXT NOT NULL DEFAULT ''`],
+        ['work_plans.assignee_name', `ALTER TABLE work_plans ADD COLUMN IF NOT EXISTS assignee_name TEXT NOT NULL DEFAULT ''`],
+        ['work_plans.due_date', `ALTER TABLE work_plans ADD COLUMN IF NOT EXISTS due_date TEXT NOT NULL DEFAULT ''`],
+        ['work_plans.subtasks', `ALTER TABLE work_plans ADD COLUMN IF NOT EXISTS subtasks JSONB NOT NULL DEFAULT '[]'::jsonb`],
+        ['work_plans.comments', `ALTER TABLE work_plans ADD COLUMN IF NOT EXISTS comments JSONB NOT NULL DEFAULT '[]'::jsonb`],
+        ['work_plans.linked_idea_id', `ALTER TABLE work_plans ADD COLUMN IF NOT EXISTS linked_idea_id TEXT NOT NULL DEFAULT ''`],
+        ['work_plans.linked_session_id', `ALTER TABLE work_plans ADD COLUMN IF NOT EXISTS linked_session_id TEXT NOT NULL DEFAULT ''`],
+        ['work_plans.created_by_uid', `ALTER TABLE work_plans ADD COLUMN IF NOT EXISTS created_by_uid TEXT NOT NULL DEFAULT ''`],
+        ['work_plans.created_at', `ALTER TABLE work_plans ADD COLUMN IF NOT EXISTS created_at TIMESTAMP NOT NULL DEFAULT NOW()`],
       ];
 
       for (const [key, alterSql] of columnPatches) {

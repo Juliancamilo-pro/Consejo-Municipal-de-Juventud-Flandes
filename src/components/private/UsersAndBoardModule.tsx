@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   BadgeCheck,
@@ -9,6 +9,7 @@ import {
   FileSpreadsheet,
   KeyRound,
   Plus,
+  RotateCcw,
   Shield,
   ShieldOff,
   Trash2,
@@ -28,6 +29,7 @@ import type {
   CouncilorPrivate,
   GrantedPermission,
   PublicCouncilor,
+  RegistrationPolicyAdmin,
   RoleLabel,
   RoleTerm,
 } from '../../types/cmj';
@@ -105,7 +107,7 @@ export function UsersAndBoardModule({
   const isLeadershipBoard = ['Presidente', 'Vicepresidente', 'Secretario'].includes(actorRoleLabel);
   const [subTab, setSubTab] = useState<'directorio' | 'relevos' | 'ciudadanos'>('directorio');
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive' | 'unverified'>('all');
   const [commissionFilter, setCommissionFilter] = useState('all');
   const [sortField, setSortField] = useState<SortField>('fullName');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
@@ -139,7 +141,16 @@ export function UsersAndBoardModule({
   const [deleting, setDeleting] = useState(false);
   const [photoTarget, setPhotoTarget] = useState<PublicCouncilor | null>(null);
 
-  // Configuración institucional de seguridad (códigos / clave inicial)
+  // Configuración institucional de seguridad y política de auto-registro
+  const [regPolicy, setRegPolicy] = useState<RegistrationPolicyAdmin>({
+    requireInviteCode: false,
+    inviteExpiresAt: '',
+    inviteMaxUses: 0,
+    inviteUsedCount: 0,
+    hasExpired: false,
+    maxUsesReached: false,
+    remainingUses: null,
+  });
   const [newInviteCode, setNewInviteCode] = useState('');
   const [newInitialPwd, setNewInitialPwd] = useState('');
   const [savingSec, setSavingSec] = useState(false);
@@ -171,6 +182,24 @@ export function UsersAndBoardModule({
   );
   const canSelectPresidente = canAssignPres || !hasActivePresAccount;
 
+  useEffect(() => {
+    if (!canRotateSecurity) return;
+    let cancelled = false;
+    apiRequest<RegistrationPolicyAdmin>('/api/security/register-policy', { method: 'GET' })
+      .then((policy) => {
+        if (!cancelled && policy) setRegPolicy(policy);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [canRotateSecurity]);
+
+  const unverifiedCount = useMemo(
+    () => publicCouncilors.filter((p) => p.active && !p.verificado && p.uid !== uid).length,
+    [publicCouncilors, uid]
+  );
+
   const toggleSort = (field: SortField) => {
     if (sortField === field) {
       setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
@@ -191,6 +220,7 @@ export function UsersAndBoardModule({
       .filter(({ pub, priv }) => {
         if (statusFilter === 'active' && !pub.active) return false;
         if (statusFilter === 'inactive' && pub.active) return false;
+        if (statusFilter === 'unverified' && (pub.verificado || !pub.active)) return false;
         if (commissionFilter === 'none' && pub.commissionId) return false;
         if (
           commissionFilter !== 'all' &&
@@ -566,41 +596,64 @@ export function UsersAndBoardModule({
 
   const handleUpdateSecurityConfig = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (newInviteCode.trim().length < 4 || newInitialPwd.trim().length < 6) {
-      showToast(
-        'Verifica longitudes mínimas',
-        'error',
-        'Código mínimo 4 caracteres y contraseña inicial mínimo 6.'
-      );
+    if (newInviteCode.trim() && newInviteCode.trim().length < 4) {
+      showToast('El código de invitación debe tener al menos 4 caracteres.', 'error');
+      return;
+    }
+    if (newInitialPwd.trim() && newInitialPwd.trim().length < 6) {
+      showToast('La contraseña inicial debe tener al menos 6 caracteres.', 'error');
       return;
     }
 
     setSavingSec(true);
     try {
-      await apiRequest('/api/security/rotate', {
-        method: 'POST',
-        body: {
-          inviteCode: newInviteCode.trim(),
-          initialPassword: newInitialPwd.trim(),
-        },
-      });
+      const res = await apiRequest<{ ok: boolean; policy?: RegistrationPolicyAdmin }>(
+        '/api/security/register-policy',
+        {
+          method: 'PATCH',
+          body: {
+            requireInviteCode: regPolicy.requireInviteCode,
+            inviteExpiresAt: regPolicy.inviteExpiresAt || '',
+            inviteMaxUses: Number(regPolicy.inviteMaxUses || 0),
+            ...(newInviteCode.trim() ? { inviteCode: newInviteCode.trim() } : {}),
+            ...(newInitialPwd.trim() ? { initialPassword: newInitialPwd.trim() } : {}),
+          },
+        }
+      );
 
+      if (res.policy) setRegPolicy(res.policy);
       await recordAudit({
         uid,
         actorName,
         actorRoleLabel,
-        action: 'Actualizó código de invitación y clave inicial',
+        action: 'Actualizó política de auto-registro y credenciales CMJ',
         module: 'Seguridad Institucional',
-        targetTitle: 'Credenciales de ingreso',
+        targetTitle: regPolicy.requireInviteCode ? 'Código obligatorio activo' : 'Registro abierto sin código',
       });
 
       setNewInviteCode('');
       setNewInitialPwd('');
-      showToast('Credenciales institucionales actualizadas', 'success');
+      showToast('Política de registro y seguridad actualizada', 'success');
     } catch (err) {
       const msg =
-        err instanceof ApiRequestError ? err.message : 'Error al actualizar credenciales';
+        err instanceof ApiRequestError ? err.message : 'Error al actualizar política de seguridad';
       showToast(msg, 'error');
+    } finally {
+      setSavingSec(false);
+    }
+  };
+
+  const handleResetInviteUses = async () => {
+    setSavingSec(true);
+    try {
+      const res = await apiRequest<{ ok: boolean; policy?: RegistrationPolicyAdmin }>(
+        '/api/security/register-policy',
+        { method: 'PATCH', body: { resetUsedCount: true } }
+      );
+      if (res.policy) setRegPolicy(res.policy);
+      showToast('Contador de usos reiniciado a 0', 'success');
+    } catch (err) {
+      showToast(err instanceof ApiRequestError ? err.message : 'No se pudo reiniciar el contador', 'error');
     } finally {
       setSavingSec(false);
     }
@@ -1026,13 +1079,14 @@ export function UsersAndBoardModule({
             aria-label="Filtrar por estado"
             value={statusFilter}
             onChange={(e) => {
-              setStatusFilter(e.target.value as 'all' | 'active' | 'inactive');
+              setStatusFilter(e.target.value as 'all' | 'active' | 'inactive' | 'unverified');
               setPage(1);
             }}
             className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
           >
             <option value="all">Todos los estados</option>
             <option value="active">Solo activos</option>
+            <option value="unverified">Sin verificar ({unverifiedCount})</option>
             <option value="inactive">Solo inactivos</option>
           </select>
           <select
@@ -1346,9 +1400,22 @@ export function UsersAndBoardModule({
                             statusIndicator={pub.active ? 'active' : 'inactive'}
                             size="sm"
                           />
-                          <div className="flex items-center gap-1.5 min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                             <span className="truncate max-w-[170px]">{pub.fullName}</span>
-                            {pub.verificado && <VerifiedBadge size="xs" />}
+                            {pub.verificado ? (
+                              <VerifiedBadge size="xs" />
+                            ) : (
+                              canEditUsers && pub.uid !== uid && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleVerified(pub)}
+                                  title="Verificar perfil en 1 clic"
+                                  className="inline-flex items-center gap-1 rounded-md bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-900 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-300 hover:bg-amber-100 cursor-pointer"
+                                >
+                                  <BadgeCheck className="h-3 w-3" /> Verificar
+                                </button>
+                              )
+                            )}
                           </div>
                         </div>
                       )}
@@ -1653,51 +1720,122 @@ export function UsersAndBoardModule({
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {canRotateSecurity ? (
           <form onSubmit={handleUpdateSecurityConfig} className="cmj-card p-6 space-y-4">
-            <div className="flex items-center gap-2.5">
-              <div className="h-9 w-9 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-cyan-400 flex items-center justify-center">
-                <KeyRound className="h-4 w-4" />
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="h-9 w-9 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-cyan-400 flex items-center justify-center shrink-0">
+                  <KeyRound className="h-4 w-4" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                    Política de Auto-registro y Credenciales
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Controla si los nuevos consejeros necesitan código de invitación, vigencia y cupos.
+                  </p>
+                </div>
+              </div>
+              <span className="text-[11px] font-semibold font-mono-num text-slate-600 dark:text-slate-300">
+                Usos: {regPolicy.inviteUsedCount}
+                {regPolicy.inviteMaxUses > 0 ? ` / ${regPolicy.inviteMaxUses}` : ' (ilimitado)'}
+              </span>
+            </div>
+
+            <label className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3 cursor-pointer">
+              <div>
+                <p className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                  Exigir código de invitación en auto-registro
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  {regPolicy.requireInviteCode
+                    ? 'Activo: nadie podrá auto-registrarse sin el código institucional.'
+                    : 'Opcional: cualquier consejero crea su propia contraseña y entra como "Sin verificar".'}
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                checked={regPolicy.requireInviteCode}
+                onChange={(e) =>
+                  setRegPolicy((prev) => ({ ...prev, requireInviteCode: e.target.checked }))
+                }
+                className="h-4 w-4 accent-emerald-700"
+              />
+            </label>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                  Fecha límite del código (opcional)
+                </label>
+                <input
+                  type="date"
+                  value={regPolicy.inviteExpiresAt ? regPolicy.inviteExpiresAt.slice(0, 10) : ''}
+                  onChange={(e) =>
+                    setRegPolicy((prev) => ({ ...prev, inviteExpiresAt: e.target.value }))
+                  }
+                  className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
+                />
               </div>
               <div>
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                  Credenciales Institucionales de Ingreso
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Actualiza el código de invitación y la contraseña inicial para nuevos consejeros.
-                </p>
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                  Máximo de usos (0 = ilimitado)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={5000}
+                  value={regPolicy.inviteMaxUses}
+                  onChange={(e) =>
+                    setRegPolicy((prev) => ({
+                      ...prev,
+                      inviteMaxUses: Math.max(0, Number(e.target.value || 0)),
+                    }))
+                  }
+                  className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs font-mono-num"
+                />
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <input
                 type="text"
-                required
                 minLength={4}
                 value={newInviteCode}
                 onChange={(e) => setNewInviteCode(e.target.value)}
-                placeholder="Nuevo código de invitación"
+                placeholder="Nuevo código de invitación (opcional)"
                 aria-label="Nuevo código de invitación"
                 className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-sm"
               />
               <input
                 type="text"
-                required
                 minLength={6}
                 value={newInitialPwd}
                 onChange={(e) => setNewInitialPwd(e.target.value)}
-                placeholder="Nueva contraseña inicial"
+                placeholder="Nueva clave inicial de provisión (opcional)"
                 aria-label="Nueva contraseña inicial"
                 className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-sm"
               />
             </div>
 
-            <button
-              type="submit"
-              disabled={savingSec}
-              className="min-h-[40px] inline-flex items-center gap-2 rounded-xl bg-slate-900 dark:bg-white px-4 py-2 text-xs font-semibold text-white dark:text-slate-900 hover:opacity-90 disabled:opacity-60 cursor-pointer whitespace-nowrap"
-            >
-              <Shield className="h-4 w-4" />
-              {savingSec ? 'Guardando...' : 'Actualizar credenciales institucionales'}
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="submit"
+                disabled={savingSec}
+                className="min-h-[40px] inline-flex items-center gap-2 rounded-xl bg-slate-900 dark:bg-white px-4 py-2 text-xs font-semibold text-white dark:text-slate-900 hover:opacity-90 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+              >
+                <Shield className="h-4 w-4" />
+                {savingSec ? 'Guardando...' : 'Guardar política y credenciales'}
+              </button>
+              {regPolicy.inviteUsedCount > 0 && (
+                <button
+                  type="button"
+                  disabled={savingSec}
+                  onClick={handleResetInviteUses}
+                  className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" /> Reiniciar contador ({regPolicy.inviteUsedCount})
+                </button>
+              )}
+            </div>
           </form>
         ) : (
           <PermissionDeniedBanner permission="usuarios.credenciales_rotar" />

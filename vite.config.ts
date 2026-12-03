@@ -103,7 +103,7 @@ export default defineConfig(() => {
           navigateFallbackDenylist: [/^\/api\//, /^\/assets\//, /\/[^/?]+\.[^/]+$/],
           runtimeCaching: [
             {
-              urlPattern: /^\/api\/version$/,
+              urlPattern: /^\/api\/(?:version|auth\/.*|private\/.*|citizen\/.*|chat\/.*|security\/.*|users\/.*|audit.*|notifications.*)$/,
               handler: 'NetworkOnly',
             },
             {

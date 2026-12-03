@@ -55,12 +55,21 @@ export function AuthModal({
   const [errorHint, setErrorHint] = useState<string | null>(null);
   const [suggestActivate, setSuggestActivate] = useState(false);
 
+  // Recuperación por correo (6 dígitos)
+  const [recoveryStep, setRecoveryStep] = useState<'request' | 'verify'>('request');
+  const [recoveryCode, setRecoveryCode] = useState('');
+  const [recoveryInfo, setRecoveryInfo] = useState<string | null>(null);
+  const [recoveryPreviewCode, setRecoveryPreviewCode] = useState<string | null>(null);
+
   useEffect(() => {
     if (open) {
       setTab(initialTab === 'change_password' ? 'activate' : 'login');
       setErrorMsg(null);
       setErrorHint(null);
       setSuggestActivate(false);
+      setRecoveryStep('request');
+      setRecoveryInfo(null);
+      setRecoveryPreviewCode(null);
     }
   }, [open, initialTab]);
 
@@ -68,6 +77,7 @@ export function AuthModal({
     setErrorMsg(null);
     setErrorHint(null);
     setSuggestActivate(false);
+    setRecoveryInfo(null);
   };
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -160,6 +170,91 @@ export function AuthModal({
       } else {
         setErrorMsg('No fue posible completar el cambio de contraseña.');
       }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleRequestResetCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    clearFeedback();
+    const cleanEmail = email.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setErrorMsg('Ingresa tu correo electrónico registrado.');
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await apiRequest<{ ok: boolean; message: string; previewCode?: string }>(
+        '/api/auth/forgot-password',
+        {
+          method: 'POST',
+          body: { email: cleanEmail },
+          skipRefresh: true,
+        }
+      );
+      setRecoveryStep('verify');
+      setRecoveryInfo(res.message);
+      setRecoveryPreviewCode(res.previewCode || null);
+      showToast('Solicitud procesada. Revisa tu código de 6 dígitos.', 'success');
+    } catch (err) {
+      setErrorMsg(
+        err instanceof ApiRequestError
+          ? err.message
+          : 'No se pudo enviar el código de recuperación.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResetPasswordWithCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    clearFeedback();
+    const cleanEmail = email.trim().toLowerCase();
+    if (!/^\d{6}$/.test(recoveryCode.trim())) {
+      setErrorMsg('Ingresa el código de 6 dígitos enviado a tu correo.');
+      return;
+    }
+    if (newPassword.length < 8) {
+      setErrorMsg('La nueva contraseña debe tener al menos 8 caracteres.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setErrorMsg('La confirmación no coincide con la nueva contraseña.');
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await apiRequest<{ ok: boolean; token: string; user: SessionUser }>(
+        '/api/auth/reset-password',
+        {
+          method: 'POST',
+          body: {
+            email: cleanEmail,
+            code: recoveryCode.trim(),
+            newPassword,
+            confirmPassword,
+          },
+          skipRefresh: true,
+        }
+      );
+      setAuthTokenInMemory(res.token);
+      notifyAuthSync('login');
+      onAuthenticated(res.user);
+      showToast('Contraseña restablecida. Ya ingresaste al portal privado.', 'success');
+      setRecoveryCode('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setRecoveryStep('request');
+      setRecoveryPreviewCode(null);
+      onClose();
+    } catch (err) {
+      setErrorMsg(
+        err instanceof ApiRequestError
+          ? err.message
+          : 'No se pudo restablecer la contraseña.'
+      );
     } finally {
       setLoading(false);
     }
@@ -370,6 +465,10 @@ export function AuthModal({
                   onCouncilorRegistered={(registeredEmail) => {
                     setEmail(registeredEmail);
                   }}
+                  onCouncilorAuthenticated={(user) => {
+                    onAuthenticated(user);
+                    onClose();
+                  }}
                   onSwitchToLogin={(registeredEmail) => {
                     if (registeredEmail) setEmail(registeredEmail);
                     setTab('login');
@@ -462,26 +561,128 @@ export function AuthModal({
 
             {tab === 'help' && (
               <div className="mt-5 space-y-4">
-                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/70 p-4 text-xs text-slate-700 dark:text-slate-300 space-y-2 leading-relaxed">
-                  <p className="font-bold text-slate-900 dark:text-white">
-                    Cambio inmediato sin códigos por correo ni SMS
-                  </p>
-                  <p>
-                    Si olvidaste tu contraseña o es tu primer ingreso, solo necesitas tu{' '}
-                    <strong>correo electrónico habilitado</strong> y el{' '}
-                    <strong>código de invitación institucional</strong> vigente del CMJ Flandes.
-                  </p>
-                </div>
+                {recoveryInfo && (
+                  <div className="rounded-2xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/30 p-3.5 text-xs text-emerald-900 dark:text-emerald-200 space-y-1">
+                    <p className="font-semibold">{recoveryInfo}</p>
+                    {recoveryPreviewCode && (
+                      <p className="text-[11px]">
+                        Código de prueba (SMTP sin configurar):{' '}
+                        <strong className="font-mono-num tracking-widest">{recoveryPreviewCode}</strong>
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {recoveryStep === 'request' ? (
+                  <form onSubmit={handleRequestResetCode} className="space-y-3.5">
+                    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/70 p-3.5 text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                      <p className="font-bold text-slate-900 dark:text-white">
+                        Recuperación de clave por correo electrónico
+                      </p>
+                      <p className="mt-1">
+                        Ingresa tu correo de consejero y te enviaremos un código temporal de 6 dígitos válido por 20 minutos.
+                      </p>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                        Correo registrado
+                      </label>
+                      <div className="relative">
+                        <Mail className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="email"
+                          required
+                          value={email}
+                          onChange={(e) => setEmail(e.target.value)}
+                          placeholder="consejero@correo.com"
+                          className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 pl-10 pr-4 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        />
+                      </div>
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={loading}
+                      className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--cmj-accent)] py-2.5 text-sm font-semibold text-[var(--cmj-accent-contrast)] hover:bg-[var(--cmj-accent-strong)] disabled:opacity-60 cursor-pointer"
+                    >
+                      {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mail className="h-4 w-4" />}
+                      Enviar código de recuperación
+                    </button>
+                  </form>
+                ) : (
+                  <form onSubmit={handleResetPasswordWithCode} className="space-y-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        Código de 6 dígitos
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        maxLength={6}
+                        value={recoveryCode}
+                        onChange={(e) => setRecoveryCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                        placeholder="000000"
+                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-4 py-2.5 text-center text-base font-bold tracking-[0.35em] font-mono-num"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        Nueva contraseña personal
+                      </label>
+                      <PasswordInput
+                        required
+                        minLength={8}
+                        showStrength
+                        value={newPassword}
+                        onChange={setNewPassword}
+                        placeholder="Mínimo 8 caracteres"
+                        ariaLabel="Nueva contraseña personal"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        Confirmar contraseña
+                      </label>
+                      <PasswordInput
+                        required
+                        minLength={8}
+                        value={confirmPassword}
+                        onChange={setConfirmPassword}
+                        placeholder="Repite tu contraseña"
+                        ariaLabel="Confirmar nueva contraseña"
+                      />
+                    </div>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRecoveryStep('request');
+                          clearFeedback();
+                        }}
+                        className="min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 px-3.5 text-xs font-semibold cursor-pointer"
+                      >
+                        Reenviar
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={loading}
+                        className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--cmj-accent)] py-2.5 text-sm font-semibold text-[var(--cmj-accent-contrast)] hover:bg-[var(--cmj-accent-strong)] disabled:opacity-60 cursor-pointer"
+                      >
+                        {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <KeyRound className="h-4 w-4" />}
+                        Guardar clave e ingresar
+                      </button>
+                    </div>
+                  </form>
+                )}
+
                 <button
                   type="button"
                   onClick={() => {
                     setTab('activate');
                     clearFeedback();
                   }}
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--cmj-accent)] py-2.5 text-sm font-semibold text-[var(--cmj-accent-contrast)] hover:bg-[var(--cmj-accent-strong)] cursor-pointer"
+                  className="w-full text-center text-xs font-semibold text-blue-600 dark:text-cyan-400 hover:underline py-1 cursor-pointer"
                 >
-                  <KeyRound className="h-4 w-4" />
-                  Asignar nueva contraseña ahora
+                  ¿Tu cuenta fue creada por Secretaría y tienes código institucional? Usa "Activar clave"
                 </button>
               </div>
             )}

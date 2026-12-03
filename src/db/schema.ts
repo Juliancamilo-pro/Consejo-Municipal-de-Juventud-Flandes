@@ -16,6 +16,7 @@ import type {
   ActaTemplateType,
   AttendanceChannel,
   AttendanceStatus,
+  CertificateMetrics,
   ChatAttachment,
   ChatContactData,
   ChatForwardedMeta,
@@ -24,11 +25,16 @@ import type {
   ChatPollData,
   ChatQuickReply,
   ChatSystemMeta,
+  IdeaComment,
   PermissionKey,
+  PortalAttachment,
   RoleLabel,
   SessionExcuseStatus,
+  SurveyQuestion,
   VoteAttachment,
   VoteAuditEntry,
+  WorkPlanComment,
+  WorkPlanSubtask,
 } from '../types/cmj.ts';
 
 // Cuentas de acceso interno (contraseña hasheada con scrypt en servidor, cero MFA/2FA)
@@ -75,6 +81,10 @@ export const portalSecurity = pgTable('portal_security', {
   id: text('id').primaryKey(),
   inviteCodeHash: text('invite_code_hash').notNull(),
   initialPasswordHash: text('initial_password_hash').notNull(),
+  requireInviteCode: boolean('require_invite_code').notNull().default(false),
+  inviteExpiresAt: text('invite_expires_at').notNull().default(''),
+  inviteMaxUses: integer('invite_max_uses').notNull().default(0),
+  inviteUsedCount: integer('invite_used_count').notNull().default(0),
   updatedByUid: text('updated_by_uid').notNull().default(''),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
@@ -260,21 +270,32 @@ export const callsSurveys = pgTable('calls_surveys', {
   deadline: text('deadline').notNull(),
   status: text('status').notNull().default('abierta'),
   options: jsonb('options').$type<string[]>().notNull().default([]),
+  questions: jsonb('questions').$type<SurveyQuestion[]>().notNull().default([]),
+  anonymous: boolean('anonymous').notNull().default(false),
+  audienceType: text('audience_type').notNull().default('publico'),
+  audienceTargetId: text('audience_target_id').notNull().default(''),
+  lastRemindedAt: text('last_reminded_at').notNull().default(''),
   responseCount: integer('response_count').notNull().default(0),
   createdByUid: text('created_by_uid').notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
-export const surveyResponses = pgTable('survey_responses', {
-  id: text('id').primaryKey(),
-  surveyId: text('survey_id').notNull(),
-  selectedOption: text('selected_option').notNull(),
-  respondentName: text('respondent_name').notNull(),
-  respondentEmail: text('respondent_email').notNull().default(''),
-  comment: text('comment').notNull().default(''),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-});
+export const surveyResponses = pgTable(
+  'survey_responses',
+  {
+    id: text('id').primaryKey(),
+    surveyId: text('survey_id').notNull(),
+    selectedOption: text('selected_option').notNull(),
+    answers: jsonb('answers').$type<Record<string, string | string[] | number>>().notNull().default({}),
+    respondentUid: text('respondent_uid').notNull().default(''),
+    respondentName: text('respondent_name').notNull(),
+    respondentEmail: text('respondent_email').notNull().default(''),
+    comment: text('comment').notNull().default(''),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [index('survey_responses_survey_uid_idx').on(table.surveyId, table.respondentUid)]
+);
 
 export const contactMessages = pgTable('contact_messages', {
   id: text('id').primaryKey(),
@@ -522,6 +543,12 @@ export const ideasInbox = pgTable('ideas_inbox', {
   authorName: text('author_name').notNull(),
   status: text('status').notNull().default('nueva'),
   upvoterUids: jsonb('upvoter_uids').$type<string[]>().notNull().default([]),
+  comments: jsonb('comments').$type<IdeaComment[]>().notNull().default([]),
+  attachments: jsonb('attachments').$type<PortalAttachment[]>().notNull().default([]),
+  rejectionReason: text('rejection_reason').notNull().default(''),
+  publicVisible: boolean('public_visible').notNull().default(false),
+  linkedEntityType: text('linked_entity_type').notNull().default(''),
+  linkedEntityId: text('linked_entity_id').notNull().default(''),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
@@ -540,13 +567,24 @@ export const letterTemplates = pgTable('letter_templates', {
 export const workPlans = pgTable('work_plans', {
   id: text('id').primaryKey(),
   title: text('title').notNull(),
+  description: text('description').notNull().default(''),
   axis: text('axis').notNull(),
   commissionId: text('commission_id').notNull(),
   quarter: text('quarter').notNull(),
   status: text('status').notNull().default('planeado'),
+  priority: text('priority').notNull().default('media'),
   progress: integer('progress').notNull().default(0),
   evidenceCount: integer('evidence_count').notNull().default(0),
+  assigneeUid: text('assignee_uid').notNull().default(''),
+  assigneeName: text('assignee_name').notNull().default(''),
+  dueDate: text('due_date').notNull().default(''),
+  subtasks: jsonb('subtasks').$type<WorkPlanSubtask[]>().notNull().default([]),
+  comments: jsonb('comments').$type<WorkPlanComment[]>().notNull().default([]),
+  linkedIdeaId: text('linked_idea_id').notNull().default(''),
+  linkedSessionId: text('linked_session_id').notNull().default(''),
+  createdByUid: text('created_by_uid').notNull().default(''),
   updatedByUid: text('updated_by_uid').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
@@ -1199,4 +1237,77 @@ export const roleChangeHistory = pgTable(
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (table) => [index('role_change_history_target_idx').on(table.targetUid)]
+);
+
+// Tokens temporales hasheados para recuperación de contraseña de consejeros (Fase 2)
+export const councilorTokens = pgTable(
+  'councilor_tokens',
+  {
+    id: text('id').primaryKey(),
+    uid: text('uid').notNull(),
+    email: text('email').notNull(),
+    purpose: text('purpose').notNull().default('reset_password'),
+    tokenHash: text('token_hash').notNull(),
+    expiresAt: text('expires_at').notNull(),
+    usedAt: text('used_at').notNull().default(''),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [index('councilor_tokens_uid_purpose_idx').on(table.uid, table.purpose)]
+);
+
+// Avisos y comunicaciones internas con confirmación de lectura (Fase 3)
+export const internalAnnouncements = pgTable(
+  'internal_announcements',
+  {
+    id: text('id').primaryKey(),
+    title: text('title').notNull(),
+    body: text('body').notNull(),
+    priority: text('priority').notNull().default('normal'),
+    audienceType: text('audience_type').notNull().default('todos'),
+    audienceTargetId: text('audience_target_id').notNull().default(''),
+    attachments: jsonb('attachments').$type<PortalAttachment[]>().notNull().default([]),
+    readByUids: jsonb('read_by_uids').$type<string[]>().notNull().default([]),
+    sentToChatRoomId: text('sent_to_chat_room_id').notNull().default(''),
+    authorUid: text('author_uid').notNull(),
+    authorName: text('author_name').notNull(),
+    authorRoleLabel: text('author_role_label').notNull().default('Consejero'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [index('internal_announcements_created_idx').on(table.createdAt)]
+);
+
+// Certificados oficiales emitidos con verificación pública QR (Fase 3)
+export const certificates = pgTable(
+  'certificates',
+  {
+    id: text('id').primaryKey(),
+    verificationCode: text('verification_code').notNull().unique(),
+    recipientUid: text('recipient_uid').notNull(),
+    recipientName: text('recipient_name').notNull(),
+    recipientRole: text('recipient_role').notNull(),
+    commissionId: text('commission_id').notNull().default(''),
+    commissionName: text('commission_name').notNull().default(''),
+    periodLabel: text('period_label').notNull().default('2026'),
+    certType: text('cert_type').notNull().default('participacion'),
+    title: text('title').notNull(),
+    summary: text('summary').notNull().default(''),
+    metrics: jsonb('metrics').$type<CertificateMetrics>().notNull().default({
+      sessionsTotal: 0,
+      sessionsAttended: 0,
+      attendanceRate: 0,
+      tasksCompleted: 0,
+      votesCast: 0,
+    }),
+    issuedByUid: text('issued_by_uid').notNull(),
+    issuedByName: text('issued_by_name').notNull(),
+    revoked: boolean('revoked').notNull().default(false),
+    revokeReason: text('revoke_reason').notNull().default(''),
+    revokedAt: text('revoked_at').notNull().default(''),
+    issuedAt: timestamp('issued_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('certificates_code_idx').on(table.verificationCode),
+    index('certificates_recipient_idx').on(table.recipientUid),
+  ]
 );

@@ -12,6 +12,7 @@ import {
   FolderOpen,
   Image as ImageIcon,
   Inbox,
+  Lightbulb,
   LogIn,
   Mail,
   MapPin,
@@ -23,6 +24,8 @@ import {
   Search,
   Send,
   ShieldCheck,
+  Star,
+  ThumbsUp,
   User,
   UserPlus,
   Vote,
@@ -47,6 +50,7 @@ import type {
   PortalSettings,
   PublicCouncilor,
   PublicDepartamentalBundle,
+  PublicIdeaItem,
 } from '../../types/cmj';
 import { BrandLogo } from '../BrandLogo';
 import { ExportSignatureBlock } from '../ExportSignatureBlock';
@@ -65,6 +69,7 @@ export function PublicMediaAndCivic({
   documents,
   actas = [],
   publicDepartamental = { proposals: [], oversight: [], reports: [] },
+  publicIdeas = [],
   callsSurveys,
   isAuthenticated,
   onEnterPrivatePortal,
@@ -83,6 +88,7 @@ export function PublicMediaAndCivic({
   documents: PortalDocument[];
   actas?: PortalActa[];
   publicDepartamental?: PublicDepartamentalBundle;
+  publicIdeas?: PublicIdeaItem[];
   callsSurveys: CallOrSurvey[];
   isAuthenticated: boolean;
   onEnterPrivatePortal: () => void;
@@ -136,6 +142,9 @@ export function PublicMediaAndCivic({
   // Respuesta a encuesta/convocatoria
   const [activeSurvey, setActiveSurvey] = useState<CallOrSurvey | null>(null);
   const [selectedOption, setSelectedOption] = useState('');
+  const [questionAnswers, setQuestionAnswers] = useState<
+    Record<string, string | string[] | number>
+  >({});
   const [respondentName, setRespondentName] = useState('');
   const [respondentEmail, setRespondentEmail] = useState('');
   const [surveyComment, setSurveyComment] = useState('');
@@ -348,10 +357,39 @@ export function PublicMediaAndCivic({
   const handleSubmitSurvey = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeSurvey) return;
-    if (!respondentName.trim() || (!selectedOption && (activeSurvey.options?.length ?? 0) > 0)) {
-      showToast('Completa tu nombre y selecciona una opción', 'error');
+    if (!respondentName.trim()) {
+      showToast('Completa tu nombre para registrar tu participación', 'error');
       return;
     }
+
+    const questions = activeSurvey.questions || [];
+    if (questions.length > 0) {
+      for (const q of questions) {
+        if (!q.required) continue;
+        const val = questionAnswers[q.id];
+        const empty =
+          val === undefined ||
+          val === null ||
+          val === '' ||
+          (Array.isArray(val) && val.length === 0);
+        if (empty) {
+          showToast(`Responde la pregunta obligatoria: "${q.prompt}"`, 'error');
+          return;
+        }
+      }
+    } else if (!selectedOption && (activeSurvey.options?.length ?? 0) > 0) {
+      showToast('Selecciona una opción para participar', 'error');
+      return;
+    }
+
+    const firstVal = Object.values(questionAnswers)[0];
+    const fallbackSelectedOption =
+      selectedOption ||
+      (Array.isArray(firstVal)
+        ? firstVal.join(', ')
+        : firstVal !== undefined && firstVal !== ''
+        ? String(firstVal)
+        : 'Inscripción / Participación');
 
     setSubmittingSurvey(true);
     try {
@@ -359,7 +397,8 @@ export function PublicMediaAndCivic({
         method: 'POST',
         body: {
           surveyId: activeSurvey.id,
-          selectedOption: selectedOption || 'Inscripción / Participación',
+          selectedOption: fallbackSelectedOption,
+          answers: questions.length > 0 ? questionAnswers : undefined,
           respondentName: respondentName.trim(),
           respondentEmail: respondentEmail.trim(),
           comment: surveyComment.trim(),
@@ -368,6 +407,7 @@ export function PublicMediaAndCivic({
       showToast('Participación registrada', 'success', 'Gracias por aportar al CMJ Flandes.');
       setActiveSurvey(null);
       setSelectedOption('');
+      setQuestionAnswers({});
       setRespondentName('');
       setRespondentEmail('');
       setSurveyComment('');
@@ -1201,6 +1241,7 @@ export function PublicMediaAndCivic({
                         onClick={() => {
                           setActiveSurvey(cs);
                           setSelectedOption(cs.options?.[0] || '');
+                          setQuestionAnswers({});
                         }}
                         className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--cmj-accent)] px-4 py-2 text-xs font-semibold text-[var(--cmj-accent-contrast)] hover:bg-[var(--cmj-accent-strong)] cursor-pointer"
                       >
@@ -1211,6 +1252,64 @@ export function PublicMediaAndCivic({
                   </div>
                 </div>
               ))}
+            </div>
+          )}
+
+          {publicIdeas.length > 0 && (
+            <div className="pt-6 border-t border-slate-200/80 dark:border-slate-800/80 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+                <div>
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                    <Lightbulb className="h-3.5 w-3.5" /> Banco de Iniciativas Juveniles
+                  </span>
+                  <h3 className="mt-1 text-xl font-bold text-slate-900 dark:text-white text-balance">
+                    Ideas Aprobadas y en Ejecución
+                  </h3>
+                </div>
+                <span className="font-mono-num text-xs font-semibold text-slate-500">
+                  {publicIdeas.length} iniciativa(s) visibles
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {publicIdeas.map((idea) => {
+                  const commName =
+                    commissions.find((c) => c.id === idea.commissionId)?.name || 'CMJ Flandes';
+                  const statusText =
+                    idea.status === 'completada'
+                      ? 'Completada'
+                      : idea.status === 'en_ejecucion'
+                      ? 'En ejecución'
+                      : 'Aprobada';
+                  return (
+                    <div
+                      key={idea.id}
+                      className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 flex flex-col gap-2.5"
+                    >
+                      <div className="flex items-center justify-between gap-2 text-[11px]">
+                        <span className="font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 truncate">
+                          {idea.category}
+                        </span>
+                        <span className="font-semibold text-sky-700 dark:text-sky-400 shrink-0">
+                          {statusText}
+                        </span>
+                      </div>
+                      <h4 className="text-sm font-bold text-slate-900 dark:text-white line-clamp-2">
+                        {idea.title}
+                      </h4>
+                      <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-3 flex-1">
+                        {idea.description}
+                      </p>
+                      <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                        <span className="truncate">{commName}</span>
+                        <span className="inline-flex items-center gap-1 font-mono-num font-bold text-emerald-700 dark:text-emerald-400 shrink-0">
+                          <ThumbsUp className="h-3 w-3" /> {idea.upvotesCount}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
         </div>
@@ -1697,7 +1796,7 @@ export function PublicMediaAndCivic({
           <form
             onSubmit={handleSubmitSurvey}
             onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-md h-[100dvh] sm:h-auto sm:max-h-[90dvh] overflow-y-auto rounded-none sm:rounded-3xl border-0 sm:border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 pb-safe-bottom shadow-2xl space-y-4"
+            className="w-full sm:max-w-lg h-[100dvh] sm:h-auto sm:max-h-[90dvh] overflow-y-auto rounded-none sm:rounded-3xl border-0 sm:border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 pb-safe-bottom shadow-2xl space-y-4"
           >
             <div className="flex items-start justify-between gap-3">
               <div>
@@ -1707,6 +1806,11 @@ export function PublicMediaAndCivic({
                 <h3 className="mt-1 text-base font-bold text-slate-900 dark:text-white">
                   {activeSurvey.title}
                 </h3>
+                {activeSurvey.description && (
+                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                    {activeSurvey.description}
+                  </p>
+                )}
               </div>
               <button
                 type="button"
@@ -1718,30 +1822,145 @@ export function PublicMediaAndCivic({
               </button>
             </div>
 
-            {activeSurvey.options && activeSurvey.options.length > 0 && (
-              <div className="space-y-2">
-                <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                  Elige una opción:
-                </p>
-                {activeSurvey.options.map((opt) => (
-                  <label
-                    key={opt}
-                    className={`flex items-center gap-2.5 rounded-xl border p-3 text-xs cursor-pointer ${
-                      selectedOption === opt
-                        ? 'border-emerald-600 bg-emerald-50/70 dark:bg-emerald-950/40 font-semibold'
-                        : 'border-slate-200 dark:border-slate-800'
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="surveyOpt"
-                      checked={selectedOption === opt}
-                      onChange={() => setSelectedOption(opt)}
-                    />
-                    <span>{opt}</span>
-                  </label>
-                ))}
+            {activeSurvey.questions && activeSurvey.questions.length > 0 ? (
+              <div className="space-y-4">
+                {activeSurvey.questions.map((q, qIdx) => {
+                  const currentVal = questionAnswers[q.id];
+                  return (
+                    <div
+                      key={q.id}
+                      className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-3.5 space-y-2.5"
+                    >
+                      <p className="text-xs font-bold text-slate-900 dark:text-white">
+                        {qIdx + 1}. {q.prompt}
+                        {q.required && <span className="text-rose-600 ml-1">*</span>}
+                      </p>
+
+                      {q.type === 'single_choice' && (
+                        <div className="space-y-1.5">
+                          {(q.options || []).map((opt) => (
+                            <label
+                              key={opt}
+                              className={`flex items-center gap-2.5 rounded-xl border p-2.5 text-xs cursor-pointer ${
+                                currentVal === opt
+                                  ? 'border-emerald-600 bg-emerald-50/70 dark:bg-emerald-950/40 font-semibold'
+                                  : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'
+                              }`}
+                            >
+                              <input
+                                type="radio"
+                                name={`q-${q.id}`}
+                                checked={currentVal === opt}
+                                onChange={() =>
+                                  setQuestionAnswers((prev) => ({ ...prev, [q.id]: opt }))
+                                }
+                              />
+                              <span>{opt}</span>
+                            </label>
+                          ))}
+                        </div>
+                      )}
+
+                      {q.type === 'multiple_choice' && (
+                        <div className="space-y-1.5">
+                          {(q.options || []).map((opt) => {
+                            const selectedList = Array.isArray(currentVal) ? currentVal : [];
+                            const checked = selectedList.includes(opt);
+                            return (
+                              <label
+                                key={opt}
+                                className={`flex items-center gap-2.5 rounded-xl border p-2.5 text-xs cursor-pointer ${
+                                  checked
+                                    ? 'border-emerald-600 bg-emerald-50/70 dark:bg-emerald-950/40 font-semibold'
+                                    : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'
+                                }`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() => {
+                                    const next = checked
+                                      ? selectedList.filter((item) => item !== opt)
+                                      : [...selectedList, opt];
+                                    setQuestionAnswers((prev) => ({ ...prev, [q.id]: next }));
+                                  }}
+                                />
+                                <span>{opt}</span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {q.type === 'rating' && (
+                        <div className="flex items-center gap-2">
+                          {[1, 2, 3, 4, 5].map((num) => {
+                            const active = Number(currentVal) >= num;
+                            return (
+                              <button
+                                key={num}
+                                type="button"
+                                onClick={() =>
+                                  setQuestionAnswers((prev) => ({ ...prev, [q.id]: num }))
+                                }
+                                className={`min-h-[38px] flex-1 inline-flex items-center justify-center gap-1 rounded-xl border text-xs font-bold cursor-pointer ${
+                                  Number(currentVal) === num
+                                    ? 'border-amber-500 bg-amber-500 text-white'
+                                    : active
+                                    ? 'border-amber-300 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300'
+                                    : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                                }`}
+                              >
+                                <Star className="h-3.5 w-3.5" />
+                                <span className="font-mono-num">{num}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {q.type === 'text' && (
+                        <textarea
+                          rows={2}
+                          value={typeof currentVal === 'string' ? currentVal : ''}
+                          onChange={(e) =>
+                            setQuestionAnswers((prev) => ({ ...prev, [q.id]: e.target.value }))
+                          }
+                          placeholder="Escribe tu respuesta..."
+                          className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
+                        />
+                      )}
+                    </div>
+                  );
+                })}
               </div>
+            ) : (
+              activeSurvey.options &&
+              activeSurvey.options.length > 0 && (
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Elige una opción:
+                  </p>
+                  {activeSurvey.options.map((opt) => (
+                    <label
+                      key={opt}
+                      className={`flex items-center gap-2.5 rounded-xl border p-3 text-xs cursor-pointer ${
+                        selectedOption === opt
+                          ? 'border-emerald-600 bg-emerald-50/70 dark:bg-emerald-950/40 font-semibold'
+                          : 'border-slate-200 dark:border-slate-800'
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="surveyOpt"
+                        checked={selectedOption === opt}
+                        onChange={() => setSelectedOption(opt)}
+                      />
+                      <span>{opt}</span>
+                    </label>
+                  ))}
+                </div>
+              )
             )}
 
             <input
@@ -1749,16 +1968,22 @@ export function PublicMediaAndCivic({
               required
               value={respondentName}
               onChange={(e) => setRespondentName(e.target.value)}
-              placeholder="Tu nombre completo"
+              placeholder={
+                activeSurvey.anonymous
+                  ? 'Alias o iniciales (encuesta anónima)'
+                  : 'Tu nombre completo'
+              }
               className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-sm"
             />
-            <input
-              type="email"
-              value={respondentEmail}
-              onChange={(e) => setRespondentEmail(e.target.value)}
-              placeholder="Correo electrónico (opcional)"
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-sm"
-            />
+            {!activeSurvey.anonymous && (
+              <input
+                type="email"
+                value={respondentEmail}
+                onChange={(e) => setRespondentEmail(e.target.value)}
+                placeholder="Correo electrónico (opcional)"
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-sm"
+              />
+            )}
             <textarea
               rows={2}
               value={surveyComment}

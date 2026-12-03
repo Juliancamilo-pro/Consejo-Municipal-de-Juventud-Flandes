@@ -1,8 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Award,
   CalendarClock,
   Check,
+  CheckCircle2,
   Clock,
   Copy,
   Eye,
@@ -11,12 +13,16 @@ import {
   Scale,
   Search,
   Share2,
+  ShieldAlert,
   ShieldCheck,
   Vote,
   X,
 } from 'lucide-react';
-import { formatBogotaDateTime } from '../../lib/roleTerms';
+import { apiRequest } from '../../lib/apiClient';
+import { formatBogotaDate, formatBogotaDateTime } from '../../lib/roleTerms';
 import type {
+  CertificateMetrics,
+  CertificateType,
   Commission,
   PublicCouncilor,
   PublicVoteSummary,
@@ -33,6 +39,31 @@ import {
   VoteDonutChart,
 } from '../private/votes/voteShared';
 import { EmptyState, SectionReveal } from '../ui/AnimatedPrimitives';
+
+const CERT_TYPE_LABELS: Record<CertificateType, string> = {
+  participacion: 'Participación Activa',
+  asistencia: 'Asistencia Plenaria',
+  mesa_directiva: 'Mesa Directiva',
+  coordinacion: 'Coordinación de Comisión',
+  gestion: 'Gestión y Plan de Trabajo',
+};
+
+interface VerifiedCertificatePayload {
+  verificationCode: string;
+  recipientName: string;
+  recipientRole: string;
+  commissionName?: string;
+  periodLabel: string;
+  certType: CertificateType;
+  title: string;
+  summary: string;
+  metrics: CertificateMetrics;
+  issuedByName: string;
+  issuedAt: string;
+  revoked: boolean;
+  revokeReason?: string;
+  revokedAt?: string;
+}
 
 function formatRemainingTime(isoDate: string | undefined, nowTs: number): string {
   if (!isoDate) return 'Próximamente';
@@ -54,10 +85,12 @@ export function PublicTransparencySection({
   publicVotes,
   councilors = [],
   commissions = [],
+  initialVerifyCertCode = '',
 }: {
   publicVotes: PublicVoteSummary[];
   councilors?: PublicCouncilor[];
   commissions?: Commission[];
+  initialVerifyCertCode?: string;
 }) {
   const { showToast } = useToast();
   const [search, setSearch] = useState('');
@@ -68,6 +101,59 @@ export function PublicTransparencySection({
   const [selectedVote, setSelectedVote] = useState<PublicVoteSummary | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [nowTs, setNowTs] = useState(() => Date.now());
+
+  const [certCodeInput, setCertCodeInput] = useState(initialVerifyCertCode);
+  const [verifyingCert, setVerifyingCert] = useState(false);
+  const [certVerifyResult, setCertVerifyResult] = useState<{
+    checked: boolean;
+    status: 'valid' | 'revoked' | 'not_found';
+    certificate?: VerifiedCertificatePayload;
+    error?: string;
+  } | null>(null);
+
+  const runCertVerification = useCallback(
+    async (rawCode: string, silentIfEmpty = false) => {
+      const code = rawCode.trim().toUpperCase();
+      if (!code) {
+        if (!silentIfEmpty) {
+          showToast('Ingresa el código único del certificado (ej. CMJ-CERT-2026-XXXXXX)', 'info');
+        }
+        return;
+      }
+      setVerifyingCert(true);
+      try {
+        const res = await apiRequest<{
+          status: 'valid' | 'revoked' | 'not_found';
+          certificate?: VerifiedCertificatePayload;
+          error?: string;
+        }>(`/api/public/certificates/verify?code=${encodeURIComponent(code)}`, {
+          skipRefresh: true,
+        });
+        setCertVerifyResult({
+          checked: true,
+          status: res.status || 'not_found',
+          certificate: res.certificate,
+          error: res.error,
+        });
+      } catch {
+        setCertVerifyResult({
+          checked: true,
+          status: 'not_found',
+          error: 'No se encontró ningún certificado emitido con ese código.',
+        });
+      } finally {
+        setVerifyingCert(false);
+      }
+    },
+    [showToast]
+  );
+
+  useEffect(() => {
+    const clean = initialVerifyCertCode.trim().toUpperCase();
+    if (!clean) return;
+    setCertCodeInput(clean);
+    void runCertVerification(clean, true);
+  }, [initialVerifyCertCode, runCertVerification]);
 
   const hasScheduledFuture = useMemo(
     () => publicVotes.some((v) => v.isScheduledFuture),
@@ -362,6 +448,158 @@ export function PublicTransparencySection({
             })}
           </div>
         )}
+
+        {/* Verificador Oficial de Certificados CMJ */}
+        <div
+          id="verificador-certificados"
+          className="rounded-3xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/40 dark:bg-emerald-950/20 p-5 sm:p-6 space-y-4"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-start gap-3">
+              <div className="h-10 w-10 rounded-xl bg-emerald-700 text-white flex items-center justify-center shrink-0">
+                <Award className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white">
+                  Verificador Público de Certificados CMJ
+                </h3>
+                <p className="text-xs text-slate-600 dark:text-slate-300">
+                  Valida la autenticidad y vigencia de certificados institucionales emitidos por el Consejo Municipal de Juventudes ingresando su código o escaneando su QR.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void runCertVerification(certCodeInput);
+            }}
+            className="flex flex-col sm:flex-row gap-2"
+          >
+            <input
+              type="text"
+              value={certCodeInput}
+              onChange={(e) => setCertCodeInput(e.target.value)}
+              placeholder="Ej: CMJ-CERT-2026-A1B2C3"
+              aria-label="Código de verificación de certificado CMJ"
+              className="flex-1 min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-mono-num uppercase"
+            />
+            <button
+              type="submit"
+              disabled={verifyingCert}
+              className="min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-4 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-60 whitespace-nowrap"
+            >
+              <Search className="h-3.5 w-3.5" />
+              {verifyingCert ? 'Verificando...' : 'Verificar certificado'}
+            </button>
+          </form>
+
+          {certVerifyResult?.checked && (
+            <div
+              className={`rounded-2xl border p-4 text-xs space-y-3 ${
+                certVerifyResult.status === 'valid' && certVerifyResult.certificate
+                  ? 'border-emerald-300 dark:border-emerald-800 bg-white dark:bg-slate-900'
+                  : certVerifyResult.status === 'revoked' && certVerifyResult.certificate
+                  ? 'border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30'
+                  : 'border-rose-300 dark:border-rose-800 bg-rose-50/70 dark:bg-rose-950/30'
+              }`}
+            >
+              {certVerifyResult.status === 'valid' && certVerifyResult.certificate ? (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 font-extrabold text-emerald-700 dark:text-emerald-400">
+                      <CheckCircle2 className="h-4 w-4" /> CERTIFICADO AUTÉNTICO Y VIGENTE
+                    </span>
+                    <span className="font-mono-num text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                      {certVerifyResult.certificate.verificationCode} ·{' '}
+                      {CERT_TYPE_LABELS[certVerifyResult.certificate.certType] ||
+                        certVerifyResult.certificate.certType}
+                    </span>
+                  </div>
+                  <div>
+                    <p className="text-sm font-extrabold text-slate-900 dark:text-white">
+                      {certVerifyResult.certificate.recipientName} —{' '}
+                      {certVerifyResult.certificate.recipientRole}
+                    </p>
+                    <p className="font-semibold text-slate-700 dark:text-slate-200 mt-0.5">
+                      {certVerifyResult.certificate.title} ({certVerifyResult.certificate.periodLabel})
+                    </p>
+                    {certVerifyResult.certificate.commissionName && (
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                        Comisión: {certVerifyResult.certificate.commissionName}
+                      </p>
+                    )}
+                    {certVerifyResult.certificate.summary && (
+                      <p className="text-slate-600 dark:text-slate-300 mt-2 leading-relaxed">
+                        {certVerifyResult.certificate.summary}
+                      </p>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 pt-1">
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 px-3 py-2">
+                      <p className="text-[10px] uppercase tracking-wider text-slate-500">
+                        Asistencia
+                      </p>
+                      <p className="font-mono-num text-sm font-extrabold text-emerald-700 dark:text-emerald-400">
+                        {certVerifyResult.certificate.metrics?.attendanceRate ?? 0}% (
+                        {certVerifyResult.certificate.metrics?.sessionsAttended ?? 0}/
+                        {certVerifyResult.certificate.metrics?.sessionsTotal ?? 0})
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 px-3 py-2">
+                      <p className="text-[10px] uppercase tracking-wider text-slate-500">
+                        Tareas cumplidas
+                      </p>
+                      <p className="font-mono-num text-sm font-extrabold text-slate-900 dark:text-white">
+                        {certVerifyResult.certificate.metrics?.tasksCompleted ?? 0}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 px-3 py-2">
+                      <p className="text-[10px] uppercase tracking-wider text-slate-500">
+                        Votaciones
+                      </p>
+                      <p className="font-mono-num text-sm font-extrabold text-slate-900 dark:text-white">
+                        {certVerifyResult.certificate.metrics?.votesCast ?? 0}
+                      </p>
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono-num">
+                    Expedido por {certVerifyResult.certificate.issuedByName} ·{' '}
+                    {formatBogotaDate(certVerifyResult.certificate.issuedAt)}
+                  </p>
+                </>
+              ) : certVerifyResult.status === 'revoked' && certVerifyResult.certificate ? (
+                <div className="space-y-1.5 text-amber-900 dark:text-amber-200">
+                  <p className="inline-flex items-center gap-1.5 font-extrabold">
+                    <ShieldAlert className="h-4 w-4 text-amber-600 shrink-0" />
+                    CERTIFICADO REVOCADO ({certVerifyResult.certificate.verificationCode})
+                  </p>
+                  <p className="font-semibold">
+                    Titular: {certVerifyResult.certificate.recipientName} ·{' '}
+                    {certVerifyResult.certificate.title}
+                  </p>
+                  {certVerifyResult.certificate.revokeReason && (
+                    <p>Motivo: {certVerifyResult.certificate.revokeReason}</p>
+                  )}
+                  {certVerifyResult.certificate.revokedAt && (
+                    <p className="font-mono-num text-[11px]">
+                      Fecha de revocación: {formatBogotaDate(certVerifyResult.certificate.revokedAt)}
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <div className="flex items-center gap-2 font-semibold text-rose-700 dark:text-rose-300">
+                  <AlertTriangle className="h-4 w-4 shrink-0" />
+                  <span>
+                    {certVerifyResult.error ||
+                      'No verificado: el código ingresado no corresponde a ningún certificado registrado en el CMJ Flandes.'}
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Modal Ficha Detallada Imprimible */}

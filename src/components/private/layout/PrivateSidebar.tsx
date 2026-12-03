@@ -12,6 +12,8 @@ interface PrivateSidebarProps {
   collapsedGroups: Record<string, boolean>;
   pendingApprovalsForMe: number;
   liveChatUnread: number;
+  surveysPendingCount?: number;
+  unverifiedUsersCount?: number;
   roleLabel: RoleLabel;
   mobileOpen: boolean;
   onSelectModule: (mod: PrivateModule) => void;
@@ -28,6 +30,8 @@ function GroupedNavList({
   collapsedGroups,
   pendingApprovalsForMe,
   liveChatUnread,
+  surveysPendingCount = 0,
+  unverifiedUsersCount = 0,
   layoutPrefix,
   onSelectModule,
   onToggleGroup,
@@ -38,6 +42,8 @@ function GroupedNavList({
   collapsedGroups: Record<string, boolean>;
   pendingApprovalsForMe: number;
   liveChatUnread: number;
+  surveysPendingCount?: number;
+  unverifiedUsersCount?: number;
   layoutPrefix: string;
   onSelectModule: (mod: PrivateModule) => void;
   onToggleGroup: (groupId: string) => void;
@@ -101,6 +107,28 @@ function GroupedNavList({
                             {pendingApprovalsForMe}
                           </span>
                         )}
+                        {item.id === 'usuarios' && unverifiedUsersCount > 0 && (
+                          <span
+                            className={`shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-bold font-mono-num ${
+                              active
+                                ? 'bg-white text-slate-900'
+                                : 'bg-amber-500 text-white'
+                            }`}
+                          >
+                            {unverifiedUsersCount}
+                          </span>
+                        )}
+                        {item.id === 'encuestas' && surveysPendingCount > 0 && (
+                          <span
+                            className={`shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-bold font-mono-num ${
+                              active
+                                ? 'bg-white text-slate-900'
+                                : 'bg-emerald-600 text-white'
+                            }`}
+                          >
+                            {surveysPendingCount > 99 ? '99+' : surveysPendingCount}
+                          </span>
+                        )}
                         {item.id === 'chat' && liveChatUnread > 0 && (
                           <span
                             className={`shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-bold font-mono-num ${
@@ -131,6 +159,8 @@ export function PrivateSidebar({
   collapsedGroups,
   pendingApprovalsForMe,
   liveChatUnread,
+  surveysPendingCount = 0,
+  unverifiedUsersCount = 0,
   roleLabel,
   mobileOpen,
   onSelectModule,
@@ -173,6 +203,8 @@ export function PrivateSidebar({
             collapsedGroups={collapsedGroups}
             pendingApprovalsForMe={pendingApprovalsForMe}
             liveChatUnread={liveChatUnread}
+            surveysPendingCount={surveysPendingCount}
+            unverifiedUsersCount={unverifiedUsersCount}
             layoutPrefix="private-nav-active"
             onSelectModule={onSelectModule}
             onToggleGroup={onToggleGroup}

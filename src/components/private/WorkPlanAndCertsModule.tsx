@@ -1,47 +1,66 @@
 import React, { useMemo, useState } from 'react';
-import { Award, Edit3, FileSpreadsheet, Printer, Save, Trash2 } from 'lucide-react';
+import {
+  Award,
+  Columns,
+  Edit3,
+  FileSpreadsheet,
+  List,
+  MessageSquareShare,
+  Plus,
+  Trash2,
+} from 'lucide-react';
 import { ApiRequestError, apiRequest } from '../../lib/apiClient';
 import { exportStyledWorkbook } from '../../lib/excelExport';
 import { buildCleanExportFileName } from '../../lib/exportSignatures';
-import type { Commission, PublicCouncilor, RoleTerm, WorkPlanItem } from '../../types/cmj';
-import { ExportSignatureBlock } from '../ExportSignatureBlock';
+import type {
+  CertificateRecord,
+  Commission,
+  CouncilSession,
+  IdeaItem,
+  PublicCouncilor,
+  RoleTerm,
+  WorkPlanItem,
+} from '../../types/cmj';
 import { useToast } from '../ToastProvider';
+import { EmptyState } from '../ui/AnimatedPrimitives';
 import { ConfirmDialog, DataToolbar, PaginationBar } from '../ui/DataTableUI';
 import { PermissionDeniedBanner, usePermissions } from './PermissionGate';
+import { ShareToChatModal, type ShareToChatTarget } from './shared/ShareToChatModal';
+import { CertificatePrintSheet } from './workplan/CertificatePrintSheet';
+import { CertificatesSection } from './workplan/CertificatesSection';
+import { WorkPlanKanban } from './workplan/WorkPlanKanban';
+import { WorkPlanTaskModal } from './workplan/WorkPlanTaskModal';
 
 export function WorkPlanAndCertsModule({
+  uid = '',
   actorName,
   commissions,
   workPlans,
   publicCouncilors = [],
   roleTerms = [],
+  certificates = [],
+  sessions = [],
+  ideas: _ideas = [],
 }: {
+  uid?: string;
   actorName: string;
   commissions: Commission[];
   workPlans: WorkPlanItem[];
   publicCouncilors?: PublicCouncilor[];
   roleTerms?: RoleTerm[];
+  certificates?: CertificateRecord[];
+  sessions?: CouncilSession[];
+  ideas?: IdeaItem[];
 }) {
   const { showToast } = useToast();
   const { can, coordinatorCommissionIds } = usePermissions();
   const canCreateAny = can('plan_trabajo.crear');
   const canDeleteAny = can('plan_trabajo.eliminar');
+  const canShareChat = can('chat.usar');
   const canCreateGoal = canCreateAny || coordinatorCommissionIds.length > 0;
-  const availableCreateCommissions = useMemo(
-    () =>
-      canCreateAny
-        ? commissions
-        : commissions.filter((c) => coordinatorCommissionIds.includes(c.id)),
-    [canCreateAny, commissions, coordinatorCommissionIds]
-  );
 
-  const [title, setTitle] = useState('');
-  const [axis, setAxis] = useState('Eje Estratégico Juvenil');
-  const [commissionId, setCommissionId] = useState(() =>
-    canCreateAny ? '' : coordinatorCommissionIds[0] || ''
-  );
-  const [quarter, setQuarter] = useState('2026-Q4');
-
+  const [mainTab, setMainTab] = useState<'plan' | 'certificados'>('plan');
+  const [viewMode, setViewMode] = useState<'kanban' | 'lista'>('kanban');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'planeado' | 'ejecucion' | 'completado'>('all');
   const [commissionFilter, setCommissionFilter] = useState('all');
@@ -49,15 +68,10 @@ export function WorkPlanAndCertsModule({
   const [pageSize, setPageSize] = useState(8);
   const [exporting, setExporting] = useState(false);
 
-  const [editingWpId, setEditingWpId] = useState<string | null>(null);
-  const [editTitle, setEditTitle] = useState('');
-  const [editAxis, setEditAxis] = useState('');
-  const [editCommId, setEditCommId] = useState('');
-  const [editQuarter, setEditQuarter] = useState('');
-  const [editStatus, setEditStatus] = useState<'planeado' | 'ejecucion' | 'completado'>('planeado');
-  const [editProgress, setEditProgress] = useState(0);
-  const [editEvidenceCount, setEditEvidenceCount] = useState(0);
-
+  const [taskModalOpen, setTaskModalOpen] = useState(false);
+  const [activeItemId, setActiveItemId] = useState<string | null>(null);
+  const [printCert, setPrintCert] = useState<CertificateRecord | null>(null);
+  const [shareTarget, setShareTarget] = useState<ShareToChatTarget | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<WorkPlanItem | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -71,13 +85,53 @@ export function WorkPlanAndCertsModule({
           !q ||
           wp.title.toLowerCase().includes(q) ||
           wp.axis.toLowerCase().includes(q) ||
-          (wp.quarter || '').toLowerCase().includes(q)
+          (wp.quarter || '').toLowerCase().includes(q) ||
+          (wp.assigneeName || '').toLowerCase().includes(q)
       );
   }, [workPlans, search, statusFilter, commissionFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const safePage = Math.min(page, totalPages);
   const pagedPlans = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
+
+  const avgProgress = useMemo(() => {
+    if (workPlans.length === 0) return 0;
+    return Math.round(workPlans.reduce((acc, w) => acc + w.progress, 0) / workPlans.length);
+  }, [workPlans]);
+
+  const completedCount = useMemo(
+    () => workPlans.filter((w) => w.status === 'completado').length,
+    [workPlans]
+  );
+
+  const activeCertsCount = useMemo(
+    () => certificates.filter((c) => !c.revoked).length,
+    [certificates]
+  );
+
+  const canEditWp = (wp: WorkPlanItem) =>
+    can('plan_trabajo.editar', wp.commissionId || undefined) || (Boolean(uid) && wp.assigneeUid === uid);
+
+  const handleQuickMove = async (wp: WorkPlanItem, nextStatus: WorkPlanItem['status']) => {
+    const nextProgress =
+      nextStatus === 'completado'
+        ? 100
+        : nextStatus === 'planeado'
+          ? 0
+          : Math.max(25, Math.min(90, wp.progress || 50));
+    try {
+      await apiRequest(`/api/work-plans/${encodeURIComponent(wp.id)}`, {
+        method: 'PATCH',
+        body: { status: nextStatus, progress: nextProgress },
+      });
+      showToast('Estado de meta actualizado', 'success');
+    } catch (err) {
+      showToast(
+        err instanceof ApiRequestError ? err.message : 'No se pudo mover la meta',
+        'error'
+      );
+    }
+  };
 
   const handleExportExcel = async () => {
     if (filtered.length === 0) {
@@ -86,9 +140,7 @@ export function WorkPlanAndCertsModule({
     }
     setExporting(true);
     try {
-      const avgProgress = Math.round(
-        filtered.reduce((acc, w) => acc + w.progress, 0) / filtered.length
-      );
+      const avg = Math.round(filtered.reduce((acc, w) => acc + w.progress, 0) / filtered.length);
       await exportStyledWorkbook({
         fileName: buildCleanExportFileName('Plan-Trabajo', 'xlsx'),
         reportTitle: 'Plan de Trabajo y Cumplimiento de Metas CMJ',
@@ -104,16 +156,17 @@ export function WorkPlanAndCertsModule({
         sheets: [
           {
             name: 'Plan de Trabajo',
-            title: 'Seguimiento de Metas y Evidencias',
+            title: 'Seguimiento de Metas, Responsables y Evidencias',
             kpis: [
               { label: 'Metas listadas', value: filtered.length },
               { label: 'Completadas', value: filtered.filter((w) => w.status === 'completado').length },
-              { label: 'Avance promedio', value: `${avgProgress}%` },
+              { label: 'Avance promedio', value: `${avg}%` },
             ],
             columns: [
               { key: 'meta', header: 'Meta / Objetivo', type: 'text', minWidth: 28, maxWidth: 46, wrap: true },
               { key: 'eje', header: 'Eje Temático', type: 'text', minWidth: 20, maxWidth: 30 },
               { key: 'comision', header: 'Comisión / Área', type: 'text', minWidth: 20, maxWidth: 32 },
+              { key: 'responsable', header: 'Responsable', type: 'text', minWidth: 20, maxWidth: 28 },
               { key: 'periodo', header: 'Periodo', type: 'text', minWidth: 12, maxWidth: 14, align: 'center' },
               { key: 'estado', header: 'Estado', type: 'text', minWidth: 14, maxWidth: 18, align: 'center' },
               { key: 'avance', header: 'Avance %', type: 'percent', minWidth: 12, maxWidth: 14 },
@@ -124,13 +177,14 @@ export function WorkPlanAndCertsModule({
               eje: wp.axis,
               comision:
                 commissions.find((c) => c.id === wp.commissionId)?.name || 'Plenaria / General',
+              responsable: wp.assigneeName || 'Sin asignar',
               periodo: wp.quarter || '—',
               estado:
                 wp.status === 'completado'
                   ? 'Completado'
                   : wp.status === 'ejecucion'
-                  ? 'En ejecución'
-                  : 'Planeado',
+                    ? 'En ejecución'
+                    : 'Planeado',
               avance: wp.progress / 100,
               evidencias: wp.evidenceCount || 0,
             })),
@@ -145,68 +199,6 @@ export function WorkPlanAndCertsModule({
     }
   };
 
-  const handleAddGoal = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!title.trim()) return;
-    try {
-      await apiRequest('/api/work-plans', {
-        method: 'POST',
-        body: {
-          title: title.trim(),
-          axis: axis.trim(),
-          commissionId,
-          quarter,
-          status: 'planeado',
-          progress: 0,
-          evidenceCount: 0,
-        },
-      });
-      setTitle('');
-      showToast('Meta agregada al plan de trabajo', 'success');
-    } catch (err) {
-      const msg = err instanceof ApiRequestError ? err.message : 'No se pudo agregar la meta';
-      showToast(msg, 'error');
-    }
-  };
-
-  const startEditWp = (wp: WorkPlanItem) => {
-    setEditingWpId(wp.id);
-    setEditTitle(wp.title);
-    setEditAxis(wp.axis);
-    setEditCommId(wp.commissionId || '');
-    setEditQuarter(wp.quarter || '2026-Q4');
-    setEditStatus(wp.status);
-    setEditProgress(wp.progress);
-    setEditEvidenceCount(wp.evidenceCount || 0);
-  };
-
-  const handleSaveEditWp = async (wp: WorkPlanItem) => {
-    if (!editTitle.trim() || !editAxis.trim()) return;
-    try {
-      await apiRequest(`/api/work-plans/${encodeURIComponent(wp.id)}`, {
-        method: 'PATCH',
-        body: {
-          ...(canCreateAny
-            ? {
-                title: editTitle.trim(),
-                axis: editAxis.trim(),
-                commissionId: editCommId,
-                quarter: editQuarter.trim() || '2026-Q4',
-              }
-            : {}),
-          status: editStatus,
-          progress: Number(editProgress),
-          evidenceCount: Number(editEvidenceCount),
-        },
-      });
-      setEditingWpId(null);
-      showToast('Meta actualizada', 'success');
-    } catch (err) {
-      const msg = err instanceof ApiRequestError ? err.message : 'No se pudo actualizar la meta';
-      showToast(msg, 'error');
-    }
-  };
-
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
     setDeleting(true);
@@ -217,304 +209,293 @@ export function WorkPlanAndCertsModule({
       setDeleteTarget(null);
       showToast('Meta eliminada del plan de trabajo', 'info');
     } catch (err) {
-      const msg = err instanceof ApiRequestError ? err.message : 'No se pudo eliminar';
-      showToast(msg, 'error');
+      showToast(err instanceof ApiRequestError ? err.message : 'No se pudo eliminar', 'error');
     } finally {
       setDeleting(false);
     }
   };
 
+  const activeItemObj = activeItemId ? workPlans.find((w) => w.id === activeItemId) || null : null;
+
   return (
     <div className="space-y-6">
-      <div className="cmj-card p-6 space-y-4 no-print">
+      <div className="cmj-card p-6 space-y-5 no-print">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h2 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <Award className="h-5 w-5 text-emerald-700 dark:text-emerald-400" /> Plan de Trabajo y Cumplimiento
+              <Award className="h-5 w-5 text-emerald-700 dark:text-emerald-400" />
+              Plan de Trabajo y Certificaciones CMJ
             </h2>
             <p className="text-xs text-slate-500">
-              Registra metas por eje estratégico, controla evidencias y emite informes oficiales.
+              Seguimiento en Kanban, responsables con subtareas y emisión de certificados verificables con QR.
             </p>
           </div>
+
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={exporting}
-              onClick={handleExportExcel}
-              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 cursor-pointer whitespace-nowrap"
-            >
-              <FileSpreadsheet className="h-3.5 w-3.5" />
-              {exporting ? 'Generando...' : 'Exportar Excel (.xlsx)'}
-            </button>
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 px-3.5 py-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap"
-            >
-              <Printer className="h-3.5 w-3.5" /> Certificado / PDF
-            </button>
+            {mainTab === 'plan' && (
+              <>
+                <button
+                  type="button"
+                  disabled={exporting}
+                  onClick={handleExportExcel}
+                  className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 cursor-pointer whitespace-nowrap"
+                >
+                  <FileSpreadsheet className="h-3.5 w-3.5" />
+                  {exporting ? 'Generando...' : 'Exportar Excel'}
+                </button>
+                {canCreateGoal && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveItemId(null);
+                      setTaskModalOpen(true);
+                    }}
+                    className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3.5 py-2 text-xs font-semibold text-white cursor-pointer whitespace-nowrap"
+                  >
+                    <Plus className="h-4 w-4" /> Nueva meta
+                  </button>
+                )}
+              </>
+            )}
           </div>
         </div>
 
-        {canCreateGoal ? (
-          <form onSubmit={handleAddGoal} className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 pt-2">
-            <input
-              type="text"
-              required
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="Meta u objetivo del plan"
-              aria-label="Meta u objetivo"
-              className="sm:col-span-5 min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
-            />
-            <input
-              type="text"
-              required
-              value={axis}
-              onChange={(e) => setAxis(e.target.value)}
-              placeholder="Eje temático"
-              aria-label="Eje temático"
-              className="sm:col-span-3 min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
-            />
-            <select
-              value={commissionId || (!canCreateAny ? availableCreateCommissions[0]?.id || '' : '')}
-              onChange={(e) => setCommissionId(e.target.value)}
-              aria-label="Comisión"
-              className="sm:col-span-2 min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-2 text-xs"
+        {/* KPIs rápidos */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3.5">
+            <p className="text-[11px] font-semibold text-slate-500">Total de metas</p>
+            <p className="text-xl font-extrabold font-mono-num text-slate-900 dark:text-white mt-0.5">
+              {workPlans.length}
+            </p>
+          </div>
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3.5">
+            <p className="text-[11px] font-semibold text-slate-500">Avance promedio</p>
+            <p className="text-xl font-extrabold font-mono-num text-emerald-700 dark:text-emerald-400 mt-0.5">
+              {avgProgress}%
+            </p>
+          </div>
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3.5">
+            <p className="text-[11px] font-semibold text-slate-500">Metas completadas</p>
+            <p className="text-xl font-extrabold font-mono-num text-slate-900 dark:text-white mt-0.5">
+              {completedCount}
+            </p>
+          </div>
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3.5">
+            <p className="text-[11px] font-semibold text-slate-500">Certificados vigentes</p>
+            <p className="text-xl font-extrabold font-mono-num text-amber-600 dark:text-amber-400 mt-0.5">
+              {activeCertsCount}
+            </p>
+          </div>
+        </div>
+
+        {/* Pestañas principales */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setMainTab('plan')}
+              className={`min-h-[38px] rounded-xl px-4 py-1.5 text-xs font-semibold cursor-pointer ${
+                mainTab === 'plan'
+                  ? 'bg-emerald-700 text-white'
+                  : 'border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300'
+              }`}
             >
-              {canCreateAny && <option value="">Plenaria / Sin comisión</option>}
-              {availableCreateCommissions.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-            <div className="sm:col-span-2 flex gap-1.5">
-              <input
-                type="text"
-                value={quarter}
-                onChange={(e) => setQuarter(e.target.value)}
-                aria-label="Periodo"
-                className="w-20 min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-2 text-xs"
-              />
+              Plan de Trabajo ({workPlans.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setMainTab('certificados')}
+              className={`min-h-[38px] rounded-xl px-4 py-1.5 text-xs font-semibold cursor-pointer ${
+                mainTab === 'certificados'
+                  ? 'bg-emerald-700 text-white'
+                  : 'border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300'
+              }`}
+            >
+              Certificaciones CMJ ({certificates.length})
+            </button>
+          </div>
+
+          {mainTab === 'plan' && (
+            <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-800 p-0.5 bg-slate-50 dark:bg-slate-950">
               <button
-                type="submit"
-                className="flex-1 min-h-[40px] rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer"
+                type="button"
+                onClick={() => setViewMode('kanban')}
+                className={`min-h-[32px] inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold cursor-pointer ${
+                  viewMode === 'kanban'
+                    ? 'bg-white dark:bg-slate-800 text-emerald-700 dark:text-emerald-300 shadow-xs'
+                    : 'text-slate-500'
+                }`}
               >
-                +
+                <Columns className="h-3.5 w-3.5" /> Kanban
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('lista')}
+                className={`min-h-[32px] inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold cursor-pointer ${
+                  viewMode === 'lista'
+                    ? 'bg-white dark:bg-slate-800 text-emerald-700 dark:text-emerald-300 shadow-xs'
+                    : 'text-slate-500'
+                }`}
+              >
+                <List className="h-3.5 w-3.5" /> Lista
               </button>
             </div>
-          </form>
-        ) : (
-          <PermissionDeniedBanner
-            permission="plan_trabajo.crear"
-            customText="No tienes permiso para registrar nuevas metas en el plan de trabajo general."
-          />
-        )}
+          )}
+        </div>
       </div>
 
-      <div className="cmj-card p-6 space-y-4">
-        <div className="hidden print:block border-b border-slate-300 pb-3 mb-3">
-          <h3 className="text-lg font-extrabold">
-            Certificado de Cumplimiento Plan de Trabajo · CMJ Flandes
-          </h3>
-          <p className="text-xs">Emitido por {actorName}</p>
-        </div>
+      {/* PLAN DE TRABAJO */}
+      {mainTab === 'plan' && (
+        <div className="space-y-4 no-print">
+          {!canCreateGoal && (
+            <PermissionDeniedBanner
+              permission="plan_trabajo.crear"
+              compact
+              customText="Puedes consultar el tablero y actualizar el avance de tus metas asignadas."
+            />
+          )}
 
-        <div className="no-print">
-          <DataToolbar
-            search={search}
-            onSearchChange={(val) => {
-              setSearch(val);
-              setPage(1);
-            }}
-            searchPlaceholder="Buscar meta, eje o periodo..."
-          >
-            <select
-              aria-label="Filtrar estado"
-              value={statusFilter}
-              onChange={(e) => {
-                setStatusFilter(
-                  e.target.value as 'all' | 'planeado' | 'ejecucion' | 'completado'
-                );
+          <div className="cmj-card p-4">
+            <DataToolbar
+              search={search}
+              onSearchChange={(val) => {
+                setSearch(val);
                 setPage(1);
               }}
-              className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
+              searchPlaceholder="Buscar meta, eje, periodo o responsable..."
             >
-              <option value="all">Todos los estados</option>
-              <option value="planeado">Planeado</option>
-              <option value="ejecucion">En ejecución</option>
-              <option value="completado">Completado</option>
-            </select>
-            <select
-              aria-label="Filtrar comisión"
-              value={commissionFilter}
-              onChange={(e) => {
-                setCommissionFilter(e.target.value);
-                setPage(1);
-              }}
-              className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
-            >
-              <option value="all">Todas las comisiones</option>
-              {commissions.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </DataToolbar>
-        </div>
+              <select
+                aria-label="Filtrar estado"
+                value={statusFilter}
+                onChange={(e) => {
+                  setStatusFilter(e.target.value as 'all' | 'planeado' | 'ejecucion' | 'completado');
+                  setPage(1);
+                }}
+                className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs"
+              >
+                <option value="all">Todos los estados</option>
+                <option value="planeado">Planeado</option>
+                <option value="ejecucion">En ejecución</option>
+                <option value="completado">Completado</option>
+              </select>
+              <select
+                aria-label="Filtrar comisión"
+                value={commissionFilter}
+                onChange={(e) => {
+                  setCommissionFilter(e.target.value);
+                  setPage(1);
+                }}
+                className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs"
+              >
+                <option value="all">Todas las comisiones</option>
+                {commissions.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </DataToolbar>
+          </div>
 
-        {pagedPlans.length === 0 ? (
-          <p className="text-xs text-slate-500 py-8 text-center">
-            No hay metas cargadas que coincidan con el filtro.
-          </p>
-        ) : (
-          <div className="space-y-3">
-            {pagedPlans.map((wp) => {
-              const canEditWp = can('plan_trabajo.editar', wp.commissionId || undefined);
-              return (
-                <div
-                  key={wp.id}
-                  className="rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-3"
-                >
-                  {editingWpId === wp.id ? (
-                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 no-print">
-                      <input
-                        type="text"
-                        disabled={!canCreateAny}
-                        value={editTitle}
-                        onChange={(e) => setEditTitle(e.target.value)}
-                        placeholder="Meta u objetivo"
-                        className="sm:col-span-5 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs disabled:opacity-60"
-                      />
-                      <input
-                        type="text"
-                        disabled={!canCreateAny}
-                        value={editAxis}
-                        onChange={(e) => setEditAxis(e.target.value)}
-                        placeholder="Eje"
-                        className="sm:col-span-3 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs disabled:opacity-60"
-                      />
-                      <select
-                        disabled={!canCreateAny}
-                        value={editCommId}
-                        onChange={(e) => setEditCommId(e.target.value)}
-                        className="sm:col-span-2 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-1.5 text-xs disabled:opacity-60"
-                      >
-                        <option value="">Plenaria / Sin comisión</option>
-                        {commissions.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.name}
-                          </option>
-                        ))}
-                      </select>
-                      <input
-                        type="text"
-                        disabled={!canCreateAny}
-                        value={editQuarter}
-                        onChange={(e) => setEditQuarter(e.target.value)}
-                        placeholder="Periodo"
-                        className="sm:col-span-2 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-xs disabled:opacity-60"
-                      />
-                      <select
-                        value={editStatus}
-                        onChange={(e) =>
-                          setEditStatus(e.target.value as 'planeado' | 'ejecucion' | 'completado')
-                        }
-                        className="sm:col-span-3 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-xs"
-                      >
-                        <option value="planeado">Planeado</option>
-                        <option value="ejecucion">En ejecución</option>
-                        <option value="completado">Completado</option>
-                      </select>
-                      <label className="sm:col-span-3 flex items-center gap-2 text-xs">
-                        <span>Avance:</span>
-                        <input
-                          type="number"
-                          min={0}
-                          max={100}
-                          value={editProgress}
-                          onChange={(e) => setEditProgress(Number(e.target.value))}
-                          className="w-16 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-1.5 text-xs"
-                        />
-                      </label>
-                      <label className="sm:col-span-3 flex items-center gap-2 text-xs">
-                        <span>Evidencias:</span>
-                        <input
-                          type="number"
-                          min={0}
-                          value={editEvidenceCount}
-                          onChange={(e) => setEditEvidenceCount(Number(e.target.value))}
-                          className="w-16 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-1.5 text-xs"
-                        />
-                      </label>
-                      <div className="sm:col-span-3 flex justify-end gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => setEditingWpId(null)}
-                          className="min-h-[36px] rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-xs font-semibold cursor-pointer"
-                        >
-                          Cancelar
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleSaveEditWp(wp)}
-                          className="min-h-[36px] inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-3 py-1 text-xs font-semibold text-white cursor-pointer"
-                        >
-                          <Save className="h-3.5 w-3.5" /> Guardar
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div>
+          {filtered.length === 0 ? (
+            <div className="cmj-card p-6">
+              <EmptyState
+                icon={Award}
+                title="No hay metas registradas con ese filtro"
+                description="Registra metas estratégicas, asigna responsables y controla subtareas desde el tablero."
+                actionLabel={canCreateGoal ? 'Crear primera meta' : undefined}
+                onAction={
+                  canCreateGoal
+                    ? () => {
+                        setActiveItemId(null);
+                        setTaskModalOpen(true);
+                      }
+                    : undefined
+                }
+              />
+            </div>
+          ) : viewMode === 'kanban' ? (
+            <WorkPlanKanban
+              items={filtered}
+              commissions={commissions}
+              canEdit={canEditWp}
+              canDelete={canDeleteAny}
+              canShareChat={canShareChat}
+              onOpenItem={(wp) => {
+                setActiveItemId(wp.id);
+                setTaskModalOpen(true);
+              }}
+              onQuickMove={handleQuickMove}
+              onShareChat={(wp) =>
+                setShareTarget({
+                  entityType: 'plan_trabajo',
+                  entityId: wp.id,
+                  title: wp.title,
+                  summary: `${wp.axis} (${wp.quarter}) · Avance ${wp.progress}%`,
+                  linkModule: 'plan_trabajo',
+                })
+              }
+              onDelete={(wp) => setDeleteTarget(wp)}
+            />
+          ) : (
+            <div className="cmj-card p-5 space-y-4">
+              <div className="space-y-3">
+                {pagedPlans.map((wp) => {
+                  const editable = canEditWp(wp);
+                  return (
+                    <div
+                      key={wp.id}
+                      className="rounded-2xl border border-slate-200 dark:border-slate-800 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
                         <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
                           {wp.axis} · {wp.quarter} ·{' '}
-                          {commissions.find((c) => c.id === wp.commissionId)?.name || 'Plenaria / General'} ·{' '}
+                          {commissions.find((c) => c.id === wp.commissionId)?.name || 'Plenaria'} ·{' '}
                           {wp.evidenceCount || 0} evidencias
+                          {wp.assigneeName ? ` · ${wp.assigneeName}` : ''}
                         </p>
-                        <p className="text-sm font-bold text-slate-900 dark:text-white">{wp.title}</p>
-                      </div>
-                      <div className="flex items-center gap-2.5 shrink-0">
-                        <input
-                          type="range"
-                          aria-label={`Avance de ${wp.title}`}
-                          disabled={!canEditWp}
-                          min={0}
-                          max={100}
-                          step={5}
-                          value={wp.progress}
-                          onChange={(e) => {
-                            const p = Number(e.target.value);
-                            apiRequest(`/api/work-plans/${encodeURIComponent(wp.id)}`, {
-                              method: 'PATCH',
-                              body: {
-                                progress: p,
-                                status: p === 100 ? 'completado' : p > 0 ? 'ejecucion' : 'planeado',
-                              },
-                            }).catch((err) => {
-                              const msg =
-                                err instanceof ApiRequestError
-                                  ? err.message
-                                  : 'No se pudo actualizar el avance';
-                              showToast(msg, 'error');
-                            });
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveItemId(wp.id);
+                            setTaskModalOpen(true);
                           }}
-                          className={`w-28 accent-emerald-700 no-print ${
-                            canEditWp ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'
-                          }`}
-                        />
+                          className="text-sm font-bold text-slate-900 dark:text-white hover:text-emerald-700 text-left cursor-pointer"
+                        >
+                          {wp.title}
+                        </button>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
                         <span className="font-mono-num text-xs font-extrabold w-10 text-right">
                           {wp.progress}%
                         </span>
-                        {canEditWp && (
+                        {canShareChat && (
                           <button
                             type="button"
-                            onClick={() => startEditWp(wp)}
-                            title="Editar meta"
+                            onClick={() =>
+                              setShareTarget({
+                                entityType: 'plan_trabajo',
+                                entityId: wp.id,
+                                title: wp.title,
+                                summary: `${wp.axis} · Avance ${wp.progress}%`,
+                                linkModule: 'plan_trabajo',
+                              })
+                            }
+                            aria-label={`Compartir ${wp.title}`}
+                            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 cursor-pointer"
+                          >
+                            <MessageSquareShare className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                        {editable && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveItemId(wp.id);
+                              setTaskModalOpen(true);
+                            }}
                             aria-label={`Editar ${wp.title}`}
-                            className="no-print text-slate-600 dark:text-slate-300 hover:text-blue-600 p-1.5 cursor-pointer"
+                            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 cursor-pointer"
                           >
                             <Edit3 className="h-3.5 w-3.5" />
                           </button>
@@ -524,39 +505,86 @@ export function WorkPlanAndCertsModule({
                             type="button"
                             onClick={() => setDeleteTarget(wp)}
                             aria-label={`Eliminar ${wp.title}`}
-                            className="no-print text-rose-500 p-1.5 cursor-pointer"
+                            className="text-rose-500 p-1.5 cursor-pointer"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
                         )}
                       </div>
                     </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
+                  );
+                })}
+              </div>
+              <PaginationBar
+                totalItems={filtered.length}
+                page={safePage}
+                pageSize={pageSize}
+                onPageChange={setPage}
+                onPageSizeChange={setPageSize}
+              />
+            </div>
+          )}
+        </div>
+      )}
 
-        <ExportSignatureBlock
-          scope={commissionFilter !== 'all' ? 'commission' : 'cmj'}
-          commissionId={commissionFilter !== 'all' ? commissionFilter : undefined}
-          roleTerms={roleTerms}
-          publicCouncilors={publicCouncilors}
-          commissions={commissions}
-          className="hidden print:block"
-        />
-
+      {/* CERTIFICACIONES CMJ */}
+      {mainTab === 'certificados' && (
         <div className="no-print">
-          <PaginationBar
-            totalItems={filtered.length}
-            page={safePage}
-            pageSize={pageSize}
-            onPageChange={setPage}
-            onPageSizeChange={setPageSize}
+          <CertificatesSection
+            actorName={actorName}
+            commissions={commissions}
+            publicCouncilors={publicCouncilors}
+            roleTerms={roleTerms}
+            certificates={certificates}
+            canManage={canCreateAny}
+            canShareChat={canShareChat}
+            onOpenPrint={(cert) => setPrintCert(cert)}
+            onShareChat={(cert) =>
+              setShareTarget({
+                entityType: 'certificado',
+                entityId: cert.id,
+                title: `${cert.title} · ${cert.recipientName}`,
+                summary: `Código de verificación ${cert.verificationCode} · Asistencia ${cert.metrics.attendanceRate}%`,
+                linkModule: 'plan_trabajo',
+              })
+            }
           />
         </div>
-      </div>
+      )}
+
+      <WorkPlanTaskModal
+        open={taskModalOpen}
+        itemId={activeItemId}
+        workPlans={workPlans}
+        commissions={commissions}
+        publicCouncilors={publicCouncilors}
+        sessions={sessions}
+        canCreateOrAdmin={canCreateGoal}
+        canEditItem={activeItemObj ? canEditWp(activeItemObj) : canCreateGoal}
+        defaultCommissionId={canCreateAny ? '' : coordinatorCommissionIds[0] || ''}
+        onClose={() => setTaskModalOpen(false)}
+      />
+
+      <CertificatePrintSheet
+        cert={printCert}
+        roleTerms={roleTerms}
+        publicCouncilors={publicCouncilors}
+        commissions={commissions}
+        canShareChat={canShareChat}
+        onShareChat={(cert) => {
+          setPrintCert(null);
+          setShareTarget({
+            entityType: 'certificado',
+            entityId: cert.id,
+            title: `${cert.title} · ${cert.recipientName}`,
+            summary: `Código ${cert.verificationCode}`,
+            linkModule: 'plan_trabajo',
+          });
+        }}
+        onClose={() => setPrintCert(null)}
+      />
+
+      <ShareToChatModal target={shareTarget} onClose={() => setShareTarget(null)} />
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}

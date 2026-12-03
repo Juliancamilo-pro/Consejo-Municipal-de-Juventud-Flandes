@@ -19,6 +19,8 @@ import type {
   AffiliationType,
   AttendanceRecord,
   AuditLog,
+  CallOrSurvey,
+  CertificateRecord,
   Commission,
   CommissionTask,
   Commitment,
@@ -28,6 +30,8 @@ import type {
   DashboardPreferences,
   DashboardWidgetId,
   GalleryItem,
+  IdeaItem,
+  InternalAnnouncement,
   NewsEvent,
   PortalActa,
   PortalDocument,
@@ -113,6 +117,10 @@ export function CustomizableDashboard({
   galleryItems,
   workPlans,
   contactMessages,
+  callsSurveys = [],
+  internalAnnouncements = [],
+  certificates = [],
+  ideas = [],
   chatUnreadCount = 0,
   auditLogs = [],
   publicCouncilors = [],
@@ -139,6 +147,10 @@ export function CustomizableDashboard({
   galleryItems: GalleryItem[];
   workPlans: WorkPlanItem[];
   contactMessages: ContactMessage[];
+  callsSurveys?: CallOrSurvey[];
+  internalAnnouncements?: InternalAnnouncement[];
+  certificates?: CertificateRecord[];
+  ideas?: IdeaItem[];
   chatUnreadCount?: number;
   auditLogs?: AuditLog[];
   publicCouncilors?: PublicCouncilor[];
@@ -261,6 +273,24 @@ export function CustomizableDashboard({
     [commissions, commissionTasks, workPlans, galleryItems]
   );
 
+  const unreadAnnouncements = useMemo(
+    () => internalAnnouncements.filter((a) => !a.readByUids?.includes(uid)),
+    [internalAnnouncements, uid]
+  );
+
+  const openInternalSurveys = useMemo(
+    () =>
+      callsSurveys.filter(
+        (cs) => cs.status === 'abierta' && cs.audienceType && cs.audienceType !== 'publico'
+      ),
+    [callsSurveys]
+  );
+
+  const myCertificatesCount = useMemo(
+    () => certificates.filter((c) => c.recipientUid === uid && !c.revoked).length,
+    [certificates, uid]
+  );
+
   const notifications = useMemo(() => {
     const list: {
       id: string;
@@ -380,6 +410,41 @@ export function CustomizableDashboard({
       }
     }
 
+    if (unreadAnnouncements.length > 0) {
+      list.push({
+        id: 'internal-announcements',
+        title: `${unreadAnnouncements.length} aviso(s) internos sin confirmar lectura`,
+        detail: unreadAnnouncements[0].title,
+        actionLabel: 'Leer avisos',
+        onClick: () => onNavigate('encuestas'),
+      });
+    }
+
+    if (openInternalSurveys.length > 0) {
+      list.push({
+        id: 'internal-surveys',
+        title: `${openInternalSurveys.length} consulta(s) internas abiertas`,
+        detail: openInternalSurveys[0].title,
+        actionLabel: 'Responder',
+        onClick: () => onNavigate('encuestas'),
+      });
+    }
+
+    if (can('usuarios.editar')) {
+      const pendingVerify = publicCouncilors.filter(
+        (c) => c.active && !c.verificado && c.roleLabel !== 'Administrador técnico'
+      );
+      if (pendingVerify.length > 0) {
+        list.push({
+          id: 'verify-users',
+          title: `${pendingVerify.length} cuenta(s) nuevas esperando verificación`,
+          detail: `${pendingVerify[0].fullName} — Verifica en 1 clic en Usuarios y Mesa.`,
+          actionLabel: 'Verificar',
+          onClick: () => onNavigate('usuarios'),
+        });
+      }
+    }
+
     if (list.length === 0) {
       list.push({
         id: 'clear',
@@ -401,6 +466,9 @@ export function CustomizableDashboard({
     sessions,
     can,
     contactMessages,
+    unreadAnnouncements,
+    openInternalSurveys,
+    publicCouncilors,
     onNavigate,
     onOpenPasswordChange,
   ]);
@@ -795,6 +863,10 @@ export function CustomizableDashboard({
                     documents={documents}
                     actas={actas}
                     sessions={sessions}
+                    unreadAnnouncementsCount={unreadAnnouncements.length + openInternalSurveys.length}
+                    workPlansCount={workPlans.length}
+                    myCertificatesCount={myCertificatesCount}
+                    ideasCount={ideas.length}
                     onNavigate={onNavigate}
                   />
                 </DashboardWidgetCard>

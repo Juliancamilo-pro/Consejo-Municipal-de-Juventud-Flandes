@@ -1,21 +1,27 @@
 import React, { useMemo, useState } from 'react';
-import { Edit3, FileSpreadsheet, Lightbulb, Save, ThumbsUp, Trash2 } from 'lucide-react';
+import { FileSpreadsheet, Lightbulb, Plus } from 'lucide-react';
 import { ApiRequestError, apiRequest } from '../../lib/apiClient';
 import { exportStyledWorkbook } from '../../lib/excelExport';
 import { buildCleanExportFileName } from '../../lib/exportSignatures';
 import type {
   AccessTier,
   Commission,
+  CouncilSession,
   IdeaItem,
+  IdeaStatus,
   PublicCouncilor,
   RoleLabel,
   RoleTerm,
 } from '../../types/cmj';
-import { AvatarBadge } from '../public/AvatarBadge';
 import { useToast } from '../ToastProvider';
+import { EmptyState } from '../ui/AnimatedPrimitives';
 import { ConfirmDialog, DataToolbar, PaginationBar } from '../ui/DataTableUI';
-import { recordAudit } from './auditHelper';
 import { PermissionDeniedBanner, usePermissions } from './PermissionGate';
+import { IdeaCard, IDEA_STATUS_META } from './ideas/IdeaCard';
+import { IdeaConvertModal } from './ideas/IdeaConvertModal';
+import { IdeaDetailModal } from './ideas/IdeaDetailModal';
+import { IdeaFormModal } from './ideas/IdeaFormModal';
+import { ShareToChatModal, type ShareToChatTarget } from './shared/ShareToChatModal';
 
 export function IdeasBankModule({
   uid,
@@ -24,6 +30,7 @@ export function IdeasBankModule({
   accessTier: _accessTier,
   commissions,
   ideas,
+  sessions = [],
   publicCouncilors = [],
   roleTerms = [],
 }: {
@@ -33,6 +40,7 @@ export function IdeasBankModule({
   accessTier: AccessTier;
   commissions: Commission[];
   ideas: IdeaItem[];
+  sessions?: CouncilSession[];
   publicCouncilors?: PublicCouncilor[];
   roleTerms?: RoleTerm[];
 }) {
@@ -41,30 +49,41 @@ export function IdeasBankModule({
   const canCreateIdea = can('ideas.crear');
   const canVoteIdea = can('ideas.votar');
   const canModerateIdeas = can('ideas.moderar');
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
-  const [category, setCategory] = useState('Participación');
-  const [commissionId, setCommissionId] = useState('');
+  const canShareChat = can('chat.usar');
 
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'nueva' | 'en_revision' | 'aprobada'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | IdeaStatus>('all');
   const [commissionFilter, setCommissionFilter] = useState('all');
+  const [sortBy, setSortBy] = useState<'recent' | 'votes'>('recent');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(6);
   const [exporting, setExporting] = useState(false);
 
-  const [editingIdeaId, setEditingIdeaId] = useState<string | null>(null);
-  const [editTitle, setEditTitle] = useState('');
-  const [editDescription, setEditDescription] = useState('');
-  const [editCategory, setEditCategory] = useState('');
-  const [editCommissionId, setEditCommissionId] = useState('');
-
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingIdea, setEditingIdea] = useState<IdeaItem | null>(null);
+  const [detailIdeaId, setDetailIdeaId] = useState<string | null>(null);
+  const [convertIdea, setConvertIdea] = useState<IdeaItem | null>(null);
+  const [shareTarget, setShareTarget] = useState<ShareToChatTarget | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<IdeaItem | null>(null);
   const [deleting, setDeleting] = useState(false);
 
+  const detailIdea = useMemo(
+    () => (detailIdeaId ? ideas.find((i) => i.id === detailIdeaId) || null : null),
+    [ideas, detailIdeaId]
+  );
+
+  const stats = useMemo(() => {
+    const nuevas = ideas.filter((i) => i.status === 'nueva' || i.status === 'en_revision').length;
+    const aprobadasOEjecucion = ideas.filter(
+      (i) => i.status === 'aprobada' || i.status === 'en_ejecucion' || i.status === 'completada'
+    ).length;
+    const publicas = ideas.filter((i) => i.publicVisible).length;
+    return { total: ideas.length, nuevas, aprobadasOEjecucion, publicas };
+  }, [ideas]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return ideas
+    const list = ideas
       .filter((i) => statusFilter === 'all' || i.status === statusFilter)
       .filter((i) => commissionFilter === 'all' || (i.commissionId || '') === commissionFilter)
       .filter(
@@ -75,7 +94,11 @@ export function IdeasBankModule({
           i.authorName.toLowerCase().includes(q) ||
           (i.category || '').toLowerCase().includes(q)
       );
-  }, [ideas, search, statusFilter, commissionFilter]);
+    if (sortBy === 'votes') {
+      return [...list].sort((a, b) => b.upvoterUids.length - a.upvoterUids.length);
+    }
+    return list;
+  }, [ideas, search, statusFilter, commissionFilter, sortBy]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const safePage = Math.min(page, totalPages);
@@ -91,7 +114,7 @@ export function IdeasBankModule({
       await exportStyledWorkbook({
         fileName: buildCleanExportFileName('Banco-Ideas', 'xlsx'),
         reportTitle: 'Banco Colaborativo de Ideas e Iniciativas Juveniles',
-        moduleName: 'Buzón de Ideas',
+        moduleName: 'Banco de Ideas',
         generatedBy: actorName,
         signatures: {
           scope: commissionFilter !== 'all' ? 'commission' : 'cmj',
@@ -106,29 +129,33 @@ export function IdeasBankModule({
             title: 'Listado de Iniciativas Juveniles',
             kpis: [
               { label: 'Total ideas', value: filtered.length },
-              { label: 'Aprobadas', value: filtered.filter((i) => i.status === 'aprobada').length },
+              {
+                label: 'Aprobadas / en curso',
+                value: filtered.filter((i) =>
+                  ['aprobada', 'en_ejecucion', 'completada'].includes(i.status)
+                ).length,
+              },
             ],
             columns: [
               { key: 'titulo', header: 'Iniciativa', type: 'text', minWidth: 24, maxWidth: 40, wrap: true },
               { key: 'categoria', header: 'Categoría', type: 'text', minWidth: 16, maxWidth: 22 },
               { key: 'comision', header: 'Comisión', type: 'text', minWidth: 20, maxWidth: 32 },
-              { key: 'estado', header: 'Estado', type: 'text', minWidth: 14, maxWidth: 16, align: 'center' },
+              { key: 'estado', header: 'Estado', type: 'text', minWidth: 14, maxWidth: 18, align: 'center' },
               { key: 'apoyos', header: 'Apoyos', type: 'integer', minWidth: 10, maxWidth: 12 },
+              { key: 'comentarios', header: 'Comentarios', type: 'integer', minWidth: 12, maxWidth: 14 },
               { key: 'autor', header: 'Autor(a)', type: 'text', minWidth: 18, maxWidth: 28 },
-              { key: 'descripcion', header: 'Impacto Esperado', type: 'text', minWidth: 32, maxWidth: 50, wrap: true },
+              { key: 'portal', header: 'Visible Portal', type: 'text', minWidth: 12, maxWidth: 14, align: 'center' },
+              { key: 'descripcion', header: 'Descripción / Impacto', type: 'text', minWidth: 32, maxWidth: 50, wrap: true },
             ],
             rows: filtered.map((i) => ({
               titulo: i.title,
               categoria: i.category || 'Participación',
               comision: commissions.find((c) => c.id === i.commissionId)?.name || 'General',
-              estado:
-                i.status === 'aprobada'
-                  ? 'Aprobada'
-                  : i.status === 'en_revision'
-                  ? 'En revisión'
-                  : 'Nueva',
+              estado: IDEA_STATUS_META[i.status]?.label || i.status,
               apoyos: i.upvoterUids.length,
+              comentarios: i.comments?.length || 0,
               autor: i.authorName,
+              portal: i.publicVisible ? 'Sí' : 'No',
               descripcion: i.description,
             })),
           },
@@ -142,72 +169,16 @@ export function IdeasBankModule({
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!title.trim() || !description.trim()) return;
-    try {
-      await apiRequest('/api/ideas', {
-        method: 'POST',
-        body: {
-          title: title.trim(),
-          description: description.trim(),
-          category,
-          commissionId,
-        },
-      });
-      await recordAudit({
-        uid,
-        actorName,
-        actorRoleLabel,
-        action: 'Propuso iniciativa en Buzón de Ideas',
-        module: 'Buzón de Ideas',
-        targetTitle: title.trim(),
-      });
-      setTitle('');
-      setDescription('');
-      showToast('Iniciativa publicada', 'success');
-    } catch (err) {
-      const msg = err instanceof ApiRequestError ? err.message : 'No se pudo publicar la idea';
-      showToast(msg, 'error');
-    }
-  };
-
-  const startEditIdea = (idea: IdeaItem) => {
-    setEditingIdeaId(idea.id);
-    setEditTitle(idea.title);
-    setEditDescription(idea.description);
-    setEditCategory(idea.category || 'Participación');
-    setEditCommissionId(idea.commissionId || '');
-  };
-
-  const handleSaveEditIdea = async (idea: IdeaItem) => {
-    if (!editTitle.trim() || !editDescription.trim()) return;
-    try {
-      await apiRequest(`/api/ideas/${encodeURIComponent(idea.id)}`, {
-        method: 'PATCH',
-        body: {
-          title: editTitle.trim(),
-          description: editDescription.trim(),
-          category: editCategory.trim() || 'Participación',
-          commissionId: editCommissionId,
-        },
-      });
-      setEditingIdeaId(null);
-      showToast('Iniciativa actualizada', 'success');
-    } catch (err) {
-      const msg = err instanceof ApiRequestError ? err.message : 'No se pudo actualizar la idea';
-      showToast(msg, 'error');
-    }
-  };
-
   const handleToggleVote = async (idea: IdeaItem) => {
     try {
       await apiRequest(`/api/ideas/${encodeURIComponent(idea.id)}/upvote`, {
         method: 'POST',
       });
     } catch (err) {
-      const msg = err instanceof ApiRequestError ? err.message : 'No se pudo registrar apoyo';
-      showToast(msg, 'error');
+      showToast(
+        err instanceof ApiRequestError ? err.message : 'No se pudo registrar apoyo',
+        'error'
+      );
     }
   };
 
@@ -218,92 +189,111 @@ export function IdeasBankModule({
       await apiRequest(`/api/ideas/${encodeURIComponent(deleteTarget.id)}`, {
         method: 'DELETE',
       });
+      if (detailIdeaId === deleteTarget.id) setDetailIdeaId(null);
       setDeleteTarget(null);
       showToast('Iniciativa eliminada', 'info');
     } catch (err) {
-      const msg = err instanceof ApiRequestError ? err.message : 'No se pudo eliminar';
-      showToast(msg, 'error');
+      showToast(
+        err instanceof ApiRequestError ? err.message : 'No se pudo eliminar la idea',
+        'error'
+      );
     } finally {
       setDeleting(false);
     }
   };
 
+  const openShareModal = (idea: IdeaItem) => {
+    const commName = commissions.find((c) => c.id === idea.commissionId)?.name || 'General';
+    setShareTarget({
+      entityType: 'idea',
+      entityId: idea.id,
+      title: idea.title,
+      summary: `${idea.category} · ${commName} · ${IDEA_STATUS_META[idea.status]?.label || idea.status}\n${idea.description.slice(0, 260)}`,
+      linkModule: 'buzon',
+    });
+  };
+
   return (
     <div className="space-y-6">
-      <form onSubmit={handleSubmit} className="cmj-card p-6 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <h2 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
-            <Lightbulb className="h-5 w-5 text-amber-500" /> Banco Colaborativo de Ideas
-          </h2>
-          <button
-            type="button"
-            disabled={exporting}
-            onClick={handleExportExcel}
-            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 cursor-pointer whitespace-nowrap self-start sm:self-auto"
-          >
-            <FileSpreadsheet className="h-3.5 w-3.5" />
-            {exporting ? 'Generando...' : 'Exportar Excel (.xlsx)'}
-          </button>
+      <div className="cmj-card p-6 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <Lightbulb className="h-5 w-5 text-amber-500" />
+              Banco Colaborativo de Ideas
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Propón iniciativas juveniles, comenta mejoras, vota apoyos y conviértelas en metas o agenda oficial.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={exporting}
+              onClick={handleExportExcel}
+              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 px-3.5 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 cursor-pointer whitespace-nowrap"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5" />
+              {exporting ? 'Generando...' : 'Exportar Excel'}
+            </button>
+            <button
+              type="button"
+              disabled={!canCreateIdea}
+              onClick={() => {
+                setEditingIdea(null);
+                setFormOpen(true);
+              }}
+              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-4 py-2 text-xs font-semibold text-white cursor-pointer whitespace-nowrap disabled:opacity-50"
+            >
+              <Plus className="h-4 w-4" /> Nueva iniciativa
+            </button>
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <input
-            type="text"
-            required
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="Título de tu iniciativa"
-            aria-label="Título de la iniciativa"
-            className="sm:col-span-2 min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-sm"
-          />
-          <select
-            value={commissionId}
-            onChange={(e) => setCommissionId(e.target.value)}
-            aria-label="Comisión asociada"
-            className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm"
-          >
-            <option value="">General / Sin comisión</option>
-            {commissions.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-4">
+            <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+              Total iniciativas
+            </p>
+            <p className="mt-1 text-2xl font-extrabold font-mono-num text-slate-900 dark:text-white">
+              {stats.total}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-4">
+            <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+              En revisión / nuevas
+            </p>
+            <p className="mt-1 text-2xl font-extrabold font-mono-num text-amber-700 dark:text-amber-400">
+              {stats.nuevas}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-4">
+            <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+              Aprobadas / en ejecución
+            </p>
+            <p className="mt-1 text-2xl font-extrabold font-mono-num text-emerald-700 dark:text-emerald-400">
+              {stats.aprobadasOEjecucion}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-4">
+            <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+              Visibles en portal público
+            </p>
+            <p className="mt-1 text-2xl font-extrabold font-mono-num text-indigo-700 dark:text-indigo-400">
+              {stats.publicas}
+            </p>
+          </div>
         </div>
-        <div className="flex flex-col sm:flex-row gap-3">
-          <input
-            type="text"
-            value={category}
-            onChange={(e) => setCategory(e.target.value)}
-            placeholder="Categoría (ej: Cultura, Empleo)"
-            aria-label="Categoría"
-            className="sm:w-56 min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-xs"
-          />
-          <input
-            type="text"
-            required
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder="Describe brevemente el impacto esperado en Flandes..."
-            aria-label="Impacto esperado"
-            className="flex-1 min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-xs"
-          />
-          <button
-            type="submit"
-            disabled={!canCreateIdea}
-            className="min-h-[40px] rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800 cursor-pointer shrink-0 whitespace-nowrap disabled:opacity-50"
-          >
-            Publicar idea
-          </button>
-        </div>
+
         {!canModerateIdeas && (
           <PermissionDeniedBanner
             permission="ideas.moderar"
             compact
-            customText="Solo Mesa Directiva modera estados de iniciativas."
+            customText="Mesa Directiva modera estados y convierte iniciativas en acciones oficiales."
           />
         )}
-      </form>
+      </div>
 
       <div className="cmj-card p-6 space-y-4">
         <DataToolbar
@@ -318,7 +308,7 @@ export function IdeasBankModule({
             aria-label="Filtrar estado"
             value={statusFilter}
             onChange={(e) => {
-              setStatusFilter(e.target.value as 'all' | 'nueva' | 'en_revision' | 'aprobada');
+              setStatusFilter(e.target.value as 'all' | IdeaStatus);
               setPage(1);
             }}
             className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
@@ -327,7 +317,11 @@ export function IdeasBankModule({
             <option value="nueva">Nueva</option>
             <option value="en_revision">En revisión</option>
             <option value="aprobada">Aprobada</option>
+            <option value="en_ejecucion">En ejecución</option>
+            <option value="completada">Completada</option>
+            <option value="descartada">Descartada</option>
           </select>
+
           <select
             aria-label="Filtrar comisión"
             value={commissionFilter}
@@ -344,170 +338,58 @@ export function IdeasBankModule({
               </option>
             ))}
           </select>
+
+          <select
+            aria-label="Ordenar iniciativas"
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as 'recent' | 'votes')}
+            className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
+          >
+            <option value="recent">Más recientes</option>
+            <option value="votes">Más apoyadas</option>
+          </select>
         </DataToolbar>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {pagedIdeas.length === 0 ? (
-            <div className="md:col-span-2 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 p-8 text-center text-xs text-slate-500">
-              No hay iniciativas que coincidan con el filtro actual.
-            </div>
-          ) : (
-            pagedIdeas.map((idea) => {
-              const upvoted = idea.upvoterUids.includes(uid);
-              const canEdit = canModerateIdeas || idea.authorUid === uid;
-              const commName =
-                commissions.find((c) => c.id === idea.commissionId)?.name || 'General';
-              const author = publicCouncilors.find((c) => c.uid === idea.authorUid);
-
-              return (
-                <div
-                  key={idea.id}
-                  className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3"
-                >
-                  {editingIdeaId === idea.id ? (
-                    <div className="space-y-2.5">
-                      <input
-                        type="text"
-                        value={editTitle}
-                        onChange={(e) => setEditTitle(e.target.value)}
-                        placeholder="Título"
-                        className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs font-semibold"
-                      />
-                      <div className="grid grid-cols-2 gap-2">
-                        <input
-                          type="text"
-                          value={editCategory}
-                          onChange={(e) => setEditCategory(e.target.value)}
-                          placeholder="Categoría"
-                          className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs"
-                        />
-                        <select
-                          value={editCommissionId}
-                          onChange={(e) => setEditCommissionId(e.target.value)}
-                          className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-xs"
-                        >
-                          <option value="">General / Sin comisión</option>
-                          {commissions.map((c) => (
-                            <option key={c.id} value={c.id}>
-                              {c.name}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <textarea
-                        rows={2}
-                        value={editDescription}
-                        onChange={(e) => setEditDescription(e.target.value)}
-                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs"
-                      />
-                      <div className="flex justify-end gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setEditingIdeaId(null)}
-                          className="min-h-[36px] rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-xs font-semibold cursor-pointer"
-                        >
-                          Cancelar
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleSaveEditIdea(idea)}
-                          className="min-h-[36px] inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-3 py-1 text-xs font-semibold text-white cursor-pointer"
-                        >
-                          <Save className="h-3.5 w-3.5" /> Guardar
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <>
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <span className="text-[11px] font-bold uppercase text-emerald-700 dark:text-emerald-400">
-                            {idea.category} · {commName} · {idea.status.replace('_', ' ')}
-                          </span>
-                          <h3 className="text-base font-bold text-slate-900 dark:text-white mt-0.5">
-                            {idea.title}
-                          </h3>
-                        </div>
-                        <button
-                          type="button"
-                          disabled={!canVoteIdea}
-                          onClick={() => handleToggleVote(idea)}
-                          aria-label={`Apoyar ${idea.title}`}
-                          className={`min-h-[36px] inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-semibold cursor-pointer shrink-0 disabled:opacity-50 ${
-                            upvoted
-                              ? 'bg-emerald-700 text-white'
-                              : 'border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-                          }`}
-                        >
-                          <ThumbsUp className="h-3.5 w-3.5" /> {idea.upvoterUids.length}
-                        </button>
-                      </div>
-                      <p className="text-xs text-slate-600 dark:text-slate-300">{idea.description}</p>
-                      <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-500">
-                        <span className="inline-flex items-center gap-2 min-w-0">
-                          <AvatarBadge
-                            name={author?.fullName || idea.authorName}
-                            photoUrl={author?.photoUrl}
-                            thumbUrl={author?.photoThumbUrl}
-                            size="xs"
-                          />
-                          <span className="truncate">Por {idea.authorName}</span>
-                        </span>
-                        <div className="flex items-center gap-2 shrink-0">
-                          {canModerateIdeas && (
-                            <select
-                              aria-label={`Estado de ${idea.title}`}
-                              value={idea.status}
-                              onChange={(e) =>
-                                apiRequest(`/api/ideas/${encodeURIComponent(idea.id)}`, {
-                                  method: 'PATCH',
-                                  body: { status: e.target.value },
-                                }).catch((err) =>
-                                  showToast(
-                                    err instanceof ApiRequestError
-                                      ? err.message
-                                      : 'No se pudo actualizar el estado',
-                                    'error'
-                                  )
-                                )
-                              }
-                              className="min-h-[32px] rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1 text-[11px]"
-                            >
-                              <option value="nueva">Nueva</option>
-                              <option value="en_revision">En revisión</option>
-                              <option value="aprobada">Aprobada</option>
-                            </select>
-                          )}
-                          {canEdit && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => startEditIdea(idea)}
-                                title="Editar idea"
-                                aria-label={`Editar ${idea.title}`}
-                                className="text-slate-600 dark:text-slate-300 hover:text-blue-600 p-1 cursor-pointer"
-                              >
-                                <Edit3 className="h-3.5 w-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setDeleteTarget(idea)}
-                                aria-label={`Eliminar ${idea.title}`}
-                                className="text-rose-500 p-1 cursor-pointer"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      </div>
-                    </>
-                  )}
-                </div>
-              );
-            })
-          )}
-        </div>
+        {pagedIdeas.length === 0 ? (
+          <EmptyState
+            icon={Lightbulb}
+            title="Sin iniciativas en este filtro"
+            description="Ajusta la búsqueda o crea la primera propuesta juvenil para Flandes."
+            actionLabel={canCreateIdea ? 'Crear iniciativa' : undefined}
+            onAction={
+              canCreateIdea
+                ? () => {
+                    setEditingIdea(null);
+                    setFormOpen(true);
+                  }
+                : undefined
+            }
+          />
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {pagedIdeas.map((idea) => (
+              <IdeaCard
+                key={idea.id}
+                idea={idea}
+                uid={uid}
+                commissions={commissions}
+                publicCouncilors={publicCouncilors}
+                canVote={canVoteIdea}
+                canModerate={canModerateIdeas}
+                canShareChat={canShareChat}
+                onToggleUpvote={handleToggleVote}
+                onOpenDetail={(item) => setDetailIdeaId(item.id)}
+                onEdit={(item) => {
+                  setEditingIdea(item);
+                  setFormOpen(true);
+                }}
+                onConvert={(item) => setConvertIdea(item)}
+                onShareChat={openShareModal}
+                onDelete={(item) => setDeleteTarget(item)}
+              />
+            ))}
+          </div>
+        )}
 
         <PaginationBar
           totalItems={filtered.length}
@@ -519,12 +401,53 @@ export function IdeasBankModule({
         />
       </div>
 
+      <IdeaFormModal
+        open={formOpen}
+        editingIdea={editingIdea}
+        uid={uid}
+        actorName={actorName}
+        actorRoleLabel={actorRoleLabel}
+        commissions={commissions}
+        canModerate={canModerateIdeas}
+        onClose={() => {
+          setFormOpen(false);
+          setEditingIdea(null);
+        }}
+      />
+
+      <IdeaDetailModal
+        idea={detailIdea}
+        uid={uid}
+        commissions={commissions}
+        publicCouncilors={publicCouncilors}
+        canVote={canVoteIdea}
+        canComment={canVoteIdea || canCreateIdea || canModerateIdeas}
+        canModerate={canModerateIdeas}
+        canShareChat={canShareChat}
+        onClose={() => setDetailIdeaId(null)}
+        onToggleUpvote={handleToggleVote}
+        onConvert={(item) => {
+          setDetailIdeaId(null);
+          setConvertIdea(item);
+        }}
+        onShareChat={openShareModal}
+      />
+
+      <IdeaConvertModal
+        idea={convertIdea}
+        commissions={commissions}
+        sessions={sessions}
+        onClose={() => setConvertIdea(null)}
+      />
+
+      <ShareToChatModal target={shareTarget} onClose={() => setShareTarget(null)} />
+
       <ConfirmDialog
         open={Boolean(deleteTarget)}
-        title="Eliminar iniciativa del buzón"
+        title="Eliminar iniciativa del Banco de Ideas"
         description={
           deleteTarget
-            ? `¿Seguro deseas eliminar la iniciativa "${deleteTarget.title}"?`
+            ? `¿Seguro deseas eliminar la iniciativa "${deleteTarget.title}" y sus comentarios?`
             : ''
         }
         confirmLabel="Sí, eliminar"

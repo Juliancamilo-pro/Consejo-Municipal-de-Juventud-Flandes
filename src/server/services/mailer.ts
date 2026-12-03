@@ -257,3 +257,23 @@ export async function sendCitizenReplyNotificationEmail(input: {
     html: buildInstitutionalEmailHtml(`Respuesta al radicado ${input.radicado}`, paragraphs),
   });
 }
+
+export async function sendCouncilorPasswordResetEmail(input: {
+  to: string;
+  fullName: string;
+  code: string;
+}): Promise<MailSendResult> {
+  const subject = 'Recuperación de contraseña — Portal Consejeros CMJ Flandes';
+  const paragraphs = [
+    `Hola ${input.fullName},`,
+    'Recibimos una solicitud para restablecer la contraseña de tu cuenta de consejero en el Portal del CMJ Flandes.',
+    'Ingresa este código de 6 dígitos en la ventana de recuperación (vence en 20 minutos):',
+  ];
+  return dispatchEmail({
+    to: input.to,
+    subject,
+    text: `${paragraphs.join('\n\n')}\n\nCódigo: ${input.code}`,
+    html: buildInstitutionalEmailHtml('Restablecer contraseña CMJ', paragraphs, input.code),
+    previewCode: input.code,
+  });
+}

@@ -4,6 +4,7 @@ import {
   Activity,
   ArrowDown,
   ArrowUp,
+  Award,
   Bell,
   Building2,
   CalendarClock,
@@ -15,6 +16,7 @@ import {
   FileText,
   FolderKanban,
   Lightbulb,
+  Megaphone,
   MessageCircle,
   MessageSquareText,
   Plus,
@@ -180,12 +182,20 @@ export function RoleQuickActionsWidget({
   documents,
   actas = [],
   sessions = [],
+  unreadAnnouncementsCount = 0,
+  workPlansCount = 0,
+  myCertificatesCount = 0,
+  ideasCount = 0,
   onNavigate,
 }: {
   roleLabel: RoleLabel;
   documents: PortalDocument[];
   actas?: PortalActa[];
   sessions?: CouncilSession[];
+  unreadAnnouncementsCount?: number;
+  workPlansCount?: number;
+  myCertificatesCount?: number;
+  ideasCount?: number;
   onNavigate: (mod: PrivateModule) => void;
 }) {
   const pendingActasCount = actas.filter(
@@ -203,7 +213,8 @@ export function RoleQuickActionsWidget({
   const liveSessionsCount = sessions.filter((s) => s.status === 'en_curso').length;
 
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+    <div className="space-y-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
       {roleLabel === 'Presidente' && (
         <>
           <QuickActionButton
@@ -393,6 +404,68 @@ export function RoleQuickActionsWidget({
           />
         </>
       )}
+      </div>
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 pt-1 border-t border-slate-100 dark:border-slate-800">
+        <button
+          type="button"
+          onClick={() => onNavigate('plan_trabajo')}
+          className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 dark:border-slate-800 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/70 cursor-pointer"
+        >
+          <span className="inline-flex items-center gap-1.5 truncate">
+            <FolderKanban className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" />
+            <span className="truncate">Plan de Trabajo</span>
+          </span>
+          <span className="font-mono-num text-[11px] font-bold text-slate-500 dark:text-slate-400 shrink-0">
+            {workPlansCount}
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={() => onNavigate('plan_trabajo')}
+          className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 dark:border-slate-800 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/70 cursor-pointer"
+        >
+          <span className="inline-flex items-center gap-1.5 truncate">
+            <Award className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+            <span className="truncate">Mis Certificados</span>
+          </span>
+          <span className="font-mono-num text-[11px] font-bold text-slate-500 dark:text-slate-400 shrink-0">
+            {myCertificatesCount}
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={() => onNavigate('encuestas')}
+          className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 dark:border-slate-800 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/70 cursor-pointer"
+        >
+          <span className="inline-flex items-center gap-1.5 truncate">
+            <Megaphone className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+            <span className="truncate">Avisos y Encuestas</span>
+          </span>
+          <span
+            className={`font-mono-num text-[11px] font-bold shrink-0 ${
+              unreadAnnouncementsCount > 0
+                ? 'text-emerald-700 dark:text-emerald-400'
+                : 'text-slate-500 dark:text-slate-400'
+            }`}
+          >
+            {unreadAnnouncementsCount}
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={() => onNavigate('buzon')}
+          className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 dark:border-slate-800 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/70 cursor-pointer"
+        >
+          <span className="inline-flex items-center gap-1.5 truncate">
+            <Lightbulb className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400 shrink-0" />
+            <span className="truncate">Banco de Ideas</span>
+          </span>
+          <span className="font-mono-num text-[11px] font-bold text-slate-500 dark:text-slate-400 shrink-0">
+            {ideasCount}
+          </span>
+        </button>
+      </div>
     </div>
   );
 }

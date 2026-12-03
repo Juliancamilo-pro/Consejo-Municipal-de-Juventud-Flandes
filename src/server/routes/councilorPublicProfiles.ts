@@ -4,6 +4,7 @@ import { db } from '../../db/index.ts';
 import {
   attendanceRecords,
   authRateLimits,
+  certificates,
   commissions,
   commitments,
   councilorAchievements,
@@ -34,6 +35,8 @@ import type {
   AchievementCategory,
   AttendanceSessionRecord,
   AttendanceStatus,
+  CertificateRecord,
+  CertificateType,
   CouncilorAchievementItem,
   CouncilorGoalItem,
   CouncilorPublicProfileResponse,
@@ -247,6 +250,7 @@ export function registerCouncilorPublicProfileRoutes(app: express.Express) {
         heartCountRows,
         myHeartRows,
         roleTermRows,
+        certificateRows,
       ] = await Promise.all([
         db
           .select()
@@ -296,6 +300,11 @@ export function registerCouncilorPublicProfileRoutes(app: express.Express) {
           .from(roleTerms)
           .where(eq(roleTerms.councilorUid, target.uid))
           .orderBy(desc(roleTerms.startDate), desc(roleTerms.createdAt)),
+        db
+          .select()
+          .from(certificates)
+          .where(and(eq(certificates.recipientUid, target.uid), eq(certificates.revoked, false)))
+          .orderBy(desc(certificates.issuedAt)),
       ]);
 
       const commNameMap = new Map(commissionRows.map((c) => [c.id, c.name]));
@@ -489,6 +498,12 @@ export function registerCouncilorPublicProfileRoutes(app: express.Express) {
           viewerHasHearted: myHeartRows.length > 0,
           canHeart: authUid !== target.uid,
         },
+        certificates: certificateRows.map((c) => ({
+          ...c,
+          recipientRole: c.recipientRole as RoleLabel,
+          certType: c.certType as CertificateType,
+          issuedAt: c.issuedAt ? new Date(c.issuedAt).toISOString() : new Date().toISOString(),
+        })) satisfies CertificateRecord[],
         canManageOwnContent,
         roleHistory,
       };

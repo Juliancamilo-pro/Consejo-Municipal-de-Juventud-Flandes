@@ -1710,4 +1710,143 @@ export function registerChatMessagesRoutes(app: express.Express) {
       res.status(500).json({ error: 'No fue posible quitar la reacción.' });
     }
   });
+
+  app.post('/api/chat/share-entity', requireAuth, requirePermission('chat.usar'), async (req: AuthedRequest, res) => {
+    try {
+      const me = req.authUser!;
+      const roomId = String(req.body?.roomId || '').trim();
+      const entityType = String(req.body?.entityType || '').trim().slice(0, 48);
+      const entityId = String(req.body?.entityId || '').trim().slice(0, 80);
+      const title = sanitizeMessageBody(req.body?.title).slice(0, 180);
+      const summary = sanitizeMessageBody(req.body?.summary).slice(0, 600);
+      const linkModule = String(req.body?.linkModule || '').trim().slice(0, 48);
+
+      if (!roomId || !title) {
+        res.status(400).json({ error: 'Selecciona una sala de chat y un elemento válido para compartir.' });
+        return;
+      }
+      if (!checkSendRateLimit(me.uid)) {
+        res.status(429).json({ error: 'Estás enviando mensajes muy rápido. Espera unos segundos.' });
+        return;
+      }
+
+      const member = await getMemberOrNull(roomId, me.uid);
+      if (!member || member.leftAt) {
+        res.status(403).json({ error: 'No perteneces a la sala seleccionada.' });
+        return;
+      }
+
+      const [roomRow] = await db.select().from(chatRooms).where(eq(chatRooms.id, roomId)).limit(1);
+      if (!roomRow || roomRow.deletedAt) {
+        res.status(404).json({ error: 'Sala de chat no encontrada.' });
+        return;
+      }
+      if (roomRow.type === 'citizen') {
+        res.status(400).json({ error: 'No se pueden compartir registros internos en un caso ciudadano.' });
+        return;
+      }
+      if (
+        roomRow.type === 'group' &&
+        roomRow.onlyAdminsSend &&
+        member.role !== 'owner' &&
+        member.role !== 'admin' &&
+        roomRow.createdByUid !== me.uid &&
+        !userHasPermission(me, 'chat.moderar')
+      ) {
+        res.status(403).json({ error: 'En este grupo solo los administradores pueden enviar mensajes.' });
+        return;
+      }
+
+      const typeLabelMap: Record<string, string> = {
+        idea: 'Banco de Ideas',
+        encuesta: 'Encuestas y Participación',
+        aviso: 'Aviso Interno',
+        departamental: 'Gestión Departamental',
+        plan_trabajo: 'Plan de Trabajo',
+        certificado: 'Certificación CMJ',
+      };
+      const sourceLabel = typeLabelMap[entityType] || 'Portal CMJ';
+      const bodyText = [
+        `[${sourceLabel}] ${title}`,
+        summary || undefined,
+        linkModule ? `Referencia interna: módulo ${linkModule}${entityId ? ` · ID ${entityId}` : ''}` : undefined,
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      const id = newId('cmsg');
+      const now = new Date();
+      const nowIso = now.toISOString();
+
+      await db.insert(chatMessages).values({
+        id,
+        roomId,
+        senderUid: me.uid,
+        senderType: 'councilor',
+        kind: 'text',
+        body: bodyText,
+        replyToId: '',
+        forwardedFrom: null,
+        attachments: [],
+        mentions: [],
+        viewOnce: false,
+        isSystem: false,
+        systemMeta: {
+          event: 'shared_entity',
+          actorUid: me.uid,
+          actorName: me.fullName,
+          detail: `${entityType}:${entityId}`,
+        },
+        expiresAt: '',
+        pollData: null,
+        locationData: null,
+        contactData: null,
+        linkPreview: null,
+        hiddenForUids: [],
+        sentAt: nowIso,
+        createdAt: now,
+      });
+
+      const [roomMembers, dir] = await Promise.all([
+        db.select().from(chatMembers).where(eq(chatMembers.roomId, roomId)),
+        loadUsersDirectoryMap(),
+      ]);
+
+      const receiptRowsToInsert = roomMembers
+        .filter((rm) => rm.uid !== me.uid && !rm.leftAt && dir.userMap.get(rm.uid)?.active !== false)
+        .map((rm) => ({
+          messageId: id,
+          recipientUid: rm.uid,
+          recipientType: 'councilor',
+          sentAt: nowIso,
+          deliveredAt: '',
+          seenAt: '',
+        }));
+      if (receiptRowsToInsert.length > 0) {
+        await db.insert(chatMessageReceipts).values(receiptRowsToInsert).onConflictDoNothing();
+      }
+
+      const preview = buildMessagePreviewText('text', bodyText, []);
+      await Promise.all([
+        db
+          .update(chatRooms)
+          .set({
+            lastMessageAt: nowIso,
+            lastMessagePreview: preview,
+            lastMessageSenderName: me.fullName,
+          })
+          .where(eq(chatRooms.id, roomId)),
+        db
+          .update(chatMembers)
+          .set({ lastReadAt: nowIso, lastReadMessageId: id, markedUnread: false })
+          .where(and(eq(chatMembers.roomId, roomId), eq(chatMembers.uid, me.uid))),
+        touchUserPresence(me.uid, ''),
+      ]);
+
+      res.json({ ok: true, messageId: id, roomName: roomRow.name });
+    } catch (error) {
+      console.error('POST /api/chat/share-entity error:', error);
+      res.status(500).json({ error: 'No fue posible compartir el elemento en el chat.' });
+    }
+  });
 }

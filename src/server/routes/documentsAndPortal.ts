@@ -1,19 +1,28 @@
 import type express from 'express';
-import { desc, eq } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import {
   auditLogs,
   callsSurveys,
+  chatMembers,
+  chatMessageReceipts,
+  chatMessages,
+  chatRooms,
   contactMessages,
   customThemes,
   documents,
+  internalAnnouncements,
   portalSettings,
+  publicCouncilors,
   surveyResponses,
   themeSchedules,
+  users,
 } from '../../db/schema.ts';
 import { isBuiltinThemeId } from '../../lib/festiveThemes.ts';
+import { isLeadershipTier } from '../security.ts';
 import {
   type AuthedRequest,
+  createPortalNotification,
   ensureMinimalStructure,
   isSafeUrl,
   logServerAudit,
@@ -23,6 +32,14 @@ import {
   sendPermissionDenied,
   userHasPermission,
 } from '../helpers.ts';
+import type {
+  AnnouncementAudienceType,
+  AnnouncementPriority,
+  PortalAttachment,
+  RoleLabel,
+  SurveyAudienceType,
+  SurveyQuestion,
+} from '../../types/cmj.ts';
 
 const VALID_PATTERN_IDS = new Set([
   'none',
@@ -282,39 +299,119 @@ export function registerDocumentsAndPortalRoutes(app: express.Express) {
     }
   );
 
+  function sanitizeSurveyQuestions(raw: unknown): SurveyQuestion[] {
+    if (!Array.isArray(raw)) return [];
+    const validTypes = new Set(['single_choice', 'multiple_choice', 'text', 'rating']);
+    return raw
+      .filter((q) => q && typeof q === 'object' && typeof (q as SurveyQuestion).prompt === 'string')
+      .map((q) => {
+        const obj = q as SurveyQuestion;
+        const type = validTypes.has(obj.type) ? obj.type : 'single_choice';
+        const opts =
+          type === 'single_choice' || type === 'multiple_choice'
+            ? (Array.isArray(obj.options) ? obj.options.map((o) => String(o).trim()).filter(Boolean) : []).slice(0, 12)
+            : undefined;
+        return {
+          id: typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim().slice(0, 64) : newId('q'),
+          prompt: obj.prompt.trim().slice(0, 260),
+          type,
+          required: obj.required !== false,
+          options: opts,
+        };
+      })
+      .filter((q) => Boolean(q.prompt))
+      .slice(0, 20);
+  }
+
+  function sanitizeAnnouncementAttachments(raw: unknown): PortalAttachment[] {
+    if (!Array.isArray(raw)) return [];
+    const out: PortalAttachment[] = [];
+    for (const item of raw.slice(0, 6)) {
+      if (!item || typeof item !== 'object') continue;
+      const obj = item as Record<string, unknown>;
+      const url = typeof obj.url === 'string' ? obj.url.trim() : '';
+      const name = typeof obj.name === 'string' ? obj.name.trim().slice(0, 180) : '';
+      if (!url || !name || !isSafeUrl(url)) continue;
+      out.push({
+        id: typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim().slice(0, 64) : newId('att'),
+        name,
+        url: url.slice(0, 600),
+        mimeType: typeof obj.mimeType === 'string' ? obj.mimeType.slice(0, 120) : undefined,
+        size: Number.isFinite(Number(obj.size)) ? Math.max(0, Number(obj.size)) : undefined,
+      });
+    }
+    return out;
+  }
+
   app.post(
     '/api/calls-surveys',
     requireAuth,
     requirePermission('encuestas.crear'),
     async (req: AuthedRequest, res) => {
       try {
-        const { title, kind, description, deadline, options } = req.body || {};
+        const body = req.body || {};
+        const {
+          title,
+          kind,
+          description,
+          deadline,
+          options,
+          questions,
+          anonymous,
+          audienceType,
+          audienceTargetId,
+        } = body;
         if (!title || !description || !deadline) {
           res.status(400).json({ error: 'Completa título, descripción y fecha límite.' });
           return;
         }
+        const cleanQuestions = sanitizeSurveyQuestions(questions);
+        const firstChoiceQ = cleanQuestions.find(
+          (q) => q.type === 'single_choice' || q.type === 'multiple_choice'
+        );
+        const cleanOptions = Array.isArray(options)
+          ? options.map((o: unknown) => String(o).trim()).filter(Boolean).slice(0, 12)
+          : firstChoiceQ?.options || [];
+        const cleanAudience: SurveyAudienceType = [
+          'publico',
+          'todos_consejeros',
+          'comision',
+          'mesa',
+        ].includes(audienceType)
+          ? audienceType
+          : 'publico';
+        const cleanTargetId =
+          cleanAudience === 'comision' && typeof audienceTargetId === 'string'
+            ? audienceTargetId.trim().slice(0, 64)
+            : '';
+
         const id = newId('call');
         await db.insert(callsSurveys).values({
           id,
           title: String(title).trim().slice(0, 180),
           kind: kind === 'encuesta' ? 'encuesta' : 'convocatoria',
-          description: String(description).trim().slice(0, 1200),
+          description: String(description).trim().slice(0, 1500),
           deadline: String(deadline).trim().slice(0, 40),
           status: 'abierta',
-          options: Array.isArray(options) ? options.map(String).slice(0, 10) : [],
+          options: cleanOptions,
+          questions: cleanQuestions,
+          anonymous: Boolean(anonymous),
+          audienceType: cleanAudience,
+          audienceTargetId: cleanTargetId,
+          lastRemindedAt: '',
           responseCount: 0,
           createdByUid: req.authUser!.uid,
         });
         await logServerAudit(
           req.authUser!,
-          kind === 'encuesta' ? 'Creó encuesta ciudadana' : 'Creó convocatoria juvenil',
+          kind === 'encuesta' ? 'Creó encuesta' : 'Creó convocatoria',
           'Participación',
           String(title).trim().slice(0, 180)
         );
         res.json({ id, ok: true });
       } catch (error) {
         console.error('Call/survey create failed:', error);
-        res.status(500).json({ error: 'No fue posible crear la convocatoria.' });
+        res.status(500).json({ error: 'No fue posible crear la convocatoria o encuesta.' });
       }
     }
   );
@@ -334,16 +431,32 @@ export function registerDocumentsAndPortalRoutes(app: express.Express) {
         }
         if (body.kind === 'convocatoria' || body.kind === 'encuesta') patch.kind = body.kind;
         if (typeof body.description === 'string') {
-          patch.description = body.description.trim().slice(0, 1200);
+          patch.description = body.description.trim().slice(0, 1500);
         }
         if (typeof body.deadline === 'string' && body.deadline.trim()) {
           patch.deadline = body.deadline.trim().slice(0, 40);
+        }
+        if (Array.isArray(body.questions)) {
+          const qs = sanitizeSurveyQuestions(body.questions);
+          patch.questions = qs;
+          if (!Array.isArray(body.options)) {
+            const firstChoice = qs.find((q) => q.type === 'single_choice' || q.type === 'multiple_choice');
+            if (firstChoice?.options) patch.options = firstChoice.options;
+          }
         }
         if (Array.isArray(body.options)) {
           patch.options = body.options
             .map((o: unknown) => String(o).trim())
             .filter(Boolean)
-            .slice(0, 10);
+            .slice(0, 12);
+        }
+        if (typeof body.anonymous === 'boolean') patch.anonymous = body.anonymous;
+        if (['publico', 'todos_consejeros', 'comision', 'mesa'].includes(body.audienceType)) {
+          patch.audienceType = body.audienceType;
+          patch.audienceTargetId =
+            body.audienceType === 'comision' && typeof body.audienceTargetId === 'string'
+              ? body.audienceTargetId.trim().slice(0, 64)
+              : '';
         }
         await db.update(callsSurveys).set(patch).where(eq(callsSurveys.id, id));
         await logServerAudit(
@@ -378,24 +491,490 @@ export function registerDocumentsAndPortalRoutes(app: express.Express) {
     }
   );
 
+  app.post(
+    '/api/surveys/:id/respond-internal',
+    requireAuth,
+    requirePermission('encuestas.ver'),
+    async (req: AuthedRequest, res) => {
+      try {
+        const me = req.authUser!;
+        const id = String(req.params.id);
+        const [survey] = await db.select().from(callsSurveys).where(eq(callsSurveys.id, id)).limit(1);
+        if (!survey) {
+          res.status(404).json({ error: 'Encuesta o convocatoria no encontrada.' });
+          return;
+        }
+        if (survey.status !== 'abierta') {
+          res.status(400).json({ error: 'Esta encuesta ya está cerrada.' });
+          return;
+        }
+        if (survey.audienceType === 'mesa' && !isLeadershipTier(me.accessTier)) {
+          res.status(403).json({ error: 'Esta consulta está dirigida exclusivamente a la Mesa Directiva.' });
+          return;
+        }
+        if (
+          survey.audienceType === 'comision' &&
+          survey.audienceTargetId &&
+          me.commissionId !== survey.audienceTargetId &&
+          !me.coordinatorCommissionIds.includes(survey.audienceTargetId) &&
+          !isLeadershipTier(me.accessTier)
+        ) {
+          res.status(403).json({ error: 'Esta consulta pertenece a otra comisión.' });
+          return;
+        }
+
+        const [already] = await db
+          .select({ id: surveyResponses.id })
+          .from(surveyResponses)
+          .where(and(eq(surveyResponses.surveyId, id), eq(surveyResponses.respondentUid, me.uid)))
+          .limit(1);
+        if (already) {
+          res.status(409).json({ error: 'Ya registraste tu respuesta en esta consulta.' });
+          return;
+        }
+
+        const body = req.body || {};
+        const questions = Array.isArray(survey.questions) ? survey.questions : [];
+        const cleanAnswers: Record<string, string | string[] | number> = {};
+
+        if (questions.length > 0 && body.answers && typeof body.answers === 'object') {
+          for (const q of questions) {
+            const rawVal = (body.answers as Record<string, unknown>)[q.id];
+            if (q.type === 'multiple_choice') {
+              const arr = Array.isArray(rawVal)
+                ? rawVal.map((v) => String(v).trim()).filter(Boolean)
+                : [];
+              if (q.required && arr.length === 0) {
+                res.status(400).json({ error: `Responde la pregunta obligatoria: "${q.prompt}"` });
+                return;
+              }
+              cleanAnswers[q.id] = arr;
+            } else if (q.type === 'rating') {
+              const num = Number(rawVal);
+              if (q.required && (!Number.isFinite(num) || num < 1 || num > 5)) {
+                res.status(400).json({ error: `Califica (1 a 5) la pregunta: "${q.prompt}"` });
+                return;
+              }
+              if (Number.isFinite(num) && num >= 1 && num <= 5) {
+                cleanAnswers[q.id] = Math.round(num);
+              }
+            } else {
+              const str = typeof rawVal === 'string' ? rawVal.trim().slice(0, 600) : '';
+              if (q.required && !str) {
+                res.status(400).json({ error: `Responde la pregunta obligatoria: "${q.prompt}"` });
+                return;
+              }
+              cleanAnswers[q.id] = str;
+            }
+          }
+        }
+
+        const firstAns = Object.values(cleanAnswers)[0];
+        const summaryOption =
+          typeof body.selectedOption === 'string' && body.selectedOption.trim()
+            ? body.selectedOption.trim().slice(0, 160)
+            : Array.isArray(firstAns)
+              ? firstAns.join(', ').slice(0, 160)
+              : firstAns !== undefined
+                ? String(firstAns).slice(0, 160)
+                : '';
+
+        if (!summaryOption && Object.keys(cleanAnswers).length === 0) {
+          res.status(400).json({ error: 'Selecciona o diligencia al menos una respuesta.' });
+          return;
+        }
+
+        const respId = newId('resp');
+        await db.insert(surveyResponses).values({
+          id: respId,
+          surveyId: id,
+          selectedOption: summaryOption || 'Respondida',
+          answers: cleanAnswers,
+          respondentUid: me.uid,
+          respondentName: survey.anonymous ? 'Participación anónima' : me.fullName,
+          respondentEmail: survey.anonymous ? '' : me.email,
+          comment: typeof body.comment === 'string' ? body.comment.trim().slice(0, 600) : '',
+        });
+
+        await db
+          .update(callsSurveys)
+          .set({
+            responseCount: sql`${callsSurveys.responseCount} + 1`,
+            updatedAt: new Date(),
+          })
+          .where(eq(callsSurveys.id, id));
+
+        res.json({ ok: true, id: respId });
+      } catch (error) {
+        console.error('Internal survey response failed:', error);
+        res.status(500).json({ error: 'No fue posible guardar tu respuesta.' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/surveys/:id/responses',
+    requireAuth,
+    requirePermission('encuestas.ver_respuestas'),
+    async (req: AuthedRequest, res) => {
+      try {
+        const id = String(req.params.id);
+        const [survey] = await db.select().from(callsSurveys).where(eq(callsSurveys.id, id)).limit(1);
+        if (!survey) {
+          res.status(404).json({ error: 'Encuesta no encontrada.' });
+          return;
+        }
+        const rows = await db
+          .select()
+          .from(surveyResponses)
+          .where(eq(surveyResponses.surveyId, id))
+          .orderBy(desc(surveyResponses.createdAt));
+
+        const answeredUidSet = new Set(rows.map((r) => r.respondentUid).filter(Boolean));
+
+        // En encuestas anónimas nunca devolver identidad en el detalle
+        const safeResponses = rows.map((r) =>
+          survey.anonymous
+            ? {
+                ...r,
+                respondentUid: '',
+                respondentName: 'Respuesta anónima',
+                respondentEmail: '',
+              }
+            : r
+        );
+
+        let pendingCouncilors: Array<{ uid: string; fullName: string; roleLabel: string }> = [];
+        if (survey.audienceType !== 'publico') {
+          const allPub = await db.select().from(publicCouncilors).where(eq(publicCouncilors.active, true));
+          const targeted = allPub.filter((c) => {
+            if (c.roleLabel === 'Administrador técnico') return false;
+            if (survey.audienceType === 'mesa') {
+              return ['Presidente', 'Vicepresidente', 'Secretario'].includes(c.roleLabel);
+            }
+            if (survey.audienceType === 'comision' && survey.audienceTargetId) {
+              return c.commissionId === survey.audienceTargetId;
+            }
+            return true;
+          });
+          pendingCouncilors = targeted
+            .filter((c) => !answeredUidSet.has(c.uid))
+            .map((c) => ({ uid: c.uid, fullName: c.fullName, roleLabel: c.roleLabel }));
+        }
+
+        res.json({
+          survey,
+          responses: safeResponses,
+          pendingCouncilors,
+          answeredCount: rows.length,
+        });
+      } catch (error) {
+        console.error('GET /api/surveys/:id/responses error:', error);
+        res.status(500).json({ error: 'No fue posible consultar las respuestas.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/surveys/:id/remind',
+    requireAuth,
+    requirePermission('encuestas.crear'),
+    async (req: AuthedRequest, res) => {
+      try {
+        const me = req.authUser!;
+        const id = String(req.params.id);
+        const [survey] = await db.select().from(callsSurveys).where(eq(callsSurveys.id, id)).limit(1);
+        if (!survey) {
+          res.status(404).json({ error: 'Encuesta no encontrada.' });
+          return;
+        }
+        if (survey.status !== 'abierta') {
+          res.status(400).json({ error: 'La encuesta está cerrada.' });
+          return;
+        }
+        const [rows, allPub] = await Promise.all([
+          db.select({ respondentUid: surveyResponses.respondentUid }).from(surveyResponses).where(eq(surveyResponses.surveyId, id)),
+          db.select().from(publicCouncilors).where(eq(publicCouncilors.active, true)),
+        ]);
+        const answeredSet = new Set(rows.map((r) => r.respondentUid).filter(Boolean));
+        const targets = allPub.filter((c) => {
+          if (c.roleLabel === 'Administrador técnico' || c.uid === me.uid) return false;
+          if (answeredSet.has(c.uid)) return false;
+          if (survey.audienceType === 'mesa') {
+            return ['Presidente', 'Vicepresidente', 'Secretario'].includes(c.roleLabel);
+          }
+          if (survey.audienceType === 'comision' && survey.audienceTargetId) {
+            return c.commissionId === survey.audienceTargetId;
+          }
+          return true;
+        });
+
+        await Promise.all(
+          targets.map((t) =>
+            createPortalNotification({
+              userUid: t.uid,
+              type: 'encuesta_pendiente',
+              title: 'Recordatorio de encuesta pendiente',
+              message: `${me.fullName} te invita a responder "${survey.title}" (fecha límite ${survey.deadline}).`,
+              linkModule: 'encuestas',
+              relatedId: id,
+            })
+          )
+        );
+
+        const nowIso = new Date().toISOString();
+        await db
+          .update(callsSurveys)
+          .set({ lastRemindedAt: nowIso, updatedAt: new Date() })
+          .where(eq(callsSurveys.id, id));
+
+        await logServerAudit(
+          me,
+          `Envió recordatorio a ${targets.length} consejeros`,
+          'Participación',
+          survey.title
+        );
+        res.json({ ok: true, remindedCount: targets.length, lastRemindedAt: nowIso });
+      } catch (error) {
+        console.error('POST /api/surveys/:id/remind error:', error);
+        res.status(500).json({ error: 'No fue posible enviar los recordatorios.' });
+      }
+    }
+  );
+
   app.get(
     '/api/survey-responses',
     requireAuth,
     requirePermission('encuestas.ver_respuestas'),
     async (_req, res) => {
       try {
-        const rows = await db
-          .select()
-          .from(surveyResponses)
-          .orderBy(desc(surveyResponses.createdAt))
-          .limit(200);
-        res.json({ responses: rows });
+        const [rows, allSurveys] = await Promise.all([
+          db.select().from(surveyResponses).orderBy(desc(surveyResponses.createdAt)).limit(300),
+          db.select({ id: callsSurveys.id, anonymous: callsSurveys.anonymous }).from(callsSurveys),
+        ]);
+        const anonMap = new Map(allSurveys.map((s) => [s.id, Boolean(s.anonymous)]));
+        res.json({
+          responses: rows.map((r) =>
+            anonMap.get(r.surveyId)
+              ? {
+                  ...r,
+                  respondentUid: '',
+                  respondentName: 'Respuesta anónima',
+                  respondentEmail: '',
+                }
+              : r
+          ),
+        });
       } catch (error) {
         console.error('Survey responses fetch failed:', error);
         res.status(500).json({ error: 'Error al consultar respuestas.' });
       }
     }
   );
+
+  // ── Avisos y Comunicados Internos con confirmación de lectura (Fase 3) ──
+  app.post('/api/announcements', requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const me = req.authUser!;
+      if (!isLeadershipTier(me.accessTier) && !userHasPermission(me, 'encuestas.crear')) {
+        sendPermissionDenied(res, 'encuestas.crear');
+        return;
+      }
+      const body = req.body || {};
+      const title = typeof body.title === 'string' ? body.title.trim().slice(0, 180) : '';
+      const messageBody = typeof body.body === 'string' ? body.body.trim().slice(0, 3000) : '';
+      if (title.length < 3 || messageBody.length < 5) {
+        res.status(400).json({ error: 'Escribe título y contenido del comunicado interno.' });
+        return;
+      }
+
+      const priority: AnnouncementPriority = ['normal', 'importante', 'urgente'].includes(body.priority)
+        ? body.priority
+        : 'normal';
+      const audienceType: AnnouncementAudienceType = ['todos', 'comision', 'mesa'].includes(body.audienceType)
+        ? body.audienceType
+        : 'todos';
+      const audienceTargetId =
+        audienceType === 'comision' && typeof body.audienceTargetId === 'string'
+          ? body.audienceTargetId.trim().slice(0, 64)
+          : '';
+      const attachments = sanitizeAnnouncementAttachments(body.attachments);
+      const requestedChatRoomId =
+        typeof body.sendToChatRoomId === 'string' ? body.sendToChatRoomId.trim() : '';
+
+      let postedChatRoomId = '';
+      if (requestedChatRoomId) {
+        const [roomRow] = await db
+          .select()
+          .from(chatRooms)
+          .where(eq(chatRooms.id, requestedChatRoomId))
+          .limit(1);
+        const [memberRow] = await db
+          .select()
+          .from(chatMembers)
+          .where(and(eq(chatMembers.roomId, requestedChatRoomId), eq(chatMembers.uid, me.uid)))
+          .limit(1);
+        if (roomRow && !roomRow.deletedAt && roomRow.type !== 'citizen' && memberRow && !memberRow.leftAt) {
+          postedChatRoomId = roomRow.id;
+        }
+      }
+
+      const id = newId('ann');
+      const [inserted] = await db
+        .insert(internalAnnouncements)
+        .values({
+          id,
+          title,
+          body: messageBody,
+          priority,
+          audienceType,
+          audienceTargetId,
+          attachments,
+          readByUids: [me.uid],
+          sentToChatRoomId: postedChatRoomId,
+          authorUid: me.uid,
+          authorName: me.fullName,
+          authorRoleLabel: me.roleLabel,
+        })
+        .returning();
+
+      const activeUsers = await db.select().from(users).where(eq(users.active, true));
+      const recipients = activeUsers.filter((u) => {
+        if (u.uid === me.uid || u.roleLabel === 'Administrador técnico') return false;
+        if (audienceType === 'mesa') return isLeadershipTier(u.accessTier);
+        if (audienceType === 'comision' && audienceTargetId) return u.commissionId === audienceTargetId;
+        return true;
+      });
+
+      await Promise.all(
+        recipients.map((u) =>
+          createPortalNotification({
+            userUid: u.uid,
+            type: 'aviso_interno',
+            title: priority === 'urgente' ? `URGENTE: ${title}` : `Aviso interno: ${title}`,
+            message: `${me.fullName} publicó un comunicado interno. Confirma su lectura en Encuestas y Mensajes.`,
+            linkModule: 'encuestas',
+            relatedId: id,
+          })
+        )
+      );
+
+      if (postedChatRoomId) {
+        const msgId = newId('cmsg');
+        const now = new Date();
+        const nowIso = now.toISOString();
+        const prefix = priority === 'urgente' ? '[AVISO URGENTE]' : priority === 'importante' ? '[AVISO IMPORTANTE]' : '[AVISO INTERNO]';
+        const chatBody = `${prefix} ${title}\n${messageBody.slice(0, 600)}`;
+        await db.insert(chatMessages).values({
+          id: msgId,
+          roomId: postedChatRoomId,
+          senderUid: me.uid,
+          senderType: 'councilor',
+          kind: 'text',
+          body: chatBody,
+          replyToId: '',
+          attachments: [],
+          mentions: [],
+          viewOnce: false,
+          isSystem: false,
+          systemMeta: { event: 'announcement_broadcast', actorUid: me.uid, actorName: me.fullName, detail: id },
+          sentAt: nowIso,
+          createdAt: now,
+        });
+        const rMembers = await db
+          .select({ uid: chatMembers.uid, leftAt: chatMembers.leftAt })
+          .from(chatMembers)
+          .where(eq(chatMembers.roomId, postedChatRoomId));
+        const rReceipts = rMembers
+          .filter((rm) => rm.uid !== me.uid && !rm.leftAt)
+          .map((rm) => ({
+            messageId: msgId,
+            recipientUid: rm.uid,
+            recipientType: 'councilor',
+            sentAt: nowIso,
+            deliveredAt: '',
+            seenAt: '',
+          }));
+        if (rReceipts.length > 0) {
+          await db.insert(chatMessageReceipts).values(rReceipts).onConflictDoNothing();
+        }
+        await db
+          .update(chatRooms)
+          .set({
+            lastMessageAt: nowIso,
+            lastMessagePreview: `${prefix} ${title}`.slice(0, 120),
+            lastMessageSenderName: me.fullName,
+          })
+          .where(eq(chatRooms.id, postedChatRoomId));
+      }
+
+      await logServerAudit(me, `Publicó aviso interno (${priority})`, 'Encuestas y Mensajes', title);
+      res.json({ ok: true, id, announcement: inserted });
+    } catch (error) {
+      console.error('POST /api/announcements error:', error);
+      res.status(500).json({ error: 'No fue posible publicar el aviso interno.' });
+    }
+  });
+
+  app.post('/api/announcements/:id/read', requireAuth, requirePermission('encuestas.ver'), async (req: AuthedRequest, res) => {
+    try {
+      const me = req.authUser!;
+      const id = String(req.params.id);
+      const [row] = await db
+        .select()
+        .from(internalAnnouncements)
+        .where(eq(internalAnnouncements.id, id))
+        .limit(1);
+      if (!row) {
+        res.status(404).json({ error: 'Aviso no encontrado.' });
+        return;
+      }
+      const prev = Array.isArray(row.readByUids) ? row.readByUids : [];
+      if (!prev.includes(me.uid)) {
+        const next = [...prev, me.uid];
+        await db
+          .update(internalAnnouncements)
+          .set({ readByUids: next, updatedAt: new Date() })
+          .where(eq(internalAnnouncements.id, id));
+        res.json({ ok: true, readByUids: next });
+        return;
+      }
+      res.json({ ok: true, readByUids: prev });
+    } catch (error) {
+      console.error('POST /api/announcements/:id/read error:', error);
+      res.status(500).json({ error: 'No fue posible confirmar la lectura.' });
+    }
+  });
+
+  app.delete('/api/announcements/:id', requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const me = req.authUser!;
+      const id = String(req.params.id);
+      const [row] = await db
+        .select()
+        .from(internalAnnouncements)
+        .where(eq(internalAnnouncements.id, id))
+        .limit(1);
+      if (!row) {
+        res.json({ ok: true });
+        return;
+      }
+      if (
+        row.authorUid !== me.uid &&
+        !isLeadershipTier(me.accessTier) &&
+        !userHasPermission(me, 'encuestas.crear')
+      ) {
+        sendPermissionDenied(res, 'encuestas.crear');
+        return;
+      }
+      await db.delete(internalAnnouncements).where(eq(internalAnnouncements.id, id));
+      await logServerAudit(me, 'Eliminó aviso interno', 'Encuestas y Mensajes', row.title);
+      res.json({ ok: true });
+    } catch (error) {
+      console.error('DELETE /api/announcements/:id error:', error);
+      res.status(500).json({ error: 'No fue posible eliminar el aviso.' });
+    }
+  });
 
   app.patch(
     '/api/contact-messages/:id',

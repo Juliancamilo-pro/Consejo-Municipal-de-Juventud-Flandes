@@ -10,6 +10,7 @@ import type {
   AttendanceRecord,
   AuditLog,
   CallOrSurvey,
+  CertificateRecord,
   Commission,
   CommissionTask,
   Commitment,
@@ -25,6 +26,7 @@ import type {
   GalleryItem,
   GrantedPermission,
   IdeaItem,
+  InternalAnnouncement,
   LetterTemplate,
   NewsEvent,
   PermissionApprovalStep,
@@ -143,6 +145,8 @@ export function PrivatePortal({
   votes,
   commitments,
   ideas,
+  internalAnnouncements = [],
+  certificates = [],
   auditLogs,
   templates,
   workPlans,
@@ -190,6 +194,8 @@ export function PrivatePortal({
   votes: CouncilVote[];
   commitments: Commitment[];
   ideas: IdeaItem[];
+  internalAnnouncements?: InternalAnnouncement[];
+  certificates?: CertificateRecord[];
   auditLogs: AuditLog[];
   templates: LetterTemplate[];
   workPlans: WorkPlanItem[];
@@ -299,6 +305,53 @@ export function PrivatePortal({
       );
     }).length;
   }, [can, permissionRequests, permissionApprovalSteps, uid]);
+
+  const surveysPendingCount = useMemo(() => {
+    const unreadAnnouncements = internalAnnouncements.filter(
+      (a) => !a.readByUids?.includes(uid)
+    ).length;
+    const unreadCitizenMsgs = can('buzon.ver')
+      ? contactMessages.filter((m) => m.status === 'nuevo').length
+      : 0;
+    const isMesa =
+      roleLabel === 'Presidente' ||
+      roleLabel === 'Vicepresidente' ||
+      roleLabel === 'Secretario';
+    const openTargetedSurveys = callsSurveys.filter((c) => {
+      if (c.status !== 'abierta' || !c.audienceType || c.audienceType === 'publico') {
+        return false;
+      }
+      if (c.audienceType === 'todos_consejeros') return true;
+      if (c.audienceType === 'mesa') return isMesa;
+      if (c.audienceType === 'comision') {
+        return (
+          c.audienceTargetId === commissionId ||
+          computedCoordinatorIds.includes(c.audienceTargetId || '')
+        );
+      }
+      return false;
+    }).length;
+    return unreadAnnouncements + unreadCitizenMsgs + openTargetedSurveys;
+  }, [
+    internalAnnouncements,
+    uid,
+    can,
+    contactMessages,
+    roleLabel,
+    callsSurveys,
+    commissionId,
+    computedCoordinatorIds,
+  ]);
+
+  const unverifiedUsersCount = useMemo(
+    () =>
+      can('usuarios.ver')
+        ? publicCouncilors.filter(
+            (c) => c.active && !c.verificado && c.roleLabel !== 'Administrador técnico'
+          ).length
+        : 0,
+    [can, publicCouncilors]
+  );
 
   const handleOpenRequestPermission = useCallback((prefill?: PermissionRequestPrefill) => {
     setPermissionPrefill(prefill || null);
@@ -569,6 +622,27 @@ export function PrivatePortal({
         }
       });
 
+    internalAnnouncements
+      .filter((a) => !a.readByUids?.includes(uid))
+      .slice(0, 4)
+      .forEach((a) =>
+        list.push({
+          id: `ann-${a.id}`,
+          title: `Aviso interno (${a.priority}): ${a.title}`,
+          detail: `Publicado por ${a.authorName} · Requiere confirmar lectura`,
+          module: 'encuestas',
+        })
+      );
+
+    if (unverifiedUsersCount > 0 && can('usuarios.editar')) {
+      list.push({
+        id: 'users-pending-verify',
+        title: `${unverifiedUsersCount} cuenta(s) esperan verificación`,
+        detail: 'Consejeros registrados listos para verificación en 1 clic.',
+        module: 'usuarios',
+      });
+    }
+
     return list;
   }, [
     portalNotifications,
@@ -586,6 +660,8 @@ export function PrivatePortal({
     deptOversight,
     deptReports,
     roleTerms,
+    internalAnnouncements,
+    unverifiedUsersCount,
   ]);
 
   const searchHits = useMemo<GlobalSearchHit[]>(() => {
@@ -778,6 +854,71 @@ export function PrivatePortal({
       }
     });
 
+    workPlans.forEach((wp) => {
+      if (
+        !q ||
+        wp.title.toLowerCase().includes(q) ||
+        wp.axis.toLowerCase().includes(q) ||
+        (wp.assigneeName || '').toLowerCase().includes(q)
+      ) {
+        hits.push({
+          id: `wp-${wp.id}`,
+          title: wp.title,
+          subtitle: `${wp.axis} · ${wp.quarter} · ${wp.progress}%`,
+          module: 'plan_trabajo',
+          badge: 'Plan de trabajo',
+        });
+      }
+    });
+
+    certificates.forEach((cert) => {
+      if (
+        !q ||
+        cert.recipientName.toLowerCase().includes(q) ||
+        cert.verificationCode.toLowerCase().includes(q) ||
+        cert.title.toLowerCase().includes(q)
+      ) {
+        hits.push({
+          id: `cert-${cert.id}`,
+          title: `${cert.verificationCode} — ${cert.recipientName}`,
+          subtitle: `${cert.title} (${cert.periodLabel})${cert.revoked ? ' · Revocado' : ''}`,
+          module: 'plan_trabajo',
+          badge: 'Certificado',
+        });
+      }
+    });
+
+    internalAnnouncements.forEach((ann) => {
+      if (!q || ann.title.toLowerCase().includes(q) || ann.body.toLowerCase().includes(q)) {
+        hits.push({
+          id: `ann-${ann.id}`,
+          title: ann.title,
+          subtitle: `Aviso ${ann.priority} · Por ${ann.authorName}`,
+          module: 'encuestas',
+          badge: 'Aviso interno',
+        });
+      }
+    });
+
+    if (can('buzon.ver')) {
+      contactMessages.forEach((msg) => {
+        if (
+          !q ||
+          msg.subject.toLowerCase().includes(q) ||
+          msg.senderName.toLowerCase().includes(q) ||
+          (msg.category || '').toLowerCase().includes(q)
+        ) {
+          hits.push({
+            id: `msg-${msg.id}`,
+            title: msg.subject,
+            subtitle: `${msg.senderName} · ${msg.status}`,
+            module: 'encuestas',
+            badge: 'Buzón',
+          });
+        }
+      });
+    }
+
     return hits.slice(0, 18);
   }, [
     searchQuery,
@@ -792,6 +933,10 @@ export function PrivatePortal({
     ideas,
     callsSurveys,
     templates,
+    workPlans,
+    certificates,
+    internalAnnouncements,
+    contactMessages,
     deptProposals,
     deptOversight,
     deptReports,
@@ -815,6 +960,8 @@ export function PrivatePortal({
           collapsedGroups={collapsedGroups}
           pendingApprovalsForMe={pendingApprovalsForMe}
           liveChatUnread={liveChatUnread}
+          surveysPendingCount={surveysPendingCount}
+          unverifiedUsersCount={unverifiedUsersCount}
           roleLabel={roleLabel}
           mobileOpen={mobileSidebarOpen}
           onSelectModule={setActiveModule}
@@ -889,6 +1036,10 @@ export function PrivatePortal({
                         galleryItems={galleryItems}
                         workPlans={workPlans}
                         contactMessages={contactMessages}
+                        callsSurveys={callsSurveys}
+                        internalAnnouncements={internalAnnouncements}
+                        certificates={certificates}
+                        ideas={ideas}
                         chatUnreadCount={liveChatUnread}
                         auditLogs={auditLogs}
                         publicCouncilors={publicCouncilors}
@@ -1026,6 +1177,8 @@ export function PrivatePortal({
                         contactMessages={contactMessages}
                         publicCouncilors={publicCouncilors}
                         roleTerms={roleTerms}
+                        commissions={commissions}
+                        internalAnnouncements={internalAnnouncements}
                       />
                     )}
 
@@ -1047,6 +1200,7 @@ export function PrivatePortal({
                         accessTier={accessTier}
                         commissions={commissions}
                         ideas={ideas}
+                        sessions={sessions}
                         publicCouncilors={publicCouncilors}
                         roleTerms={roleTerms}
                       />
@@ -1066,11 +1220,15 @@ export function PrivatePortal({
 
                     {activeModule === 'plan_trabajo' && (
                       <WorkPlanAndCertsModule
+                        uid={uid}
                         actorName={fullName}
                         commissions={commissions}
                         workPlans={workPlans}
                         publicCouncilors={publicCouncilors}
                         roleTerms={roleTerms}
+                        certificates={certificates}
+                        sessions={sessions}
+                        ideas={ideas}
                       />
                     )}
 
@@ -1155,6 +1313,7 @@ export function PrivatePortal({
           items={mobileQuickItems}
           activeModule={activeModule}
           liveChatUnread={liveChatUnread}
+          surveysPendingCount={surveysPendingCount}
           onSelectModule={setActiveModule}
           onOpenMenu={handleOpenMobileSidebar}
         />

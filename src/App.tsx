@@ -22,6 +22,7 @@ import type {
   AttendanceRecord,
   AuditLog,
   CallOrSurvey,
+  CertificateRecord,
   Commission,
   CommissionTask,
   Commitment,
@@ -38,6 +39,7 @@ import type {
   GrantedPermission,
   HeartToggleResponse,
   IdeaItem,
+  InternalAnnouncement,
   LetterTemplate,
   NewsEvent,
   PermissionApprovalStep,
@@ -49,6 +51,7 @@ import type {
   PortalSettings,
   PublicCouncilor,
   PublicDepartamentalBundle,
+  PublicIdeaItem,
   PublicVoteSummary,
   RoleChangeHistoryEntry,
   RoleTerm,
@@ -77,6 +80,7 @@ interface PublicStateResponse {
   publicDepartamental?: PublicDepartamentalBundle;
   callsSurveys: CallOrSurvey[];
   publicVotes?: PublicVoteSummary[];
+  publicIdeas?: PublicIdeaItem[];
   customThemes?: CustomFestiveTheme[];
   themeSchedules?: ThemeScheduleEntry[];
 }
@@ -89,6 +93,8 @@ interface PrivateStateResponse extends PublicStateResponse {
   votes: CouncilVote[];
   commitments: Commitment[];
   ideas: IdeaItem[];
+  internalAnnouncements?: InternalAnnouncement[];
+  certificates?: CertificateRecord[];
   auditLogs: AuditLog[];
   templates: LetterTemplate[];
   workPlans: WorkPlanItem[];
@@ -165,6 +171,17 @@ function PortalOrchestrator() {
   const [votes, setVotes] = useState<CouncilVote[]>([]);
   const [commitments, setCommitments] = useState<Commitment[]>([]);
   const [ideas, setIdeas] = useState<IdeaItem[]>([]);
+  const [publicIdeas, setPublicIdeas] = useState<PublicIdeaItem[]>([]);
+  const [internalAnnouncements, setInternalAnnouncements] = useState<InternalAnnouncement[]>([]);
+  const [certificates, setCertificates] = useState<CertificateRecord[]>([]);
+  const [initialVerifyCertCode] = useState<string>(() => {
+    if (typeof window === 'undefined') return '';
+    try {
+      return new URLSearchParams(window.location.search).get('verifyCert')?.trim().toUpperCase() || '';
+    } catch {
+      return '';
+    }
+  });
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [templates, setTemplates] = useState<LetterTemplate[]>([]);
   const [workPlans, setWorkPlans] = useState<WorkPlanItem[]>([]);
@@ -223,6 +240,7 @@ function PortalOrchestrator() {
       );
       setCallsSurveys(data.callsSurveys || []);
       if (Array.isArray(data.publicVotes)) setPublicVotes(data.publicVotes);
+      if (Array.isArray(data.publicIdeas)) setPublicIdeas(data.publicIdeas);
       if (Array.isArray(data.customThemes)) setCustomThemes(data.customThemes);
       if (Array.isArray(data.themeSchedules)) setThemeSchedules(data.themeSchedules);
       if (data.heartCounts) setHeartCounts(data.heartCounts);
@@ -324,6 +342,15 @@ function PortalOrchestrator() {
       setVotes(data.votes || []);
       setCommitments(data.commitments || []);
       setIdeas(data.ideas || []);
+      if (Array.isArray(data.internalAnnouncements)) {
+        setInternalAnnouncements(data.internalAnnouncements);
+      }
+      if (Array.isArray(data.certificates)) {
+        setCertificates(data.certificates);
+      }
+      if (Array.isArray(data.publicIdeas)) {
+        setPublicIdeas(data.publicIdeas);
+      }
       setAuditLogs(data.auditLogs || []);
       setTemplates(data.templates || []);
       setWorkPlans(data.workPlans || []);
@@ -543,6 +570,8 @@ function PortalOrchestrator() {
     setVotes([]);
     setCommitments([]);
     setIdeas([]);
+    setInternalAnnouncements([]);
+    setCertificates([]);
     setAuditLogs([]);
     setTemplates([]);
     setWorkPlans([]);
@@ -596,6 +625,8 @@ function PortalOrchestrator() {
             votes={votes}
             commitments={commitments}
             ideas={ideas}
+            internalAnnouncements={internalAnnouncements}
+            certificates={certificates}
             auditLogs={auditLogs}
             templates={templates}
             workPlans={workPlans}
@@ -646,6 +677,8 @@ function PortalOrchestrator() {
             publicDepartamental={publicDepartamental}
             callsSurveys={callsSurveys}
             publicVotes={publicVotes}
+            publicIdeas={publicIdeas}
+            initialVerifyCertCode={initialVerifyCertCode}
             heartCounts={heartCounts}
             myHeartedUids={myHeartedUids}
             viewerUid={authUser?.uid || null}

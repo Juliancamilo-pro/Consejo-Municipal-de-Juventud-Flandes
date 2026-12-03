@@ -55,7 +55,7 @@ export function GlobalSearchModal({
             type="search"
             value={query}
             onChange={(e) => onQueryChange(e.target.value)}
-            placeholder="Buscar consejeros, actas, sesiones, documentos o votaciones..."
+            placeholder="Buscar consejeros, actas, plan de trabajo, certificados, avisos o ideas..."
             aria-label="Buscar en el portal privado"
             className="flex-1 bg-transparent text-sm text-slate-900 dark:text-white outline-none"
           />

@@ -355,6 +355,31 @@ export interface PortalDocument {
   updatedAt?: unknown;
 }
 
+export interface RegistrationPolicyPublic {
+  requireInviteCode: boolean;
+  hasExpired: boolean;
+  maxUsesReached: boolean;
+  remainingUses: number | null;
+}
+
+export interface RegistrationPolicyAdmin extends RegistrationPolicyPublic {
+  inviteExpiresAt: string;
+  inviteMaxUses: number;
+  inviteUsedCount: number;
+  updatedAt?: string;
+}
+
+export type SurveyAudienceType = 'publico' | 'todos_consejeros' | 'comision' | 'mesa';
+export type SurveyQuestionType = 'single_choice' | 'multiple_choice' | 'text' | 'rating';
+
+export interface SurveyQuestion {
+  id: string;
+  prompt: string;
+  type: SurveyQuestionType;
+  required: boolean;
+  options?: string[];
+}
+
 export interface CallOrSurvey {
   id: string;
   title: string;
@@ -363,6 +388,11 @@ export interface CallOrSurvey {
   deadline: string;
   status: 'abierta' | 'cerrada';
   options?: string[];
+  questions?: SurveyQuestion[];
+  anonymous?: boolean;
+  audienceType?: SurveyAudienceType;
+  audienceTargetId?: string;
+  lastRemindedAt?: string;
   responseCount: number;
   createdByUid: string;
   createdAt?: unknown;
@@ -373,10 +403,40 @@ export interface SurveyResponse {
   id: string;
   surveyId: string;
   selectedOption: string;
+  answers?: Record<string, string | string[] | number>;
+  respondentUid?: string;
   respondentName: string;
   respondentEmail?: string;
   comment?: string;
   createdAt?: unknown;
+}
+
+export type AnnouncementPriority = 'normal' | 'importante' | 'urgente';
+export type AnnouncementAudienceType = 'todos' | 'comision' | 'mesa';
+
+export interface PortalAttachment {
+  id: string;
+  name: string;
+  url: string;
+  mimeType?: string;
+  size?: number;
+}
+
+export interface InternalAnnouncement {
+  id: string;
+  title: string;
+  body: string;
+  priority: AnnouncementPriority;
+  audienceType: AnnouncementAudienceType;
+  audienceTargetId?: string;
+  attachments: PortalAttachment[];
+  readByUids: string[];
+  sentToChatRoomId?: string;
+  authorUid: string;
+  authorName: string;
+  authorRoleLabel: RoleLabel;
+  createdAt?: unknown;
+  updatedAt?: unknown;
 }
 
 export interface ContactMessage {
@@ -689,6 +749,23 @@ export interface Commitment {
   updatedAt?: unknown;
 }
 
+export type IdeaStatus =
+  | 'nueva'
+  | 'en_revision'
+  | 'aprobada'
+  | 'en_ejecucion'
+  | 'completada'
+  | 'descartada';
+
+export interface IdeaComment {
+  id: string;
+  authorUid: string;
+  authorName: string;
+  authorRoleLabel: RoleLabel;
+  body: string;
+  createdAt: string;
+}
+
 export interface IdeaItem {
   id: string;
   title: string;
@@ -697,10 +774,28 @@ export interface IdeaItem {
   commissionId?: string;
   authorUid: string;
   authorName: string;
-  status: 'nueva' | 'en_revision' | 'aprobada';
+  status: IdeaStatus;
   upvoterUids: string[];
+  comments?: IdeaComment[];
+  attachments?: PortalAttachment[];
+  rejectionReason?: string;
+  publicVisible?: boolean;
+  linkedEntityType?: '' | 'work_plan' | 'vote' | 'agenda_proposal';
+  linkedEntityId?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
+}
+
+export interface PublicIdeaItem {
+  id: string;
+  title: string;
+  description: string;
+  category: string;
+  commissionId?: string;
+  authorName: string;
+  status: IdeaStatus;
+  upvotesCount: number;
+  createdAt?: unknown;
 }
 
 export interface LetterTemplate {
@@ -714,17 +809,92 @@ export interface LetterTemplate {
   updatedAt?: unknown;
 }
 
+export type WorkPlanPriority = 'baja' | 'media' | 'alta';
+
+export interface WorkPlanSubtask {
+  id: string;
+  title: string;
+  done: boolean;
+}
+
+export interface WorkPlanComment {
+  id: string;
+  authorUid: string;
+  authorName: string;
+  body: string;
+  createdAt: string;
+}
+
 export interface WorkPlanItem {
   id: string;
   title: string;
+  description?: string;
   axis: string;
   commissionId: string;
   quarter: string;
   status: 'planeado' | 'ejecucion' | 'completado';
+  priority?: WorkPlanPriority;
   progress: number;
   evidenceCount?: number;
+  assigneeUid?: string;
+  assigneeName?: string;
+  dueDate?: string;
+  subtasks?: WorkPlanSubtask[];
+  comments?: WorkPlanComment[];
+  linkedIdeaId?: string;
+  linkedSessionId?: string;
+  createdByUid?: string;
   updatedByUid: string;
+  createdAt?: unknown;
   updatedAt?: unknown;
+}
+
+export type CertificateType =
+  | 'participacion'
+  | 'asistencia'
+  | 'mesa_directiva'
+  | 'coordinacion'
+  | 'gestion';
+
+export interface CertificateMetrics {
+  sessionsTotal: number;
+  sessionsAttended: number;
+  attendanceRate: number;
+  tasksCompleted: number;
+  votesCast: number;
+}
+
+export interface CertificateRecord {
+  id: string;
+  verificationCode: string;
+  recipientUid: string;
+  recipientName: string;
+  recipientRole: RoleLabel;
+  commissionId?: string;
+  commissionName?: string;
+  periodLabel: string;
+  certType: CertificateType;
+  title: string;
+  summary: string;
+  metrics: CertificateMetrics;
+  issuedByUid: string;
+  issuedByName: string;
+  revoked: boolean;
+  revokeReason?: string;
+  revokedAt?: string;
+  issuedAt: string;
+}
+
+export interface CertificateEligibilityItem {
+  uid: string;
+  fullName: string;
+  roleLabel: RoleLabel;
+  commissionId: string;
+  commissionName: string;
+  verificado: boolean;
+  metrics: CertificateMetrics;
+  eligible: boolean;
+  reasons: string[];
 }
 
 export interface AuditLog {
@@ -1029,6 +1199,11 @@ export interface PortalNotification {
     | 'ciudadano_mensaje'
     | 'ciudadano_respuesta'
     | 'ciudadano_estado'
+    | 'encuesta_pendiente'
+    | 'aviso_interno'
+    | 'idea_actualizada'
+    | 'certificado_emitido'
+    | 'plan_asignado'
     | 'general';
   title: string;
   message: string;
@@ -1232,6 +1407,7 @@ export interface CouncilorPublicProfileResponse {
     viewerHasHearted: boolean;
     canHeart: boolean;
   };
+  certificates?: CertificateRecord[];
   canManageOwnContent?: boolean;
 }
 

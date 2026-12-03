@@ -23,11 +23,37 @@ export { ensureMinimalStructure, ensureServerlessPath, STRUCTURAL_COMMISSIONS_BA
 
 let cachedApp: express.Express | null = null;
 
+function wrapExpressHandler(fn: unknown): unknown {
+  if (Array.isArray(fn)) return fn.map(wrapExpressHandler);
+  if (typeof fn !== 'function' || fn.length === 4) return fn;
+  return function wrappedHandler(req: Request, res: Response, next: NextFunction) {
+    try {
+      const result = (fn as (r: Request, s: Response, n: NextFunction) => unknown)(req, res, next);
+      if (result && typeof (result as Promise<unknown>).catch === 'function') {
+        (result as Promise<unknown>).catch(next);
+      }
+    } catch (err) {
+      next(err);
+    }
+  };
+}
+
+function patchAsyncExpressApp(app: express.Express) {
+  const methods = ['use', 'get', 'post', 'put', 'patch', 'delete'] as const;
+  for (const method of methods) {
+    const orig = app[method].bind(app) as (...args: unknown[]) => express.Express;
+    (app as unknown as Record<string, (...args: unknown[]) => express.Express>)[method] = (
+      ...args: unknown[]
+    ) => orig(...args.map(wrapExpressHandler));
+  }
+}
+
 export function getApiApp(): express.Express {
   if (cachedApp) return cachedApp;
 
   const app = express();
   app.set('trust proxy', 1);
+  patchAsyncExpressApp(app);
 
   app.use((req, res, next) => {
     const origin = typeof req.headers.origin === 'string' ? req.headers.origin : '';
@@ -68,7 +94,7 @@ export function getApiApp(): express.Express {
     next();
   });
 
-  app.use(express.json({ limit: '25mb' }));
+  app.use(express.json({ limit: '15mb' }));
 
   app.use('/api', (_req, res, next) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
@@ -78,12 +104,13 @@ export function getApiApp(): express.Express {
   app.use((err: { type?: string; status?: number }, _req: Request, res: Response, next: NextFunction) => {
     if (err?.type === 'entity.too.large' || err?.status === 413) {
       res.status(413).json({
-        error: 'El archivo o solicitud supera el tamaño máximo permitido por el servidor.',
+        error: 'El archivo o solicitud supera el tamaño máximo permitido por el servidor (máx. 4.5 MB en Vercel).',
+        code: 'PAYLOAD_TOO_LARGE',
       });
       return;
     }
     if (err instanceof SyntaxError && 'body' in err) {
-      res.status(400).json({ error: 'Formato de solicitud inválido.' });
+      res.status(400).json({ error: 'Formato de solicitud inválido.', code: 'INVALID_JSON' });
       return;
     }
     next(err);
@@ -101,6 +128,49 @@ export function getApiApp(): express.Express {
   registerRoleTermRoutes(app);
   registerChatRoutes(app);
   registerCitizenRoutes(app);
+
+  // Fallback JSON 404 para cualquier ruta /api/* inexistente
+  app.use('/api', (req: Request, res: Response) => {
+    res.status(404).json({
+      error: 'Ruta de API no encontrada.',
+      code: 'API_NOT_FOUND',
+      path: req.path,
+    });
+  });
+
+  // Manejador global de errores JSON (Express 4 async/sync safety)
+  app.use(
+    (
+      err: { status?: number; statusCode?: number; code?: string; message?: string },
+      req: Request & { authUser?: { uid?: string } },
+      res: Response,
+      _next: NextFunction
+    ) => {
+      const status =
+        typeof err?.status === 'number' && err.status >= 400 && err.status < 600
+          ? err.status
+          : typeof err?.statusCode === 'number' && err.statusCode >= 400 && err.statusCode < 600
+          ? err.statusCode
+          : 500;
+      const code = err?.code || (status === 413 ? 'PAYLOAD_TOO_LARGE' : 'INTERNAL_SERVER_ERROR');
+      console.error('[API ERROR]', {
+        method: req.method,
+        path: req.originalUrl || req.url,
+        uid: req.authUser?.uid || 'anon',
+        status,
+        code,
+        message: err?.message || 'Error inesperado',
+      });
+      if (res.headersSent) return;
+      res.status(status).json({
+        error:
+          status >= 500
+            ? 'Ocurrió un error temporal en el servidor. Intenta de nuevo en unos segundos.'
+            : err?.message || 'No fue posible procesar la solicitud.',
+        code,
+      });
+    }
+  );
 
   cachedApp = app;
   return app;

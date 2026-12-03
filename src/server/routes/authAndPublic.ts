@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import type express from 'express';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { db, hasDatabaseConfig } from '../../db/index.ts';
@@ -6,9 +7,11 @@ import {
   allowedAccounts,
   authRateLimits,
   callsSurveys,
+  certificates,
   commissions,
   contactMessages,
   councilorHearts,
+  councilorTokens,
   customThemes,
   deptOversight,
   deptProposals,
@@ -16,7 +19,9 @@ import {
   documents,
   galleryAlbums,
   galleryItems,
+  ideasInbox,
   newsEvents,
+  portalSecurity,
   portalSettings,
   publicCouncilors,
   surveyResponses,
@@ -74,6 +79,7 @@ import {
   syncElectionsAndTransitionsIfNeeded,
 } from '../services/roleTransitions.ts';
 import { syncUserChatMemberships } from '../services/chatSync.ts';
+import { sendCouncilorPasswordResetEmail } from '../services/mailer.ts';
 import type {
   CustomFestiveTheme,
   RoleLabel,
@@ -611,10 +617,55 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
     }
   });
 
+  app.get('/api/auth/register-config', async (_req, res) => {
+    try {
+      const sec = await getSecurityRecord();
+      const nowMs = Date.now();
+      const expMs = sec.inviteExpiresAt ? Date.parse(sec.inviteExpiresAt) : NaN;
+      const hasExpired = Boolean(sec.requireInviteCode && sec.inviteExpiresAt && !Number.isNaN(expMs) && nowMs > expMs);
+      const maxUses = Math.max(0, Number(sec.inviteMaxUses || 0));
+      const usedCount = Math.max(0, Number(sec.inviteUsedCount || 0));
+      const maxUsesReached = Boolean(sec.requireInviteCode && maxUses > 0 && usedCount >= maxUses);
+      const remainingUses = maxUses > 0 ? Math.max(0, maxUses - usedCount) : null;
+
+      res.json({
+        requireInviteCode: Boolean(sec.requireInviteCode),
+        hasExpired,
+        maxUsesReached,
+        remainingUses,
+      });
+    } catch (error) {
+      console.error('Register config fetch failed:', error);
+      res.status(500).json({ error: 'No fue posible consultar la configuración de registro.' });
+    }
+  });
+
   app.post('/api/auth/register', async (req, res) => {
     try {
+      const body = req.body || {};
       const ip = getClientIp(req);
-      const rateKey = `register:${sha256Hex(ip)}`;
+      const fullName = sanitizePlainText(body.fullName, 120);
+      const cleanEmail = sanitizePlainText(body.email, 180).toLowerCase();
+      const phone = sanitizePlainText(body.phone, 40);
+      const documentNumber = sanitizePlainText(body.documentNumber, 40);
+      const neighborhood = sanitizePlainText(body.neighborhood, 120);
+      const birthDate = sanitizePlainText(body.birthDate, 20);
+      const cargoDeclarado = sanitizePlainText(body.cargo || 'Consejero', 80) || 'Consejero';
+      const commissionId = sanitizePlainText(body.commissionId, 64);
+      const isCoordinatorDeclared = body.isCoordinator === true || body.isCoordinator === 'si';
+      const personalPassword =
+        typeof body.password === 'string' && body.password
+          ? body.password
+          : typeof body.initialPassword === 'string'
+            ? body.initialPassword
+            : '';
+      const confirmPassword =
+        typeof body.confirmPassword === 'string' && body.confirmPassword
+          ? body.confirmPassword
+          : personalPassword;
+      const activationCode = typeof body.activationCode === 'string' ? body.activationCode.trim() : '';
+
+      const rateKey = `register:${sha256Hex(`${cleanEmail || 'anon'}|${ip}`)}`;
       const windowMs = 15 * 60 * 1000;
       const nowMs = Date.now();
 
@@ -627,36 +678,13 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
       if (rateRow?.lockedUntil) {
         const lockedMs = Date.parse(rateRow.lockedUntil);
         if (!Number.isNaN(lockedMs) && lockedMs > nowMs) {
+          const remainingMin = Math.max(1, Math.ceil((lockedMs - nowMs) / 60_000));
           res.status(429).json({
-            error:
-              'Demasiados intentos fallidos desde esta dirección. Intenta nuevamente en 15 minutos.',
+            error: `Demasiados intentos fallidos para este correo. Intenta nuevamente en ${remainingMin} minuto(s).`,
           });
           return;
         }
       }
-
-      const expectedCode = (process.env.CMJ_ACTIVATION_CODE || '').trim();
-      const expectedPassword = (process.env.CMJ_REGISTRATION_PASSWORD || '').trim();
-      if (!expectedCode || !expectedPassword) {
-        res.status(503).json({
-          error:
-            'El auto-registro público aún no está habilitado en este servidor. Solicita a la Secretaría que configure las variables de entorno de registro.',
-        });
-        return;
-      }
-
-      const body = req.body || {};
-      const fullName = sanitizePlainText(body.fullName, 120);
-      const cleanEmail = sanitizePlainText(body.email, 180).toLowerCase();
-      const phone = sanitizePlainText(body.phone, 40);
-      const documentNumber = sanitizePlainText(body.documentNumber, 40);
-      const neighborhood = sanitizePlainText(body.neighborhood, 120);
-      const birthDate = sanitizePlainText(body.birthDate, 20);
-      const cargoDeclarado = sanitizePlainText(body.cargo || 'Consejero', 80) || 'Consejero';
-      const commissionId = sanitizePlainText(body.commissionId, 64);
-      const isCoordinatorDeclared = body.isCoordinator === true || body.isCoordinator === 'si';
-      const initialPassword = typeof body.initialPassword === 'string' ? body.initialPassword.trim() : '';
-      const activationCode = typeof body.activationCode === 'string' ? body.activationCode.trim() : '';
 
       if (fullName.length < 3) {
         res.status(400).json({ error: 'Ingresa tu nombre completo (mínimo 3 caracteres).' });
@@ -672,60 +700,87 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
         });
         return;
       }
-      if (!initialPassword || !activationCode) {
+      if (!personalPassword || personalPassword.length < 8) {
         res.status(400).json({
-          error: 'Debes ingresar tanto la contraseña inicial como el código de activación.',
+          error: 'Define una contraseña personal de al menos 8 caracteres.',
+        });
+        return;
+      }
+      if (personalPassword !== confirmPassword) {
+        res.status(400).json({
+          error: 'La confirmación no coincide con la contraseña ingresada.',
         });
         return;
       }
 
-      // Evaluar ambos secretos en tiempo constante antes de decidir fallo (sin filtrar cuál falló)
-      const codeOk = timingSafeEqualStrings(activationCode, expectedCode);
-      const pwdOk = timingSafeEqualStrings(initialPassword, expectedPassword);
+      const sec = await getSecurityRecord();
+      const requireInvite = Boolean(sec.requireInviteCode);
 
-      if (!codeOk || !pwdOk) {
-        const firstMs = rateRow?.firstAttemptAt ? Date.parse(rateRow.firstAttemptAt) : 0;
-        const windowExpired = !firstMs || Number.isNaN(firstMs) || nowMs - firstMs > windowMs;
-        const nextAttempts = windowExpired ? 1 : (rateRow?.attempts || 0) + 1;
-        const nextFirstIso = windowExpired ? new Date(nowMs).toISOString() : rateRow!.firstAttemptAt;
-        const nextLockedUntil =
-          nextAttempts >= 5 ? new Date(nowMs + windowMs).toISOString() : '';
+      if (requireInvite) {
+        const expMs = sec.inviteExpiresAt ? Date.parse(sec.inviteExpiresAt) : NaN;
+        if (sec.inviteExpiresAt && !Number.isNaN(expMs) && nowMs > expMs) {
+          res.status(403).json({
+            error: 'El código de invitación institucional venció. Solicita a la Mesa Directiva ampliarlo o deshabilitar el requisito.',
+          });
+          return;
+        }
+        const maxUses = Math.max(0, Number(sec.inviteMaxUses || 0));
+        const usedCount = Math.max(0, Number(sec.inviteUsedCount || 0));
+        if (maxUses > 0 && usedCount >= maxUses) {
+          res.status(403).json({
+            error: 'El código de invitación alcanzó su límite máximo de usos. Solicita a la Mesa Directiva habilitar nuevos cupos.',
+          });
+          return;
+        }
 
-        await db
-          .insert(authRateLimits)
-          .values({
-            id: rateKey,
-            attempts: nextAttempts,
-            firstAttemptAt: nextFirstIso,
-            lockedUntil: nextLockedUntil,
-            updatedAt: new Date(),
-          })
-          .onConflictDoUpdate({
-            target: authRateLimits.id,
-            set: {
+        const envCode = (process.env.CMJ_ACTIVATION_CODE || '').trim();
+        const codeMatchesDb = Boolean(activationCode && verifySecretHash(activationCode, sec.inviteCodeHash));
+        const codeMatchesEnv = Boolean(activationCode && envCode && timingSafeEqualStrings(activationCode, envCode));
+
+        if (!codeMatchesDb && !codeMatchesEnv) {
+          const firstMs = rateRow?.firstAttemptAt ? Date.parse(rateRow.firstAttemptAt) : 0;
+          const windowExpired = !firstMs || Number.isNaN(firstMs) || nowMs - firstMs > windowMs;
+          const nextAttempts = windowExpired ? 1 : (rateRow?.attempts || 0) + 1;
+          const nextFirstIso = windowExpired ? new Date(nowMs).toISOString() : rateRow!.firstAttemptAt;
+          const nextLockedUntil =
+            nextAttempts >= 8 ? new Date(nowMs + windowMs).toISOString() : '';
+
+          await db
+            .insert(authRateLimits)
+            .values({
+              id: rateKey,
               attempts: nextAttempts,
               firstAttemptAt: nextFirstIso,
               lockedUntil: nextLockedUntil,
               updatedAt: new Date(),
-            },
+            })
+            .onConflictDoUpdate({
+              target: authRateLimits.id,
+              set: {
+                attempts: nextAttempts,
+                firstAttemptAt: nextFirstIso,
+                lockedUntil: nextLockedUntil,
+                updatedAt: new Date(),
+              },
+            });
+
+          await logServerAudit(
+            { uid: 'public_register', fullName: fullName || cleanEmail, roleLabel: 'Consejero' },
+            nextAttempts >= 8
+              ? 'Intento fallido de auto-registro (bloqueo temporal 15m)'
+              : 'Intento fallido de auto-registro (código de invitación inválido)',
+            'Seguridad',
+            cleanEmail
+          );
+
+          res.status(nextAttempts >= 8 ? 429 : 401).json({
+            error:
+              nextAttempts >= 8
+                ? 'Demasiados intentos fallidos para este correo. Intenta nuevamente en 15 minutos.'
+                : 'El código de invitación institucional es incorrecto o está vacío.',
           });
-
-        await logServerAudit(
-          { uid: 'public_register', fullName: fullName || cleanEmail, roleLabel: 'Consejero' },
-          nextAttempts >= 5
-            ? 'Intento fallido de auto-registro (bloqueo temporal IP 15m)'
-            : 'Intento fallido de auto-registro (credenciales inválidas)',
-          'Seguridad',
-          cleanEmail
-        );
-
-        res.status(nextAttempts >= 5 ? 429 : 401).json({
-          error:
-            nextAttempts >= 5
-              ? 'Demasiados intentos fallidos desde esta dirección. Intenta nuevamente en 15 minutos.'
-              : 'Código de activación o contraseña inicial incorrectos.',
-        });
-        return;
+          return;
+        }
       }
 
       const emailH = hashEmail(cleanEmail);
@@ -740,7 +795,7 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
 
       if (existingUser.length > 0 || existingAllow.length > 0) {
         res.status(409).json({
-          error: 'Este correo electrónico ya está registrado en el portal. Inicia sesión o usa "Activar clave".',
+          error: 'Este correo electrónico ya está registrado en el portal. Inicia sesión o usa "¿Olvidaste clave?".',
         });
         return;
       }
@@ -765,27 +820,30 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
       const coordDeclaradaPendiente = Boolean(isCoordinatorDeclared && commissionId);
       const coordDeclaradaComisionId = coordDeclaradaPendiente ? commissionId : '';
       const uid = newId('uid');
-      const passwordHash = hashPasswordScrypt(initialPassword);
+      const passwordHash = hashPasswordScrypt(personalPassword);
 
-      await db.insert(users).values({
-        uid,
-        email: cleanEmail,
-        passwordHash,
-        phone,
-        accessTier: forcedTier,
-        roleLabel: forcedRole,
-        commissionId,
-        active: true,
-        verificado: false,
-        verificadoAt: '',
-        cargoDeclarado,
-        coordDeclaradaPendiente,
-        coordDeclaradaComisionId,
-        documentNumber,
-        neighborhood,
-        birthDate,
-        mustChangePassword: true,
-      });
+      const [insertedUser] = await db
+        .insert(users)
+        .values({
+          uid,
+          email: cleanEmail,
+          passwordHash,
+          phone,
+          accessTier: forcedTier,
+          roleLabel: forcedRole,
+          commissionId,
+          active: true,
+          verificado: false,
+          verificadoAt: '',
+          cargoDeclarado,
+          coordDeclaradaPendiente,
+          coordDeclaradaComisionId,
+          documentNumber,
+          neighborhood,
+          birthDate,
+          mustChangePassword: false,
+        })
+        .returning();
 
       await db.insert(allowedAccounts).values({
         emailHash: emailH,
@@ -797,7 +855,7 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
         affiliationType: '',
         affiliationName: '',
         accountProvisioned: true,
-        mustChangePassword: true,
+        mustChangePassword: false,
       });
 
       await db.insert(publicCouncilors).values({
@@ -826,8 +884,18 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
         displayOrder: roleDefaultDisplayOrder(forcedRole),
       });
 
-      await syncUserChatMemberships(uid);
+      if (requireInvite && activationCode) {
+        await db
+          .update(portalSecurity)
+          .set({
+            inviteUsedCount: sql`${portalSecurity.inviteUsedCount} + 1`,
+            updatedAt: new Date(),
+          })
+          .where(eq(portalSecurity.id, 'main'))
+          .catch(() => undefined);
+      }
 
+      await syncUserChatMemberships(uid);
       await db.delete(authRateLimits).where(eq(authRateLimits.id, rateKey)).catch(() => undefined);
 
       // Notificar a toda la Mesa Directiva activa (Presidente, Vicepresidente, Secretario)
@@ -848,7 +916,7 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
           userUid: m.uid,
           type: 'general',
           title: 'Nuevo consejero auto-registrado (sin verificar)',
-          message: `${fullName} (${cleanEmail}) se registró declarando cargo "${cargoDeclarado}".${coordNote} Revisa y verifica su perfil en Usuarios y Mesa.`,
+          message: `${fullName} (${cleanEmail}) se registró declarando cargo "${cargoDeclarado}".${coordNote} Verifica su perfil en Usuarios y Mesa.`,
           linkModule: 'usuarios',
           relatedId: uid,
         });
@@ -861,14 +929,196 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
         `${fullName} (${cleanEmail})`
       );
 
+      const token = signSessionToken(insertedUser.uid, insertedUser.email);
+      setSessionCookie(req, res, token);
+      const userProfile = await buildAuthedUserProfile(insertedUser);
+
       res.json({
         ok: true,
+        token,
+        user: userProfile,
         email: cleanEmail,
-        message: 'Registro exitoso. Por seguridad cambia tu contraseña al ingresar al portal privado.',
+        message: 'Registro completado con éxito. Ya ingresaste al portal privado del CMJ Flandes.',
       });
     } catch (error) {
       console.error('Self-registration error:', error);
       res.status(500).json({ error: 'No fue posible completar el registro.' });
+    }
+  });
+
+  app.post('/api/auth/forgot-password', async (req, res) => {
+    try {
+      const cleanEmail = sanitizePlainText(req.body?.email, 180).toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        res.status(400).json({ error: 'Ingresa un correo electrónico válido.' });
+        return;
+      }
+
+      const ip = getClientIp(req);
+      const rateKey = `forgot:${sha256Hex(`${cleanEmail}|${ip}`)}`;
+      const rate = await checkAndIncrementHourlyRateLimit(rateKey, 6);
+      if (!rate.allowed) {
+        res.status(429).json({
+          error: `Demasiadas solicitudes de recuperación para este correo. Intenta en ${rate.retryAfterMinutes || 15} minutos.`,
+        });
+        return;
+      }
+
+      const [userRow] = await db
+        .select()
+        .from(users)
+        .where(eq(users.email, cleanEmail))
+        .limit(1);
+
+      if (!userRow || !userRow.active) {
+        res.json({
+          ok: true,
+          message:
+            'Si el correo pertenece a un consejero activo, enviamos un código de 6 dígitos para restablecer la contraseña.',
+        });
+        return;
+      }
+
+      const [pubRow] = await db
+        .select({ fullName: publicCouncilors.fullName })
+        .from(publicCouncilors)
+        .where(eq(publicCouncilors.uid, userRow.uid))
+        .limit(1);
+
+      const code = String(crypto.randomInt(100000, 999999));
+      const expiresAt = new Date(Date.now() + 20 * 60_000).toISOString();
+
+      await db.insert(councilorTokens).values({
+        id: newId('ctok'),
+        uid: userRow.uid,
+        email: cleanEmail,
+        purpose: 'reset_password',
+        tokenHash: sha256Hex(`${cleanEmail}:${code}`),
+        expiresAt,
+      });
+
+      const mailRes = await sendCouncilorPasswordResetEmail({
+        to: cleanEmail,
+        fullName: pubRow?.fullName || cleanEmail.split('@')[0] || 'Consejero CMJ',
+        code,
+      });
+
+      res.json({
+        ok: true,
+        message: mailRes.sent
+          ? 'Enviamos un código de 6 dígitos a tu correo electrónico (vence en 20 minutos).'
+          : 'Código temporal generado para restablecer tu contraseña.',
+        previewCode: mailRes.previewCode,
+      });
+    } catch (error) {
+      console.error('Councilor forgot password failed:', error);
+      res.status(500).json({ error: 'No fue posible procesar la solicitud de recuperación.' });
+    }
+  });
+
+  app.post('/api/auth/reset-password', async (req, res) => {
+    try {
+      const cleanEmail = sanitizePlainText(req.body?.email, 180).toLowerCase();
+      const code = String(req.body?.code || '').trim();
+      const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
+      const confirmPassword =
+        typeof req.body?.confirmPassword === 'string' && req.body.confirmPassword
+          ? req.body.confirmPassword
+          : newPassword;
+
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) || !/^\d{6}$/.test(code)) {
+        res.status(400).json({ error: 'Ingresa tu correo válido y el código de 6 dígitos.' });
+        return;
+      }
+      if (newPassword.length < 8) {
+        res.status(400).json({ error: 'La nueva contraseña debe tener al menos 8 caracteres.' });
+        return;
+      }
+      if (newPassword !== confirmPassword) {
+        res.status(400).json({ error: 'Las contraseñas no coinciden.' });
+        return;
+      }
+
+      const [userRow] = await db
+        .select()
+        .from(users)
+        .where(eq(users.email, cleanEmail))
+        .limit(1);
+      if (!userRow || !userRow.active) {
+        res.status(404).json({ error: 'No encontramos una cuenta activa con ese correo.' });
+        return;
+      }
+
+      const tokenRows = await db
+        .select()
+        .from(councilorTokens)
+        .where(
+          and(
+            eq(councilorTokens.uid, userRow.uid),
+            eq(councilorTokens.purpose, 'reset_password'),
+            eq(councilorTokens.usedAt, '')
+          )
+        )
+        .orderBy(desc(councilorTokens.createdAt))
+        .limit(5);
+
+      const expectedHash = sha256Hex(`${cleanEmail}:${code}`);
+      const nowIso = new Date().toISOString();
+      const validToken = tokenRows.find(
+        (t) => t.tokenHash === expectedHash && (!t.expiresAt || t.expiresAt >= nowIso)
+      );
+      if (!validToken) {
+        res.status(400).json({ error: 'El código es incorrecto o ya venció. Solicita uno nuevo.' });
+        return;
+      }
+
+      const nextHash = hashPasswordScrypt(newPassword);
+      const [updated] = await db
+        .update(users)
+        .set({
+          passwordHash: nextHash,
+          mustChangePassword: false,
+          updatedAt: new Date(),
+        })
+        .where(eq(users.uid, userRow.uid))
+        .returning();
+
+      await Promise.all([
+        db
+          .update(councilorTokens)
+          .set({ usedAt: nowIso })
+          .where(eq(councilorTokens.id, validToken.id)),
+        db
+          .update(allowedAccounts)
+          .set({
+            mustChangePassword: false,
+            accountProvisioned: true,
+            updatedAt: new Date(),
+          })
+          .where(eq(allowedAccounts.emailHash, hashEmail(cleanEmail))),
+      ]);
+
+      await syncUserChatMemberships(updated.uid);
+
+      const userProfile = await buildAuthedUserProfile(updated);
+      await logServerAudit(
+        { uid: updated.uid, fullName: userProfile.fullName, roleLabel: userProfile.roleLabel },
+        'Restableció su contraseña mediante código por correo',
+        'Seguridad',
+        cleanEmail
+      );
+
+      const token = signSessionToken(updated.uid, updated.email);
+      setSessionCookie(req, res, token);
+
+      res.json({
+        ok: true,
+        token,
+        user: userProfile,
+      });
+    } catch (error) {
+      console.error('Councilor reset password failed:', error);
+      res.status(500).json({ error: 'No fue posible restablecer la contraseña.' });
     }
   });
 
@@ -1027,6 +1277,7 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
         themeScheduleRows,
         customThemeRows,
         voteRows,
+        publicIdeaRows,
       ] = await Promise.all([
         db.select().from(portalSettings).where(eq(portalSettings.id, 'site_content')).limit(1),
         db.select().from(commissions),
@@ -1051,7 +1302,11 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
           .from(documents)
           .where(eq(documents.visibility, 'publico'))
           .orderBy(desc(documents.createdAt)),
-        db.select().from(callsSurveys).orderBy(desc(callsSurveys.createdAt)),
+        db
+          .select()
+          .from(callsSurveys)
+          .where(eq(callsSurveys.audienceType, 'publico'))
+          .orderBy(desc(callsSurveys.createdAt)),
         db
           .select()
           .from(actas)
@@ -1090,6 +1345,17 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
           .orderBy(desc(themeSchedules.priority)),
         db.select().from(customThemes).orderBy(desc(customThemes.createdAt)),
         db.select().from(votes).orderBy(desc(votes.createdAt)),
+        db
+          .select()
+          .from(ideasInbox)
+          .where(
+            and(
+              eq(ideasInbox.publicVisible, true),
+              inArray(ideasInbox.status, ['aprobada', 'en_ejecucion', 'completada'])
+            )
+          )
+          .orderBy(desc(ideasInbox.createdAt))
+          .limit(24),
       ]);
 
       const heartCounts: Record<string, number> = {};
@@ -1159,6 +1425,17 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
         callsSurveys: surveyRows,
         actas: publicActas,
         publicVotes: sanitizePublicVotes(voteRows, commRows, pubRows),
+        publicIdeas: publicIdeaRows.map((i) => ({
+          id: i.id,
+          title: i.title,
+          description: i.description,
+          category: i.category,
+          commissionId: i.commissionId,
+          authorName: i.authorName,
+          status: i.status,
+          upvotesCount: Array.isArray(i.upvoterUids) ? i.upvoterUids.length : 0,
+          createdAt: i.createdAt,
+        })),
         heartCounts,
         myHeartedUids,
         publicDepartamental: {
@@ -1233,7 +1510,11 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
   app.get(
     '/api/private/state',
     async (_req, _res, next) => {
-      await syncElectionsAndTransitionsIfNeeded();
+      try {
+        await syncElectionsAndTransitionsIfNeeded();
+      } catch (err) {
+        console.error('Transition pre-sync skipped:', err);
+      }
       next();
     },
     requireAuth,
@@ -1248,11 +1529,55 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
     }
   );
 
+  app.get('/api/public/certificates/verify', async (req, res) => {
+    try {
+      await ensureMinimalStructure();
+      const rawCode = String(req.query.code || '').trim().toUpperCase();
+      if (!rawCode || rawCode.length < 4) {
+        res.status(400).json({ status: 'not_found', error: 'Ingresa un código de certificado válido (ej. CMJ-CERT-2026-XXXXXX).' });
+        return;
+      }
+      const [match] = await db
+        .select()
+        .from(certificates)
+        .where(eq(certificates.verificationCode, rawCode))
+        .limit(1);
+
+      if (!match) {
+        res.json({ status: 'not_found' });
+        return;
+      }
+
+      res.json({
+        status: match.revoked ? 'revoked' : 'valid',
+        certificate: {
+          verificationCode: match.verificationCode,
+          recipientName: match.recipientName,
+          recipientRole: match.recipientRole,
+          commissionName: match.commissionName,
+          periodLabel: match.periodLabel,
+          certType: match.certType,
+          title: match.title,
+          summary: match.summary,
+          metrics: match.metrics,
+          issuedByName: match.issuedByName,
+          issuedAt: match.issuedAt ? new Date(match.issuedAt).toISOString() : '',
+          revoked: Boolean(match.revoked),
+          revokeReason: match.revokeReason || '',
+          revokedAt: match.revokedAt || '',
+        },
+      });
+    } catch (error) {
+      console.error('Public certificate verification failed:', error);
+      res.status(500).json({ status: 'not_found', error: 'No fue posible verificar el certificado.' });
+    }
+  });
+
   app.post('/api/public/survey-response', async (req, res) => {
     try {
-      const { surveyId, selectedOption, respondentName, respondentEmail, comment } = req.body || {};
-      if (!surveyId || !selectedOption || !respondentName) {
-        res.status(400).json({ error: 'Completa nombre y opción seleccionada.' });
+      const { surveyId, selectedOption, answers, respondentName, respondentEmail, comment } = req.body || {};
+      if (!surveyId || !respondentName) {
+        res.status(400).json({ error: 'Completa tu nombre y responde la encuesta.' });
         return;
       }
 
@@ -1265,14 +1590,43 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
         res.status(400).json({ error: 'Esta convocatoria o encuesta ya está cerrada.' });
         return;
       }
+      if (survey.audienceType && survey.audienceType !== 'publico') {
+        res.status(403).json({ error: 'Esta consulta es de uso interno para consejeros.' });
+        return;
+      }
+
+      const cleanAnswers: Record<string, string | string[] | number> = {};
+      if (answers && typeof answers === 'object') {
+        for (const [k, v] of Object.entries(answers as Record<string, unknown>)) {
+          if (Array.isArray(v)) cleanAnswers[k] = v.map((x) => String(x).trim()).filter(Boolean);
+          else if (typeof v === 'number') cleanAnswers[k] = v;
+          else if (typeof v === 'string') cleanAnswers[k] = v.trim().slice(0, 600);
+        }
+      }
+      const firstVal = Object.values(cleanAnswers)[0];
+      const resolvedOption =
+        typeof selectedOption === 'string' && selectedOption.trim()
+          ? selectedOption.trim().slice(0, 160)
+          : Array.isArray(firstVal)
+            ? firstVal.join(', ').slice(0, 160)
+            : firstVal !== undefined
+              ? String(firstVal).slice(0, 160)
+              : '';
+
+      if (!resolvedOption) {
+        res.status(400).json({ error: 'Selecciona una opción o completa la encuesta.' });
+        return;
+      }
 
       const id = newId('resp');
       await db.insert(surveyResponses).values({
         id,
         surveyId: survey.id,
-        selectedOption: String(selectedOption).slice(0, 160),
-        respondentName: String(respondentName).trim().slice(0, 120),
-        respondentEmail: String(respondentEmail || '').trim().slice(0, 180),
+        selectedOption: resolvedOption,
+        answers: cleanAnswers,
+        respondentUid: '',
+        respondentName: survey.anonymous ? 'Ciudadano anónimo' : String(respondentName).trim().slice(0, 120),
+        respondentEmail: survey.anonymous ? '' : String(respondentEmail || '').trim().slice(0, 180),
         comment: String(comment || '').trim().slice(0, 600),
       });
 

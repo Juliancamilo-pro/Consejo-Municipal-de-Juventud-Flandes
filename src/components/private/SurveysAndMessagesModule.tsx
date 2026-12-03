@@ -1,21 +1,46 @@
 import React, { useMemo, useState } from 'react';
-import { Edit3, Eye, FileSpreadsheet, Mail, Save, Trash2 } from 'lucide-react';
+import {
+  CheckSquare,
+  Edit3,
+  Eye,
+  FileSpreadsheet,
+  Lock,
+  Mail,
+  MessageSquareShare,
+  Plus,
+  Trash2,
+} from 'lucide-react';
 import { ApiRequestError, apiRequest } from '../../lib/apiClient';
 import { exportStyledWorkbook } from '../../lib/excelExport';
 import { buildCleanExportFileName } from '../../lib/exportSignatures';
 import type {
   AccessTier,
   CallOrSurvey,
+  Commission,
   ContactMessage,
+  InternalAnnouncement,
   PublicCouncilor,
   RoleLabel,
   RoleTerm,
-  SurveyResponse,
 } from '../../types/cmj';
 import { useToast } from '../ToastProvider';
-import { ConfirmDialog, DataToolbar, PaginationBar, ResponsiveModal } from '../ui/DataTableUI';
-import { recordAudit } from './auditHelper';
+import { EmptyState } from '../ui/AnimatedPrimitives';
+import { ConfirmDialog, DataToolbar, PaginationBar } from '../ui/DataTableUI';
 import { PermissionDeniedBanner, usePermissions } from './PermissionGate';
+import { ShareToChatModal, type ShareToChatTarget } from './shared/ShareToChatModal';
+import { InternalAnnouncementsTab } from './surveys/InternalAnnouncementsTab';
+import { SurveyBuilderModal } from './surveys/SurveyBuilderModal';
+import { SurveyRespondModal } from './surveys/SurveyRespondModal';
+import { SurveyResultsModal } from './surveys/SurveyResultsModal';
+
+type ModuleTab = 'encuestas' | 'avisos' | 'buzon';
+
+const AUDIENCE_TEXT: Record<string, string> = {
+  publico: 'Pública',
+  todos_consejeros: 'Todo el CMJ',
+  comision: 'Comisión',
+  mesa: 'Mesa Directiva',
+};
 
 export function SurveysAndMessagesModule({
   uid,
@@ -26,6 +51,8 @@ export function SurveysAndMessagesModule({
   contactMessages,
   publicCouncilors = [],
   roleTerms = [],
+  commissions = [],
+  internalAnnouncements = [],
 }: {
   uid: string;
   actorName: string;
@@ -35,6 +62,8 @@ export function SurveysAndMessagesModule({
   contactMessages: ContactMessage[];
   publicCouncilors?: PublicCouncilor[];
   roleTerms?: RoleTerm[];
+  commissions?: Commission[];
+  internalAnnouncements?: InternalAnnouncement[];
 }) {
   const { showToast } = useToast();
   const { can } = usePermissions();
@@ -43,48 +72,66 @@ export function SurveysAndMessagesModule({
   const canExportSurveys = can('encuestas.exportar');
   const canViewInbox = can('buzon.ver');
   const canManageInbox = can('buzon.responder');
-  const [title, setTitle] = useState('');
-  const [kind, setKind] = useState<'convocatoria' | 'encuesta'>('encuesta');
-  const [desc, setDesc] = useState('');
-  const [deadline, setDeadline] = useState('');
-  const [optionsText, setOptionsText] = useState('Opción A\nOpción B');
+  const canShareChat = can('chat.usar');
 
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editTitle, setEditTitle] = useState('');
-  const [editKind, setEditKind] = useState<'convocatoria' | 'encuesta'>('encuesta');
-  const [editDesc, setEditDesc] = useState('');
-  const [editDeadline, setEditDeadline] = useState('');
-  const [editOptionsText, setEditOptionsText] = useState('');
-  const [editStatus, setEditStatus] = useState<'abierta' | 'cerrada'>('abierta');
-  const [savingEdit, setSavingEdit] = useState(false);
-
-  // Filtros y paginación
+  const [tab, setTab] = useState<ModuleTab>('encuestas');
   const [surveySearch, setSurveySearch] = useState('');
   const [surveyStatusFilter, setSurveyStatusFilter] = useState<'all' | 'abierta' | 'cerrada'>('all');
+  const [surveyAudienceFilter, setSurveyAudienceFilter] = useState<'all' | 'publico' | 'interno'>('all');
   const [surveyPage, setSurveyPage] = useState(1);
 
   const [msgSearch, setMsgSearch] = useState('');
   const [msgStatusFilter, setMsgStatusFilter] = useState<'all' | 'nuevo' | 'en_proceso' | 'respondido'>('all');
   const [msgPage, setMsgPage] = useState(1);
 
-  // Modal de respuestas
-  const [viewingSurvey, setViewingSurvey] = useState<CallOrSurvey | null>(null);
-  const [surveyResponses, setSurveyResponses] = useState<SurveyResponse[]>([]);
-  const [loadingResponses, setLoadingResponses] = useState(false);
-  const [exporting, setExporting] = useState(false);
-  const [exportingResponses, setExportingResponses] = useState(false);
+  const [builderOpen, setBuilderOpen] = useState(false);
+  const [editingSurvey, setEditingSurvey] = useState<CallOrSurvey | null>(null);
+  const [respondingSurveyId, setRespondingSurveyId] = useState<string | null>(null);
+  const [viewingSurveyId, setViewingSurveyId] = useState<string | null>(null);
+  const [shareTarget, setShareTarget] = useState<ShareToChatTarget | null>(null);
 
-  // Confirmaciones de eliminación
   const [deleteSurveyTarget, setDeleteSurveyTarget] = useState<CallOrSurvey | null>(null);
   const [deleteMsgTarget, setDeleteMsgTarget] = useState<ContactMessage | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
-  const pageSize = 6;
+  const pageSize = 8;
+
+  const respondingSurvey = useMemo(
+    () => callsSurveys.find((s) => s.id === respondingSurveyId) || null,
+    [callsSurveys, respondingSurveyId]
+  );
+
+  const viewingSurvey = useMemo(
+    () => callsSurveys.find((s) => s.id === viewingSurveyId) || null,
+    [callsSurveys, viewingSurveyId]
+  );
+
+  const unreadAnnouncementsCount = useMemo(
+    () => internalAnnouncements.filter((a) => !a.readByUids.includes(uid)).length,
+    [internalAnnouncements, uid]
+  );
+
+  const newMessagesCount = useMemo(
+    () => contactMessages.filter((m) => m.status === 'nuevo').length,
+    [contactMessages]
+  );
+
+  const openSurveysCount = useMemo(
+    () => callsSurveys.filter((cs) => cs.status === 'abierta').length,
+    [callsSurveys]
+  );
 
   const filteredSurveys = useMemo(() => {
     const q = surveySearch.trim().toLowerCase();
     return callsSurveys
       .filter((cs) => surveyStatusFilter === 'all' || cs.status === surveyStatusFilter)
+      .filter((cs) => {
+        const isPublic = !cs.audienceType || cs.audienceType === 'publico';
+        if (surveyAudienceFilter === 'publico') return isPublic;
+        if (surveyAudienceFilter === 'interno') return !isPublic;
+        return true;
+      })
       .filter(
         (cs) =>
           !q ||
@@ -92,7 +139,7 @@ export function SurveysAndMessagesModule({
           cs.description.toLowerCase().includes(q) ||
           cs.kind.toLowerCase().includes(q)
       );
-  }, [callsSurveys, surveySearch, surveyStatusFilter]);
+  }, [callsSurveys, surveySearch, surveyStatusFilter, surveyAudienceFilter]);
 
   const safeSurveyPage = Math.min(surveyPage, Math.max(1, Math.ceil(filteredSurveys.length / pageSize)));
   const pagedSurveys = filteredSurveys.slice(
@@ -125,14 +172,15 @@ export function SurveysAndMessagesModule({
     try {
       await exportStyledWorkbook({
         fileName: buildCleanExportFileName('Participacion-Mensajes', 'xlsx'),
-        reportTitle: 'Participación Juvenil, Encuestas y Mensajes Ciudadanos',
-        moduleName: 'Convocatorias y Mensajes',
+        reportTitle: 'Participación Juvenil, Avisos y Mensajes Ciudadanos',
+        moduleName: 'Encuestas, Avisos y Buzón',
         generatedBy: actorName,
         includeSummarySheet: true,
         signatures: {
           scope: 'cmj',
           roleTerms,
           publicCouncilors,
+          commissions,
         },
         sheets: [
           {
@@ -141,6 +189,7 @@ export function SurveysAndMessagesModule({
             columns: [
               { key: 'titulo', header: 'Título', type: 'text', minWidth: 26, maxWidth: 42, wrap: true },
               { key: 'tipo', header: 'Tipo', type: 'text', minWidth: 14, maxWidth: 18, align: 'center' },
+              { key: 'audiencia', header: 'Audiencia', type: 'text', minWidth: 16, maxWidth: 22 },
               { key: 'estado', header: 'Estado', type: 'text', minWidth: 12, maxWidth: 16, align: 'center' },
               { key: 'cierre', header: 'Fecha Cierre', type: 'date', minWidth: 14, maxWidth: 16 },
               { key: 'respuestas', header: 'Respuestas', type: 'integer', minWidth: 12, maxWidth: 14 },
@@ -148,9 +197,26 @@ export function SurveysAndMessagesModule({
             rows: filteredSurveys.map((cs) => ({
               titulo: cs.title,
               tipo: cs.kind === 'encuesta' ? 'Encuesta' : 'Convocatoria',
+              audiencia: AUDIENCE_TEXT[cs.audienceType || 'publico'] || 'Pública',
               estado: cs.status === 'abierta' ? 'Abierta' : 'Cerrada',
               cierre: cs.deadline || '',
               respuestas: cs.responseCount,
+            })),
+          },
+          {
+            name: 'Avisos Internos',
+            title: 'Comunicados Internos CMJ',
+            columns: [
+              { key: 'titulo', header: 'Título', type: 'text', minWidth: 26, maxWidth: 40, wrap: true },
+              { key: 'prioridad', header: 'Prioridad', type: 'text', minWidth: 12, maxWidth: 16 },
+              { key: 'autor', header: 'Autor', type: 'text', minWidth: 18, maxWidth: 26 },
+              { key: 'lecturas', header: 'Confirmaron Lectura', type: 'integer', minWidth: 16, maxWidth: 20 },
+            ],
+            rows: internalAnnouncements.map((a) => ({
+              titulo: a.title,
+              prioridad: a.priority,
+              autor: a.authorName,
+              lecturas: a.readByUids.length,
             })),
           },
           {
@@ -173,8 +239,8 @@ export function SurveysAndMessagesModule({
                 m.status === 'respondido'
                   ? 'Respondido'
                   : m.status === 'en_proceso'
-                  ? 'En proceso'
-                  : 'Nuevo',
+                    ? 'En proceso'
+                    : 'Nuevo',
               mensaje: m.message,
             })),
           },
@@ -188,153 +254,6 @@ export function SurveysAndMessagesModule({
     }
   };
 
-  const handleExportSurveyResponses = async () => {
-    if (!viewingSurvey) return;
-    setExportingResponses(true);
-    try {
-      await exportStyledWorkbook({
-        fileName: buildCleanExportFileName(
-          'Encuesta-Respuestas',
-          'xlsx',
-          viewingSurvey.title.slice(0, 22)
-        ),
-        reportTitle: `Respuestas Ciudadanas — ${viewingSurvey.title}`,
-        moduleName: 'Encuestas Juveniles',
-        generatedBy: actorName,
-        signatures: {
-          scope: 'cmj',
-          roleTerms,
-          publicCouncilors,
-        },
-        sheets: [
-          {
-            name: 'Respuestas',
-            title: viewingSurvey.title,
-            kpis: [{ label: 'Total respuestas', value: surveyResponses.length }],
-            columns: [
-              { key: 'participante', header: 'Participante', type: 'text', minWidth: 22, maxWidth: 32 },
-              { key: 'correo', header: 'Correo', type: 'text', minWidth: 22, maxWidth: 32 },
-              { key: 'opcion', header: 'Opción Elegida', type: 'text', minWidth: 20, maxWidth: 32 },
-              { key: 'comentario', header: 'Comentario', type: 'text', minWidth: 30, maxWidth: 48, wrap: true },
-              { key: 'fecha', header: 'Fecha', type: 'date', minWidth: 14, maxWidth: 16 },
-            ],
-            rows: surveyResponses.map((r) => ({
-              participante: r.respondentName,
-              correo: r.respondentEmail || '—',
-              opcion: r.selectedOption,
-              comentario: r.comment || '—',
-              fecha: r.createdAt || '',
-            })),
-          },
-        ],
-      });
-      showToast('Respuestas exportadas a Excel', 'success');
-    } catch {
-      showToast('No se pudo exportar el Excel', 'error');
-    } finally {
-      setExportingResponses(false);
-    }
-  };
-
-  const handleCreate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!title.trim() || !desc.trim()) return;
-    const opts = optionsText
-      .split('\n')
-      .map((s) => s.trim())
-      .filter(Boolean);
-    try {
-      await apiRequest('/api/calls-surveys', {
-        method: 'POST',
-        body: {
-          title: title.trim(),
-          kind,
-          description: desc.trim(),
-          deadline: deadline || new Date().toISOString().slice(0, 10),
-          options: opts,
-        },
-      });
-      await recordAudit({
-        uid,
-        actorName,
-        actorRoleLabel,
-        action: `Publicó ${kind}`,
-        module: 'Convocatorias y Encuestas',
-        targetTitle: title.trim(),
-      });
-      setTitle('');
-      setDesc('');
-      showToast('Publicación creada', 'success');
-    } catch (err) {
-      const msg = err instanceof ApiRequestError ? err.message : 'No se pudo crear';
-      showToast(msg, 'error');
-    }
-  };
-
-  const startEditSurvey = (cs: CallOrSurvey) => {
-    setEditingId(cs.id);
-    setEditTitle(cs.title);
-    setEditKind(cs.kind);
-    setEditDesc(cs.description);
-    setEditDeadline(cs.deadline || '');
-    setEditOptionsText((cs.options || []).join('\n'));
-    setEditStatus(cs.status);
-  };
-
-  const handleSaveEditSurvey = async (cs: CallOrSurvey) => {
-    if (!editTitle.trim() || !editDesc.trim()) return;
-    setSavingEdit(true);
-    try {
-      const opts = editOptionsText
-        .split('\n')
-        .map((s) => s.trim())
-        .filter(Boolean);
-      await apiRequest(`/api/calls-surveys/${encodeURIComponent(cs.id)}`, {
-        method: 'PATCH',
-        body: {
-          title: editTitle.trim(),
-          kind: editKind,
-          description: editDesc.trim(),
-          deadline: editDeadline,
-          options: opts,
-          status: editStatus,
-        },
-      });
-      await recordAudit({
-        uid,
-        actorName,
-        actorRoleLabel,
-        action: `Editó ${editKind}`,
-        module: 'Convocatorias y Encuestas',
-        targetTitle: editTitle.trim(),
-      });
-      setEditingId(null);
-      showToast('Convocatoria/encuesta actualizada', 'success');
-    } catch (err) {
-      const msg =
-        err instanceof ApiRequestError ? err.message : 'No se pudo actualizar la publicación';
-      showToast(msg, 'error');
-    } finally {
-      setSavingEdit(false);
-    }
-  };
-
-  const handleOpenResponses = async (cs: CallOrSurvey) => {
-    setViewingSurvey(cs);
-    setLoadingResponses(true);
-    try {
-      const res = await apiRequest<{ responses: SurveyResponse[] }>('/api/survey-responses');
-      setSurveyResponses((res.responses || []).filter((r) => r.surveyId === cs.id));
-    } catch (err) {
-      setSurveyResponses([]);
-      const msg =
-        err instanceof ApiRequestError ? err.message : 'No se pudieron cargar las respuestas';
-      showToast(msg, 'error');
-    } finally {
-      setLoadingResponses(false);
-    }
-  };
-
   const handleConfirmDeleteSurvey = async () => {
     if (!deleteSurveyTarget) return;
     setDeleting(true);
@@ -345,8 +264,7 @@ export function SurveysAndMessagesModule({
       setDeleteSurveyTarget(null);
       showToast('Publicación eliminada', 'info');
     } catch (err) {
-      const msg = err instanceof ApiRequestError ? err.message : 'No se pudo eliminar';
-      showToast(msg, 'error');
+      showToast(err instanceof ApiRequestError ? err.message : 'No se pudo eliminar', 'error');
     } finally {
       setDeleting(false);
     }
@@ -362,8 +280,10 @@ export function SurveysAndMessagesModule({
       setDeleteMsgTarget(null);
       showToast('Mensaje eliminado', 'info');
     } catch (err) {
-      const msg = err instanceof ApiRequestError ? err.message : 'No se pudo eliminar el mensaje';
-      showToast(msg, 'error');
+      showToast(
+        err instanceof ApiRequestError ? err.message : 'No se pudo eliminar el mensaje',
+        'error'
+      );
     } finally {
       setDeleting(false);
     }
@@ -371,99 +291,115 @@ export function SurveysAndMessagesModule({
 
   return (
     <div className="space-y-6">
-      <div className="cmj-card p-6 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <h2 className="text-xl font-bold text-slate-900 dark:text-white">
-            Convocatorias y Encuestas Públicas
-          </h2>
-          {canExportSurveys && (
-            <button
-              type="button"
-              disabled={exporting}
-              onClick={handleExportAll}
-              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 cursor-pointer whitespace-nowrap self-start sm:self-auto"
-            >
-              <FileSpreadsheet className="h-3.5 w-3.5" />
-              {exporting ? 'Generando...' : 'Exportar Excel (.xlsx)'}
-            </button>
-          )}
-        </div>
-
-        {canManageSurveys ? (
-          <form onSubmit={handleCreate} className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <input
-                type="text"
-                required
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="Título de la consulta o convocatoria"
-                aria-label="Título"
-                className="sm:col-span-2 min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-sm"
-              />
-              <select
-                value={kind}
-                onChange={(e) => setKind(e.target.value as 'convocatoria' | 'encuesta')}
-                aria-label="Tipo"
-                className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm"
+      <div className="cmj-card p-6 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <h2 className="text-xl font-bold text-slate-900 dark:text-white">
+              Encuestas, Avisos Internos y Buzón Ciudadano
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Consultas públicas e internas con recordatorios, comunicados oficiales con confirmación de lectura y atención ciudadana.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {canExportSurveys && (
+              <button
+                type="button"
+                disabled={exporting}
+                onClick={handleExportAll}
+                className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 cursor-pointer whitespace-nowrap"
               >
-                <option value="encuesta">Encuesta juvenil</option>
-                <option value="convocatoria">Convocatoria abierta</option>
-              </select>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-              <textarea
-                rows={2}
-                required
-                value={desc}
-                onChange={(e) => setDesc(e.target.value)}
-                placeholder="Descripción y objetivos..."
-                className="sm:col-span-6 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-xs"
-              />
-              <textarea
-                rows={2}
-                value={optionsText}
-                onChange={(e) => setOptionsText(e.target.value)}
-                placeholder="Opciones (una por línea)"
-                className="sm:col-span-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-xs"
-              />
-              <div className="sm:col-span-2 flex flex-col gap-2">
-                <input
-                  type="date"
-                  value={deadline}
-                  onChange={(e) => setDeadline(e.target.value)}
-                  aria-label="Fecha de cierre"
-                  className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-2 text-xs"
-                />
-                <button
-                  type="submit"
-                  className="min-h-[38px] rounded-xl bg-emerald-700 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-800 cursor-pointer whitespace-nowrap"
-                >
-                  Publicar
-                </button>
-              </div>
-            </div>
-          </form>
-        ) : (
-          <PermissionDeniedBanner permission="encuestas.crear" />
-        )}
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Consultas y convocatorias */}
-        <div className="cmj-card p-6 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-base font-bold text-slate-900 dark:text-white">
-              Consultas y Convocatorias ({filteredSurveys.length})
-            </h3>
-            {!canViewResponses && (
-              <PermissionDeniedBanner
-                permission="encuestas.ver_respuestas"
-                compact
-                customText="Respuestas detalladas restringidas"
-              />
+                <FileSpreadsheet className="h-3.5 w-3.5" />
+                {exporting ? 'Generando...' : 'Exportar Excel'}
+              </button>
+            )}
+            {tab === 'encuestas' && canManageSurveys && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingSurvey(null);
+                  setBuilderOpen(true);
+                }}
+                className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3.5 py-2 text-xs font-semibold text-white cursor-pointer whitespace-nowrap"
+              >
+                <Plus className="h-4 w-4" /> Nueva encuesta / convocatoria
+              </button>
             )}
           </div>
+        </div>
+
+        {/* KPIs rápidos */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3.5">
+            <p className="text-[11px] font-semibold text-slate-500">Consultas abiertas</p>
+            <p className="text-xl font-extrabold font-mono-num text-emerald-700 dark:text-emerald-400 mt-0.5">
+              {openSurveysCount}
+            </p>
+          </div>
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3.5">
+            <p className="text-[11px] font-semibold text-slate-500">Avisos sin leer</p>
+            <p className="text-xl font-extrabold font-mono-num text-amber-600 dark:text-amber-400 mt-0.5">
+              {unreadAnnouncementsCount}
+            </p>
+          </div>
+          <div className="col-span-2 sm:col-span-1 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3.5">
+            <p className="text-[11px] font-semibold text-slate-500">Mensajes nuevos</p>
+            <p className="text-xl font-extrabold font-mono-num text-slate-900 dark:text-white mt-0.5">
+              {newMessagesCount}
+            </p>
+          </div>
+        </div>
+
+        {/* Pestañas */}
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => setTab('encuestas')}
+            className={`min-h-[38px] rounded-xl px-3.5 py-1.5 text-xs font-semibold cursor-pointer ${
+              tab === 'encuestas'
+                ? 'bg-emerald-700 text-white'
+                : 'border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300'
+            }`}
+          >
+            Convocatorias y Encuestas ({callsSurveys.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('avisos')}
+            className={`min-h-[38px] rounded-xl px-3.5 py-1.5 text-xs font-semibold cursor-pointer ${
+              tab === 'avisos'
+                ? 'bg-emerald-700 text-white'
+                : 'border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300'
+            }`}
+          >
+            Avisos Internos ({internalAnnouncements.length}
+            {unreadAnnouncementsCount > 0 ? ` · ${unreadAnnouncementsCount} sin leer` : ''})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('buzon')}
+            className={`min-h-[38px] rounded-xl px-3.5 py-1.5 text-xs font-semibold cursor-pointer ${
+              tab === 'buzon'
+                ? 'bg-emerald-700 text-white'
+                : 'border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300'
+            }`}
+          >
+            Buzón Ciudadano ({contactMessages.length}
+            {newMessagesCount > 0 ? ` · ${newMessagesCount} nuevos` : ''})
+          </button>
+        </div>
+      </div>
+
+      {/* TAB 1: CONVOCATORIAS Y ENCUESTAS */}
+      {tab === 'encuestas' && (
+        <div className="cmj-card p-6 space-y-4">
+          {!canManageSurveys && (
+            <PermissionDeniedBanner
+              permission="encuestas.crear"
+              compact
+              customText="Puedes responder consultas internas y ver resultados permitidos."
+            />
+          )}
 
           <DataToolbar
             search={surveySearch}
@@ -471,133 +407,135 @@ export function SurveysAndMessagesModule({
               setSurveySearch(val);
               setSurveyPage(1);
             }}
-            searchPlaceholder="Buscar consulta..."
+            searchPlaceholder="Buscar encuesta o convocatoria..."
           >
             <select
-              aria-label="Filtrar estado de consulta"
+              aria-label="Filtrar audiencia"
+              value={surveyAudienceFilter}
+              onChange={(e) => {
+                setSurveyAudienceFilter(e.target.value as 'all' | 'publico' | 'interno');
+                setSurveyPage(1);
+              }}
+              className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs"
+            >
+              <option value="all">Todas las audiencias</option>
+              <option value="publico">Públicas</option>
+              <option value="interno">Internas CMJ</option>
+            </select>
+            <select
+              aria-label="Filtrar estado"
               value={surveyStatusFilter}
               onChange={(e) => {
                 setSurveyStatusFilter(e.target.value as 'all' | 'abierta' | 'cerrada');
                 setSurveyPage(1);
               }}
-              className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
+              className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs"
             >
-              <option value="all">Todas</option>
+              <option value="all">Todos los estados</option>
               <option value="abierta">Abiertas</option>
               <option value="cerrada">Cerradas</option>
             </select>
           </DataToolbar>
 
           {pagedSurveys.length === 0 ? (
-            <p className="text-xs text-slate-500 py-6 text-center">Sin registros que coincidan.</p>
+            <EmptyState
+              icon={CheckSquare}
+              title="No hay consultas con ese filtro"
+              description="Crea encuestas multipregunta públicas o consultas dirigidas internamente a consejeros, comisiones o Mesa Directiva."
+              actionLabel={canManageSurveys ? 'Crear encuesta / convocatoria' : undefined}
+              onAction={
+                canManageSurveys
+                  ? () => {
+                      setEditingSurvey(null);
+                      setBuilderOpen(true);
+                    }
+                  : undefined
+              }
+            />
           ) : (
-            <div className="space-y-3">
-              {pagedSurveys.map((cs) => (
-                <div
-                  key={cs.id}
-                  className="rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-3"
-                >
-                  {editingId === cs.id ? (
-                    <div className="space-y-2.5">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        <input
-                          type="text"
-                          value={editTitle}
-                          onChange={(e) => setEditTitle(e.target.value)}
-                          placeholder="Título"
-                          className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs"
-                        />
-                        <div className="flex gap-2">
-                          <select
-                            value={editKind}
-                            onChange={(e) => setEditKind(e.target.value as 'convocatoria' | 'encuesta')}
-                            className="flex-1 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-xs"
-                          >
-                            <option value="encuesta">Encuesta</option>
-                            <option value="convocatoria">Convocatoria</option>
-                          </select>
-                          <select
-                            value={editStatus}
-                            onChange={(e) => setEditStatus(e.target.value as 'abierta' | 'cerrada')}
-                            className="flex-1 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-xs"
-                          >
-                            <option value="abierta">Abierta</option>
-                            <option value="cerrada">Cerrada</option>
-                          </select>
-                        </div>
-                      </div>
-                      <textarea
-                        rows={2}
-                        value={editDesc}
-                        onChange={(e) => setEditDesc(e.target.value)}
-                        placeholder="Descripción"
-                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs"
-                      />
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        <textarea
-                          rows={2}
-                          value={editOptionsText}
-                          onChange={(e) => setEditOptionsText(e.target.value)}
-                          placeholder="Opciones (una por línea)"
-                          className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs"
-                        />
-                        <div className="flex flex-col justify-between gap-2">
-                          <input
-                            type="date"
-                            value={editDeadline}
-                            onChange={(e) => setEditDeadline(e.target.value)}
-                            className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-xs"
-                          />
-                          <div className="flex justify-end gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setEditingId(null)}
-                              className="min-h-[36px] rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-xs font-semibold cursor-pointer"
-                            >
-                              Cancelar
-                            </button>
-                            <button
-                              type="button"
-                              disabled={savingEdit}
-                              onClick={() => handleSaveEditSurvey(cs)}
-                              className="min-h-[36px] inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-3 py-1 text-xs font-semibold text-white cursor-pointer disabled:opacity-60"
-                            >
-                              <Save className="h-3.5 w-3.5" /> Guardar
-                            </button>
-                          </div>
-                        </div>
-                      </div>
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {pagedSurveys.map((cs) => {
+                const audienceLabel =
+                  cs.audienceType === 'comision' && cs.audienceTargetId
+                    ? `Comisión · ${commissions.find((c) => c.id === cs.audienceTargetId)?.name || 'Comisión'}`
+                    : AUDIENCE_TEXT[cs.audienceType || 'publico'] || 'Pública';
+                const qCount = cs.questions?.length || 0;
+
+                return (
+                  <article
+                    key={cs.id}
+                    className="rounded-2xl border border-slate-200 dark:border-slate-800 p-4 flex flex-col gap-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      <span className="font-bold uppercase text-emerald-700 dark:text-emerald-400">
+                        {cs.kind} · {cs.status} · {audienceLabel}
+                      </span>
+                      <span className="font-mono-num text-slate-500">Cierra {cs.deadline}</span>
                     </div>
-                  ) : (
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="text-[11px] font-semibold uppercase text-emerald-700 dark:text-emerald-400">
-                          {cs.kind} · {cs.status} · Cierra {cs.deadline}
-                        </p>
-                        <p className="text-sm font-bold truncate">{cs.title}</p>
-                        <p className="text-xs text-slate-500 font-mono-num">
-                          {cs.responseCount} respuestas
-                        </p>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+
+                    <div className="space-y-1">
+                      <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                        {cs.anonymous && <Lock className="h-3.5 w-3.5 text-slate-400 shrink-0" />}
+                        <span className="truncate">{cs.title}</span>
+                      </h3>
+                      <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2">
+                        {cs.description}
+                      </p>
+                    </div>
+
+                    <div className="mt-auto pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="font-mono-num text-[11px] text-slate-500">
+                        {cs.responseCount} respuestas
+                        {qCount > 0 ? ` · ${qCount} preguntas` : ''}
+                      </span>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {cs.status === 'abierta' && cs.audienceType && cs.audienceType !== 'publico' && (
+                          <button
+                            type="button"
+                            onClick={() => setRespondingSurveyId(cs.id)}
+                            className="min-h-[34px] inline-flex items-center gap-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer"
+                          >
+                            <CheckSquare className="h-3.5 w-3.5" /> Responder
+                          </button>
+                        )}
                         {canViewResponses && (
                           <button
                             type="button"
-                            onClick={() => handleOpenResponses(cs)}
-                            title="Ver respuestas ciudadanas"
-                            className="min-h-[36px] inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-xs font-semibold cursor-pointer hover:border-emerald-500 whitespace-nowrap"
+                            onClick={() => setViewingSurveyId(cs.id)}
+                            className="min-h-[34px] inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-[11px] font-semibold cursor-pointer hover:border-emerald-500"
                           >
-                            <Eye className="h-3.5 w-3.5" /> Respuestas
+                            <Eye className="h-3.5 w-3.5" /> Resultados
+                          </button>
+                        )}
+                        {canShareChat && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setShareTarget({
+                                entityType: 'encuesta',
+                                entityId: cs.id,
+                                title: cs.title,
+                                summary: `${cs.kind} (${audienceLabel}) · Cierra ${cs.deadline}`,
+                                linkModule: 'encuestas',
+                              })
+                            }
+                            aria-label={`Compartir ${cs.title} en Chat`}
+                            className="min-h-[34px] rounded-lg border border-slate-200 dark:border-slate-700 p-1.5 text-slate-600 dark:text-slate-300 hover:border-emerald-500 cursor-pointer"
+                          >
+                            <MessageSquareShare className="h-3.5 w-3.5" />
                           </button>
                         )}
                         {canManageSurveys && (
                           <>
                             <button
                               type="button"
-                              onClick={() => startEditSurvey(cs)}
-                              title="Editar"
+                              onClick={() => {
+                                setEditingSurvey(cs);
+                                setBuilderOpen(true);
+                              }}
                               aria-label={`Editar ${cs.title}`}
-                              className="min-h-[36px] rounded-lg border border-slate-200 dark:border-slate-700 p-1.5 hover:border-blue-500 cursor-pointer"
+                              className="min-h-[34px] rounded-lg border border-slate-200 dark:border-slate-700 p-1.5 hover:border-blue-500 cursor-pointer"
                             >
                               <Edit3 className="h-3.5 w-3.5" />
                             </button>
@@ -618,7 +556,7 @@ export function SurveysAndMessagesModule({
                                   )
                                 )
                               }
-                              className="min-h-[36px] rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-xs font-semibold cursor-pointer whitespace-nowrap"
+                              className="min-h-[34px] rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-[11px] font-semibold cursor-pointer"
                             >
                               {cs.status === 'abierta' ? 'Cerrar' : 'Reabrir'}
                             </button>
@@ -626,7 +564,7 @@ export function SurveysAndMessagesModule({
                               type="button"
                               onClick={() => setDeleteSurveyTarget(cs)}
                               aria-label={`Eliminar ${cs.title}`}
-                              className="min-h-[36px] rounded-lg p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                              className="min-h-[34px] rounded-lg p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>
@@ -634,9 +572,9 @@ export function SurveysAndMessagesModule({
                         )}
                       </div>
                     </div>
-                  )}
-                </div>
-              ))}
+                  </article>
+                );
+              })}
             </div>
           )}
 
@@ -647,212 +585,184 @@ export function SurveysAndMessagesModule({
             onPageChange={setSurveyPage}
           />
         </div>
+      )}
 
-        {/* Mensajes ciudadanos */}
-        {canViewInbox ? (
-          <div className="cmj-card p-6 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <Mail className="h-4 w-4 text-emerald-700" /> Mensajes Ciudadanos ({filteredMessages.length})
-              </h3>
-              {!canManageInbox && (
-                <PermissionDeniedBanner
-                  permission="buzon.responder"
-                  compact
-                  customText="Solo lectura del buzón"
-                />
-              )}
-            </div>
+      {/* TAB 2: AVISOS INTERNOS */}
+      {tab === 'avisos' && (
+        <InternalAnnouncementsTab
+          uid={uid}
+          commissions={commissions}
+          announcements={internalAnnouncements}
+          canManage={canManageSurveys || ['Presidente', 'Vicepresidente', 'Secretario'].includes(actorRoleLabel)}
+          canShareChat={canShareChat}
+          onShareChat={(ann) =>
+            setShareTarget({
+              entityType: 'aviso',
+              entityId: ann.id,
+              title: ann.title,
+              summary: ann.body.slice(0, 200),
+              linkModule: 'encuestas',
+            })
+          }
+        />
+      )}
 
-            <DataToolbar
-              search={msgSearch}
-              onSearchChange={(val) => {
-                setMsgSearch(val);
-                setMsgPage(1);
-              }}
-              searchPlaceholder="Buscar por asunto, remitente o texto..."
-            >
-              <select
-                aria-label="Filtrar estado del mensaje"
-                value={msgStatusFilter}
-                onChange={(e) => {
-                  setMsgStatusFilter(
-                    e.target.value as 'all' | 'nuevo' | 'en_proceso' | 'respondido'
-                  );
+      {/* TAB 3: BUZÓN CIUDADANO */}
+      {tab === 'buzon' && (
+        <div className="cmj-card p-6 space-y-4">
+          {!canViewInbox ? (
+            <PermissionDeniedBanner permission="buzon.ver" />
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Mail className="h-4 w-4 text-emerald-700" /> Mensajes Ciudadanos ({filteredMessages.length})
+                </h3>
+                {!canManageInbox && (
+                  <PermissionDeniedBanner
+                    permission="buzon.responder"
+                    compact
+                    customText="Solo lectura del buzón"
+                  />
+                )}
+              </div>
+
+              <DataToolbar
+                search={msgSearch}
+                onSearchChange={(val) => {
+                  setMsgSearch(val);
                   setMsgPage(1);
                 }}
-                className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
+                searchPlaceholder="Buscar por asunto, remitente o texto..."
               >
-                <option value="all">Todos</option>
-                <option value="nuevo">Nuevos</option>
-                <option value="en_proceso">En proceso</option>
-                <option value="respondido">Respondidos</option>
-              </select>
-            </DataToolbar>
-
-            {pagedMessages.length === 0 ? (
-              <p className="text-xs text-slate-500 py-6 text-center">
-                No hay mensajes ciudadanos con ese filtro.
-              </p>
-            ) : (
-              <div className="space-y-3">
-                {pagedMessages.map((m) => (
-                  <div
-                    key={m.id}
-                    className="rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-2"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold text-slate-900 dark:text-white">
-                          {m.subject}
-                        </p>
-                        <p className="text-[11px] text-slate-500 truncate">
-                          {m.senderName} ({m.senderEmail}) · {m.category || 'General'}
-                        </p>
-                      </div>
-                      {canManageInbox ? (
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <select
-                            aria-label={`Estado de ${m.subject}`}
-                            value={m.status}
-                            onChange={(e) =>
-                              apiRequest(`/api/contact-messages/${encodeURIComponent(m.id)}`, {
-                                method: 'PATCH',
-                                body: { status: e.target.value },
-                              }).catch((err) =>
-                                showToast(
-                                  err instanceof ApiRequestError
-                                    ? err.message
-                                    : 'No se pudo actualizar el mensaje',
-                                  'error'
-                                )
-                              )
-                            }
-                            className="min-h-[34px] rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1 text-[11px]"
-                          >
-                            <option value="nuevo">Nuevo</option>
-                            <option value="en_proceso">En proceso</option>
-                            <option value="respondido">Respondido</option>
-                          </select>
-                          <button
-                            type="button"
-                            onClick={() => setDeleteMsgTarget(m)}
-                            title="Eliminar mensaje"
-                            aria-label={`Eliminar mensaje ${m.subject}`}
-                            className="min-h-[34px] rounded-lg p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      ) : (
-                        <span className="rounded-lg bg-slate-100 dark:bg-slate-800 px-2 py-1 text-[11px] font-semibold capitalize shrink-0">
-                          {m.status.replace('_', ' ')}
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-xs text-slate-600 dark:text-slate-300">{m.message}</p>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            <PaginationBar
-              totalItems={filteredMessages.length}
-              page={safeMsgPage}
-              pageSize={pageSize}
-              onPageChange={setMsgPage}
-            />
-          </div>
-        ) : (
-          <div className="cmj-card p-6 space-y-4">
-            <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <Mail className="h-4 w-4 text-emerald-700" /> Mensajes Ciudadanos
-            </h3>
-            <PermissionDeniedBanner permission="buzon.ver" />
-          </div>
-        )}
-      </div>
-
-      {/* Modal de respuestas ciudadanas */}
-      <ResponsiveModal
-        open={Boolean(viewingSurvey)}
-        title={viewingSurvey?.title || 'Respuestas ciudadanas'}
-        subtitle={viewingSurvey ? `Respuestas ciudadanas · ${viewingSurvey.kind}` : undefined}
-        maxWidthClass="sm:max-w-2xl"
-        onClose={() => setViewingSurvey(null)}
-      >
-        {viewingSurvey && (
-          <div className="space-y-4">
-            {surveyResponses.length > 0 && canExportSurveys && (
-              <div className="flex justify-end">
-                <button
-                  type="button"
-                  disabled={exportingResponses}
-                  onClick={handleExportSurveyResponses}
-                  className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 cursor-pointer disabled:opacity-60"
+                <select
+                  aria-label="Filtrar estado del mensaje"
+                  value={msgStatusFilter}
+                  onChange={(e) => {
+                    setMsgStatusFilter(
+                      e.target.value as 'all' | 'nuevo' | 'en_proceso' | 'respondido'
+                    );
+                    setMsgPage(1);
+                  }}
+                  className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs"
                 >
-                  <FileSpreadsheet className="h-3.5 w-3.5" />{' '}
-                  {exportingResponses ? 'Generando...' : 'Exportar respuestas (.xlsx)'}
-                </button>
-              </div>
-            )}
+                  <option value="all">Todos</option>
+                  <option value="nuevo">Nuevos</option>
+                  <option value="en_proceso">En proceso</option>
+                  <option value="respondido">Respondidos</option>
+                </select>
+              </DataToolbar>
 
-            {loadingResponses ? (
-              <p className="text-xs text-slate-500 py-4 text-center">Cargando respuestas...</p>
-            ) : surveyResponses.length === 0 ? (
-              <p className="text-xs text-slate-500 py-6 text-center">
-                Aún no se han recibido respuestas ciudadanas en esta consulta.
-              </p>
-            ) : (
-              <div className="space-y-3">
-                {(viewingSurvey.options || []).length > 0 && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                    {(viewingSurvey.options || []).map((opt) => {
-                      const count = surveyResponses.filter((r) => r.selectedOption === opt).length;
-                      return (
-                        <div
-                          key={opt}
-                          className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-3 py-2 flex items-center justify-between text-xs"
-                        >
-                          <span className="font-semibold truncate">{opt}</span>
-                          <span className="font-mono-num font-bold text-emerald-700 dark:text-emerald-400">
-                            {count}
-                          </span>
+              {pagedMessages.length === 0 ? (
+                <p className="text-xs text-slate-500 py-6 text-center">
+                  No hay mensajes ciudadanos con ese filtro.
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  {pagedMessages.map((m) => (
+                    <div
+                      key={m.id}
+                      className="rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-2"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-slate-900 dark:text-white">
+                            {m.subject}
+                          </p>
+                          <p className="text-[11px] text-slate-500 truncate">
+                            {m.senderName} ({m.senderEmail}) · {m.category || 'General'}
+                          </p>
                         </div>
-                      );
-                    })}
-                  </div>
-                )}
-                <div className="divide-y divide-slate-200 dark:divide-slate-800 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 px-4">
-                  {surveyResponses.map((r) => (
-                    <div key={r.id} className="py-2.5 text-xs space-y-0.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-slate-900 dark:text-white">
-                          {r.respondentName}{' '}
-                          {r.respondentEmail && (
-                            <span className="font-normal text-slate-500">({r.respondentEmail})</span>
-                          )}
-                        </span>
-                        <span className="rounded-lg bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
-                          {r.selectedOption}
-                        </span>
+                        {canManageInbox ? (
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <select
+                              aria-label={`Estado de ${m.subject}`}
+                              value={m.status}
+                              onChange={(e) =>
+                                apiRequest(`/api/contact-messages/${encodeURIComponent(m.id)}`, {
+                                  method: 'PATCH',
+                                  body: { status: e.target.value },
+                                }).catch((err) =>
+                                  showToast(
+                                    err instanceof ApiRequestError
+                                      ? err.message
+                                      : 'No se pudo actualizar el mensaje',
+                                    'error'
+                                  )
+                                )
+                              }
+                              className="min-h-[34px] rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1 text-[11px]"
+                            >
+                              <option value="nuevo">Nuevo</option>
+                              <option value="en_proceso">En proceso</option>
+                              <option value="respondido">Respondido</option>
+                            </select>
+                            <button
+                              type="button"
+                              onClick={() => setDeleteMsgTarget(m)}
+                              aria-label={`Eliminar mensaje ${m.subject}`}
+                              className="min-h-[34px] rounded-lg p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="rounded-lg bg-slate-100 dark:bg-slate-800 px-2 py-1 text-[11px] font-semibold capitalize shrink-0">
+                            {m.status.replace('_', ' ')}
+                          </span>
+                        )}
                       </div>
-                      {r.comment && <p className="text-slate-600 dark:text-slate-300">{r.comment}</p>}
+                      <p className="text-xs text-slate-600 dark:text-slate-300">{m.message}</p>
                     </div>
                   ))}
                 </div>
-              </div>
-            )}
-          </div>
-        )}
-      </ResponsiveModal>
+              )}
+
+              <PaginationBar
+                totalItems={filteredMessages.length}
+                page={safeMsgPage}
+                pageSize={pageSize}
+                onPageChange={setMsgPage}
+              />
+            </>
+          )}
+        </div>
+      )}
+
+      <SurveyBuilderModal
+        open={builderOpen}
+        editingSurvey={editingSurvey}
+        commissions={commissions}
+        uid={uid}
+        actorName={actorName}
+        actorRoleLabel={actorRoleLabel}
+        onClose={() => setBuilderOpen(false)}
+      />
+
+      <SurveyRespondModal
+        survey={respondingSurvey}
+        onClose={() => setRespondingSurveyId(null)}
+      />
+
+      <SurveyResultsModal
+        survey={viewingSurvey}
+        canRemind={canManageSurveys}
+        canExport={canExportSurveys}
+        actorName={actorName}
+        roleTerms={roleTerms}
+        publicCouncilors={publicCouncilors}
+        commissions={commissions}
+        onClose={() => setViewingSurveyId(null)}
+      />
+
+      <ShareToChatModal target={shareTarget} onClose={() => setShareTarget(null)} />
 
       <ConfirmDialog
         open={Boolean(deleteSurveyTarget)}
         title="Eliminar consulta o convocatoria"
         description={
           deleteSurveyTarget
-            ? `¿Seguro deseas eliminar "${deleteSurveyTarget.title}" y todas sus estadísticas visibles?`
+            ? `¿Seguro deseas eliminar "${deleteSurveyTarget.title}" y todas sus respuestas?`
             : ''
         }
         confirmLabel="Sí, eliminar"

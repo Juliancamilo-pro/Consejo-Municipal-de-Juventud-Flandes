@@ -9,6 +9,7 @@ import {
   attendanceRecords,
   auditLogs,
   callsSurveys,
+  certificates,
   commissions,
   commissionTasks,
   commitments,
@@ -22,6 +23,7 @@ import {
   galleryItems,
   grantedPermissions,
   ideasInbox,
+  internalAnnouncements,
   letterTemplates,
   newsEvents,
   notifications,
@@ -890,13 +892,22 @@ export async function getSecurityRecord() {
   return sec;
 }
 
+let lastHousekeepingAt = 0;
+
 export async function buildPrivatePayload(user: AuthedUser) {
   await ensureMinimalStructure();
-  await Promise.all([
-    syncElectionsAndTransitionsIfNeeded(),
-    syncPendingReminders48h(),
-    expireOutdatedGrantedPermissions(),
-  ]);
+
+  const now = Date.now();
+  if (now - lastHousekeepingAt > 90_000) {
+    lastHousekeepingAt = now;
+    await Promise.all([
+      syncElectionsAndTransitionsIfNeeded().catch((e) =>
+        console.error('Passive transition sync error:', e)
+      ),
+      syncPendingReminders48h().catch((e) => console.error('Reminder sync error:', e)),
+      expireOutdatedGrantedPermissions().catch((e) => console.error('Grant expiration error:', e)),
+    ]);
+  }
 
   const canViewUsers = userHasPermission(user, 'usuarios.ver');
   const canViewBuzon = userHasPermission(user, 'buzon.ver');
@@ -924,29 +935,6 @@ export async function buildPrivatePayload(user: AuthedUser) {
     surveyRows,
     contactRows,
     sessionRows,
-    attendanceRecordRows,
-    attendanceHistoryRows,
-    agendaPropRows,
-    actaRows,
-    voteRows,
-    commitmentRows,
-    ideaRows,
-    auditRows,
-    tplRows,
-    workPlanRows,
-    permRequestRows,
-    permStepRows,
-    grantRows,
-    notifRows,
-    deptProposalRows,
-    deptOversightRows,
-    deptReportRows,
-    roleTermRows,
-    themeScheduleRows,
-    customThemeRows,
-    roleOverrideRows,
-    roleHistoryRows,
-    chatUnreadTotal,
   ] = await Promise.all([
     db.select().from(portalSettings).where(eq(portalSettings.id, 'site_content')).limit(1),
     db.select().from(commissions),
@@ -962,6 +950,22 @@ export async function buildPrivatePayload(user: AuthedUser) {
       ? db.select().from(contactMessages).orderBy(desc(contactMessages.createdAt))
       : Promise.resolve([]),
     db.select().from(sessions).orderBy(desc(sessions.createdAt)),
+  ]);
+
+  const [
+    attendanceRecordRows,
+    attendanceHistoryRows,
+    agendaPropRows,
+    actaRows,
+    voteRows,
+    commitmentRows,
+    ideaRows,
+    auditRows,
+    tplRows,
+    workPlanRows,
+    permRequestRows,
+    permStepRows,
+  ] = await Promise.all([
     db.select().from(attendanceRecords).orderBy(desc(attendanceRecords.updatedAt)),
     db.select().from(attendanceHistory).orderBy(desc(attendanceHistory.createdAt)).limit(300),
     db.select().from(sessionAgendaProposals).orderBy(desc(sessionAgendaProposals.createdAt)),
@@ -976,6 +980,23 @@ export async function buildPrivatePayload(user: AuthedUser) {
     db.select().from(workPlans),
     db.select().from(permissionRequests).orderBy(desc(permissionRequests.createdAt)),
     db.select().from(permissionApprovalSteps),
+  ]);
+
+  const [
+    grantRows,
+    notifRows,
+    deptProposalRows,
+    deptOversightRows,
+    deptReportRows,
+    roleTermRows,
+    themeScheduleRows,
+    customThemeRows,
+    roleOverrideRows,
+    roleHistoryRows,
+    chatUnreadTotal,
+    announcementRows,
+    certificateRows,
+  ] = await Promise.all([
     canViewUsers || isApproverOrLeader
       ? db.select().from(grantedPermissions).orderBy(desc(grantedPermissions.grantedAt))
       : db
@@ -1004,7 +1025,28 @@ export async function buildPrivatePayload(user: AuthedUser) {
     db.select().from(rolePermissionOverrides),
     db.select().from(roleChangeHistory).orderBy(desc(roleChangeHistory.createdAt)).limit(100),
     getUserChatUnreadTotal(user.uid),
+    db.select().from(internalAnnouncements).orderBy(desc(internalAnnouncements.createdAt)).limit(120),
+    db.select().from(certificates).orderBy(desc(certificates.issuedAt)),
   ]);
+
+  const canManageSurveys = isLeadershipTier(user.accessTier) || userHasPermission(user, 'encuestas.crear');
+  const visibleAnnouncements = announcementRows.filter((a) => {
+    if (canManageSurveys || a.authorUid === user.uid) return true;
+    if (a.audienceType === 'todos') return true;
+    if (a.audienceType === 'mesa') return isLeadershipTier(user.accessTier);
+    if (a.audienceType === 'comision') {
+      return (
+        a.audienceTargetId === user.commissionId ||
+        user.coordinatorCommissionIds.includes(a.audienceTargetId)
+      );
+    }
+    return false;
+  });
+
+  const canManageCerts = isLeadershipTier(user.accessTier) || userHasPermission(user, 'plan_trabajo.crear');
+  const visibleCertificates = canManageCerts
+    ? certificateRows
+    : certificateRows.filter((c) => c.recipientUid === user.uid);
 
   const rawSettings = settingsRows[0] || null;
   const typedSchedules = themeScheduleRows as ThemeScheduleEntry[];
@@ -1107,6 +1149,11 @@ export async function buildPrivatePayload(user: AuthedUser) {
     roleTerms: roleTermRows,
     rolePermissionOverrides: roleOverridesMap,
     roleChangeHistory: roleHistoryRows,
+    internalAnnouncements: visibleAnnouncements,
+    certificates: visibleCertificates.map((c) => ({
+      ...c,
+      issuedAt: c.issuedAt ? new Date(c.issuedAt).toISOString() : new Date().toISOString(),
+    })),
     chatUnreadTotal,
     effectivePermissions: user.effectivePermissions,
     coordinatorCommissionIds: user.coordinatorCommissionIds,

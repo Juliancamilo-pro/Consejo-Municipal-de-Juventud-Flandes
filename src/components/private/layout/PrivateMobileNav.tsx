@@ -7,6 +7,7 @@ interface PrivateMobileNavProps {
   items: NavItemDef[];
   activeModule: PrivateModule;
   liveChatUnread: number;
+  surveysPendingCount?: number;
   onSelectModule: (mod: PrivateModule) => void;
   onOpenMenu: () => void;
 }
@@ -15,6 +16,7 @@ export function PrivateMobileNav({
   items,
   activeModule,
   liveChatUnread,
+  surveysPendingCount = 0,
   onSelectModule,
   onOpenMenu,
 }: PrivateMobileNavProps) {
@@ -41,6 +43,11 @@ export function PrivateMobileNav({
               {item.id === 'chat' && liveChatUnread > 0 && (
                 <span className="absolute -top-1.5 -right-2.5 h-4 min-w-[16px] rounded-full bg-emerald-700 px-1 text-[9px] font-bold text-white flex items-center justify-center font-mono-num">
                   {liveChatUnread > 99 ? '99+' : liveChatUnread}
+                </span>
+              )}
+              {item.id === 'encuestas' && surveysPendingCount > 0 && (
+                <span className="absolute -top-1.5 -right-2.5 h-4 min-w-[16px] rounded-full bg-amber-600 px-1 text-[9px] font-bold text-white flex items-center justify-center font-mono-num">
+                  {surveysPendingCount > 99 ? '99+' : surveysPendingCount}
                 </span>
               )}
             </span>

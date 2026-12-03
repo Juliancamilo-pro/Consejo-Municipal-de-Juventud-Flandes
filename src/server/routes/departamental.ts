@@ -6,7 +6,10 @@ import {
   deptOversight,
   deptProposals,
   deptReports,
+  sessionAgendaProposals,
+  sessions,
   users,
+  workPlans,
 } from '../../db/schema.ts';
 import { isLeadershipTier } from '../security.ts';
 import {
@@ -62,33 +65,131 @@ async function notifyActivePresidents(title: string, message: string, relatedId:
 export function registerDepartamentalRoutes(app: express.Express) {
   // Consulta general del módulo (requiere departamental.ver o aprobación presidencial)
   app.get('/api/departamental/proposals', requireAuth, async (req: AuthedRequest, res) => {
-    const me = req.authUser!;
-    if (!userHasPermission(me, 'departamental.ver') && !userHasPermission(me, 'departamental.publicacion_aprobar')) {
-      sendPermissionDenied(res, 'departamental.ver');
-      return;
+    try {
+      const me = req.authUser!;
+      if (!userHasPermission(me, 'departamental.ver') && !userHasPermission(me, 'departamental.publicacion_aprobar')) {
+        sendPermissionDenied(res, 'departamental.ver');
+        return;
+      }
+      const items = await db.select().from(deptProposals).orderBy(desc(deptProposals.createdAt));
+      res.json({ items });
+    } catch (error) {
+      console.error('GET /api/departamental/proposals error:', error);
+      res.status(500).json({ error: 'No fue posible cargar las propuestas departamentales.' });
     }
-    const items = await db.select().from(deptProposals).orderBy(desc(deptProposals.createdAt));
-    res.json({ items });
   });
 
   app.get('/api/departamental/oversight', requireAuth, async (req: AuthedRequest, res) => {
-    const me = req.authUser!;
-    if (!userHasPermission(me, 'departamental.ver') && !userHasPermission(me, 'departamental.publicacion_aprobar')) {
-      sendPermissionDenied(res, 'departamental.ver');
-      return;
+    try {
+      const me = req.authUser!;
+      if (!userHasPermission(me, 'departamental.ver') && !userHasPermission(me, 'departamental.publicacion_aprobar')) {
+        sendPermissionDenied(res, 'departamental.ver');
+        return;
+      }
+      const items = await db.select().from(deptOversight).orderBy(desc(deptOversight.createdAt));
+      res.json({ items });
+    } catch (error) {
+      console.error('GET /api/departamental/oversight error:', error);
+      res.status(500).json({ error: 'No fue posible cargar las acciones de veeduría.' });
     }
-    const items = await db.select().from(deptOversight).orderBy(desc(deptOversight.createdAt));
-    res.json({ items });
   });
 
   app.get('/api/departamental/reports', requireAuth, async (req: AuthedRequest, res) => {
-    const me = req.authUser!;
-    if (!userHasPermission(me, 'departamental.ver') && !userHasPermission(me, 'departamental.publicacion_aprobar')) {
-      sendPermissionDenied(res, 'departamental.ver');
-      return;
+    try {
+      const me = req.authUser!;
+      if (!userHasPermission(me, 'departamental.ver') && !userHasPermission(me, 'departamental.publicacion_aprobar')) {
+        sendPermissionDenied(res, 'departamental.ver');
+        return;
+      }
+      const items = await db.select().from(deptReports).orderBy(desc(deptReports.createdAt));
+      res.json({ items });
+    } catch (error) {
+      console.error('GET /api/departamental/reports error:', error);
+      res.status(500).json({ error: 'No fue posible cargar los informes departamentales.' });
     }
-    const items = await db.select().from(deptReports).orderBy(desc(deptReports.createdAt));
-    res.json({ items });
+  });
+
+  app.get('/api/departamental/summary', requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const me = req.authUser!;
+      if (!userHasPermission(me, 'departamental.ver') && !userHasPermission(me, 'departamental.publicacion_aprobar')) {
+        sendPermissionDenied(res, 'departamental.ver');
+        return;
+      }
+
+      const [proposals, oversights, reports, commRows, wpRows, sessionRows, agendaRows] =
+        await Promise.all([
+          db.select().from(deptProposals),
+          db.select().from(deptOversight),
+          db.select().from(deptReports),
+          db.select({ id: commissions.id, name: commissions.name, number: commissions.number }).from(commissions),
+          db.select().from(workPlans),
+          db.select().from(sessions).orderBy(desc(sessions.dateIso)).limit(10),
+          db.select().from(sessionAgendaProposals).orderBy(desc(sessionAgendaProposals.createdAt)).limit(25),
+        ]);
+
+      const pendingApprovalsCount =
+        proposals.filter((p) => p.publicationStatus === 'pendiente_presidencia').length +
+        oversights.filter((o) => o.publicationStatus === 'pendiente_presidencia').length +
+        reports.filter((r) => r.publicationStatus === 'pendiente_presidencia').length;
+
+      const publishedCount =
+        proposals.filter((p) => p.publicApproved).length +
+        oversights.filter((o) => o.publicApproved).length +
+        reports.filter((r) => r.publicApproved).length;
+
+      const oversightByRisk = {
+        alto: oversights.filter((o) => o.riskLevel === 'alto').length,
+        medio: oversights.filter((o) => o.riskLevel === 'medio').length,
+        bajo: oversights.filter((o) => o.riskLevel === 'bajo').length,
+      };
+
+      const proposalByStatus = {
+        borrador: proposals.filter((p) => p.status === 'borrador').length,
+        radicada: proposals.filter((p) => p.status === 'radicada').length,
+        en_concertacion: proposals.filter((p) => p.status === 'en_concertacion').length,
+        aprobada: proposals.filter((p) => p.status === 'aprobada').length,
+        archivada: proposals.filter((p) => p.status === 'archivada').length,
+      };
+
+      const commissionBreakdown = commRows
+        .sort((a, b) => a.number - b.number)
+        .map((c) => ({
+          commissionId: c.id,
+          commissionName: c.name,
+          proposalsCount: proposals.filter((p) => p.commissionId === c.id).length,
+          oversightCount: oversights.filter((o) => o.commissionId === c.id).length,
+          reportsCount: reports.filter((r) => r.commissionId === c.id).length,
+          workPlansCount: wpRows.filter((w) => w.commissionId === c.id).length,
+        }));
+
+      res.json({
+        totals: {
+          proposals: proposals.length,
+          oversight: oversights.length,
+          reports: reports.length,
+          pendingApprovals: pendingApprovalsCount,
+          published: publishedCount,
+          highRiskAlerts: oversightByRisk.alto,
+        },
+        oversightByRisk,
+        proposalByStatus,
+        commissionBreakdown,
+        upcomingSessions: sessionRows
+          .filter((s) => s.status !== 'finalizada')
+          .slice(0, 4)
+          .map((s) => ({
+            id: s.id,
+            title: s.title,
+            dateIso: s.dateIso,
+            status: s.status,
+          })),
+        recentAgendaProposalsCount: agendaRows.filter((a) => a.status === 'pendiente').length,
+      });
+    } catch (error) {
+      console.error('GET /api/departamental/summary error:', error);
+      res.status(500).json({ error: 'No fue posible calcular el resumen departamental.' });
+    }
   });
 
   // ── 1. Propuestas ante la administración ──

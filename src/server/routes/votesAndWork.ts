@@ -1,17 +1,23 @@
+import crypto from 'node:crypto';
 import type express from 'express';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import {
+  attendanceRecords,
+  certificates,
   commissions,
   commitments,
   ideasInbox,
   letterTemplates,
   publicCouncilors,
   roleTerms,
+  sessionAgendaProposals,
+  sessions,
   users,
   votes,
   workPlans,
 } from '../../db/schema.ts';
+import { computeCouncilorAttendanceStats } from '../../lib/attendanceUtils.ts';
 import {
   BLANK_VOTE_OPTION,
   isElectiveRole,
@@ -20,6 +26,7 @@ import {
 import {
   type AuthedRequest,
   createPortalNotification,
+  isSafeUrl,
   logServerAudit,
   newId,
   requireAuth,
@@ -28,18 +35,29 @@ import {
   sendPermissionDenied,
   userHasPermission,
 } from '../helpers.ts';
+import { isLeadershipTier } from '../security.ts';
 import {
   closeExpiredVotes,
   computeVoteOutcomeServer,
   handleElectionClosure,
 } from '../services/roleTransitions.ts';
 import type {
+  AttendanceStatus,
+  CertificateEligibilityItem,
+  CertificateMetrics,
+  CertificateType,
+  IdeaComment,
+  IdeaStatus,
+  PortalAttachment,
   RoleLabel,
   VoteAttachment,
   VoteAuditEntry,
   VoteCandidate,
   VotePublicVisibility,
   VoteScope,
+  WorkPlanComment,
+  WorkPlanPriority,
+  WorkPlanSubtask,
 } from '../../types/cmj.ts';
 
 function computeVoteResultSummary(v: {
@@ -967,27 +985,64 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
     }
   });
 
+  const VALID_IDEA_STATUSES: IdeaStatus[] = [
+    'nueva',
+    'en_revision',
+    'aprobada',
+    'en_ejecucion',
+    'completada',
+    'descartada',
+  ];
+
+  function sanitizeAttachments(raw: unknown): PortalAttachment[] {
+    if (!Array.isArray(raw)) return [];
+    const out: PortalAttachment[] = [];
+    for (const item of raw.slice(0, 6)) {
+      if (!item || typeof item !== 'object') continue;
+      const obj = item as Record<string, unknown>;
+      const url = typeof obj.url === 'string' ? obj.url.trim() : '';
+      const name = typeof obj.name === 'string' ? obj.name.trim().slice(0, 180) : '';
+      if (!url || !name || !isSafeUrl(url)) continue;
+      out.push({
+        id: typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim().slice(0, 64) : newId('att'),
+        name,
+        url: url.slice(0, 600),
+        mimeType: typeof obj.mimeType === 'string' ? obj.mimeType.slice(0, 120) : undefined,
+        size: Number.isFinite(Number(obj.size)) ? Math.max(0, Number(obj.size)) : undefined,
+      });
+    }
+    return out;
+  }
+
   app.post('/api/ideas', requireAuth, requirePermission('ideas.crear'), async (req: AuthedRequest, res) => {
     try {
-      const { title, description, category, commissionId } = req.body || {};
+      const me = req.authUser!;
+      const { title, description, category, commissionId, attachments, publicVisible } = req.body || {};
       if (!title || !description) {
         res.status(400).json({ error: 'Título y descripción obligatorios.' });
         return;
       }
       const id = newId('idea');
+      const canModerate = userHasPermission(me, 'ideas.moderar');
       await db.insert(ideasInbox).values({
         id,
         title: String(title).trim().slice(0, 160),
-        description: String(description).trim().slice(0, 1500),
+        description: String(description).trim().slice(0, 2000),
         category: String(category || 'Iniciativa').slice(0, 64),
         commissionId:
-          typeof commissionId === 'string' ? commissionId.trim() : (req.authUser!.commissionId ?? ''),
-        authorUid: req.authUser!.uid,
-        authorName: req.authUser!.fullName,
+          typeof commissionId === 'string' ? commissionId.trim() : (me.commissionId ?? ''),
+        authorUid: me.uid,
+        authorName: me.fullName,
         status: 'nueva',
-        upvoterUids: [req.authUser!.uid],
+        upvoterUids: [me.uid],
+        comments: [],
+        attachments: sanitizeAttachments(attachments),
+        rejectionReason: '',
+        publicVisible: canModerate ? Boolean(publicVisible) : false,
+        linkedEntityType: '',
+        linkedEntityId: '',
       });
-      await logServerAudit(req.authUser!, 'Propuso iniciativa en Banco de Ideas', 'Banco de Ideas', String(title).trim().slice(0, 160));
+      await logServerAudit(me, 'Propuso iniciativa en Banco de Ideas', 'Banco de Ideas', String(title).trim().slice(0, 160));
       res.json({ id, ok: true });
     } catch (error) {
       console.error('Idea create failed:', error);
@@ -1011,7 +1066,7 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
         .update(ideasInbox)
         .set({ upvoterUids: next, updatedAt: new Date() })
         .where(eq(ideasInbox.id, id));
-      res.json({ ok: true });
+      res.json({ ok: true, upvoterUids: next });
     } catch (error) {
       console.error('Idea upvote failed:', error);
       res.status(500).json({ error: 'No fue posible votar la idea.' });
@@ -1038,7 +1093,7 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
         patch.title = body.title.trim().slice(0, 160);
       }
       if (typeof body.description === 'string' && body.description.trim()) {
-        patch.description = body.description.trim().slice(0, 1500);
+        patch.description = body.description.trim().slice(0, 2000);
       }
       if (typeof body.category === 'string' && body.category.trim()) {
         patch.category = body.category.trim().slice(0, 64);
@@ -1046,16 +1101,307 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
       if (typeof body.commissionId === 'string') {
         patch.commissionId = body.commissionId.trim();
       }
-      if (canModerate && ['nueva', 'en_revision', 'aprobada'].includes(body.status)) {
-        patch.status = body.status;
+      if (Array.isArray(body.attachments)) {
+        patch.attachments = sanitizeAttachments(body.attachments);
       }
+
+      let statusChangedTo: IdeaStatus | null = null;
+      if (canModerate && VALID_IDEA_STATUSES.includes(body.status)) {
+        const nextStatus = body.status as IdeaStatus;
+        if (nextStatus === 'descartada') {
+          const reason = typeof body.rejectionReason === 'string' ? body.rejectionReason.trim() : '';
+          if (reason.length < 5) {
+            res.status(400).json({
+              error: 'Al descartar una iniciativa debes indicar el motivo (mínimo 5 caracteres).',
+            });
+            return;
+          }
+          patch.rejectionReason = reason.slice(0, 500);
+        } else if (typeof body.rejectionReason === 'string') {
+          patch.rejectionReason = body.rejectionReason.trim().slice(0, 500);
+        } else {
+          patch.rejectionReason = '';
+        }
+        if (nextStatus !== idea.status) {
+          statusChangedTo = nextStatus;
+        }
+        patch.status = nextStatus;
+      }
+      if (canModerate && typeof body.publicVisible === 'boolean') {
+        patch.publicVisible = body.publicVisible;
+      }
+
       await db.update(ideasInbox).set(patch).where(eq(ideasInbox.id, id));
+
+      if (statusChangedTo && idea.authorUid !== me.uid) {
+        await createPortalNotification({
+          userUid: idea.authorUid,
+          type: 'idea_actualizada',
+          title: 'Actualización en tu propuesta del Banco de Ideas',
+          message: `Tu iniciativa "${String(patch.title || idea.title)}" cambió a estado "${statusChangedTo}".`,
+          linkModule: 'buzon',
+          relatedId: id,
+        });
+      }
+
+      await logServerAudit(
+        me,
+        statusChangedTo
+          ? `Cambió estado de idea a "${statusChangedTo}"`
+          : 'Actualizó iniciativa en Banco de Ideas',
+        'Banco de Ideas',
+        String(patch.title || idea.title)
+      );
       res.json({ ok: true });
     } catch (error) {
       console.error('Idea update failed:', error);
-      res.status(500).json({ error: 'No fue posible actualizar.' });
+      res.status(500).json({ error: 'No fue posible actualizar la iniciativa.' });
     }
   });
+
+  app.post('/api/ideas/:id/comments', requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const me = req.authUser!;
+      if (
+        !userHasPermission(me, 'ideas.votar') &&
+        !userHasPermission(me, 'ideas.crear') &&
+        !userHasPermission(me, 'ideas.moderar')
+      ) {
+        sendPermissionDenied(res, 'ideas.votar');
+        return;
+      }
+      const id = String(req.params.id);
+      const bodyText = typeof req.body?.body === 'string' ? req.body.body.trim().slice(0, 1000) : '';
+      if (bodyText.length < 2) {
+        res.status(400).json({ error: 'Escribe un comentario de al menos 2 caracteres.' });
+        return;
+      }
+
+      const [idea] = await db.select().from(ideasInbox).where(eq(ideasInbox.id, id)).limit(1);
+      if (!idea) {
+        res.status(404).json({ error: 'Iniciativa no encontrada.' });
+        return;
+      }
+
+      const comment: IdeaComment = {
+        id: newId('icmt'),
+        authorUid: me.uid,
+        authorName: me.fullName,
+        authorRoleLabel: me.roleLabel,
+        body: bodyText,
+        createdAt: new Date().toISOString(),
+      };
+      const prev = Array.isArray(idea.comments) ? idea.comments : [];
+      const next = [...prev, comment].slice(-120);
+
+      await db
+        .update(ideasInbox)
+        .set({ comments: next, updatedAt: new Date() })
+        .where(eq(ideasInbox.id, id));
+
+      if (idea.authorUid !== me.uid) {
+        await createPortalNotification({
+          userUid: idea.authorUid,
+          type: 'idea_actualizada',
+          title: 'Nuevo comentario en tu iniciativa',
+          message: `${me.fullName} comentó en "${idea.title}": ${bodyText.slice(0, 90)}`,
+          linkModule: 'buzon',
+          relatedId: id,
+        });
+      }
+
+      res.json({ ok: true, comment });
+    } catch (error) {
+      console.error('Idea comment failed:', error);
+      res.status(500).json({ error: 'No fue posible guardar el comentario.' });
+    }
+  });
+
+  app.delete('/api/ideas/:id/comments/:commentId', requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const me = req.authUser!;
+      const id = String(req.params.id);
+      const commentId = String(req.params.commentId);
+      const [idea] = await db.select().from(ideasInbox).where(eq(ideasInbox.id, id)).limit(1);
+      if (!idea) {
+        res.status(404).json({ error: 'Iniciativa no encontrada.' });
+        return;
+      }
+      const prev = Array.isArray(idea.comments) ? idea.comments : [];
+      const target = prev.find((c) => c.id === commentId);
+      if (!target) {
+        res.status(404).json({ error: 'Comentario no encontrado.' });
+        return;
+      }
+      if (target.authorUid !== me.uid && !userHasPermission(me, 'ideas.moderar')) {
+        sendPermissionDenied(res, 'ideas.moderar');
+        return;
+      }
+      const next = prev.filter((c) => c.id !== commentId);
+      await db
+        .update(ideasInbox)
+        .set({ comments: next, updatedAt: new Date() })
+        .where(eq(ideasInbox.id, id));
+      res.json({ ok: true });
+    } catch (error) {
+      console.error('Idea comment delete failed:', error);
+      res.status(500).json({ error: 'No fue posible eliminar el comentario.' });
+    }
+  });
+
+  app.post(
+    '/api/ideas/:id/convert',
+    requireAuth,
+    requirePermission('ideas.moderar'),
+    async (req: AuthedRequest, res) => {
+      try {
+        const me = req.authUser!;
+        const id = String(req.params.id);
+        const body = req.body || {};
+        const targetType = String(body.targetType || '');
+
+        if (!['work_plan', 'vote', 'agenda_proposal'].includes(targetType)) {
+          res.status(400).json({
+            error: 'Selecciona un destino válido (meta de plan de trabajo, votación o punto de agenda).',
+          });
+          return;
+        }
+
+        const [idea] = await db.select().from(ideasInbox).where(eq(ideasInbox.id, id)).limit(1);
+        if (!idea) {
+          res.status(404).json({ error: 'Iniciativa no encontrada.' });
+          return;
+        }
+
+        let createdId = '';
+        const cleanCommId =
+          typeof body.commissionId === 'string' && body.commissionId.trim()
+            ? body.commissionId.trim()
+            : idea.commissionId || '';
+
+        if (targetType === 'work_plan') {
+          createdId = newId('plan');
+          await db.insert(workPlans).values({
+            id: createdId,
+            title: idea.title.slice(0, 180),
+            description: idea.description.slice(0, 1500),
+            axis: String(body.axis || idea.category || 'Iniciativa Juvenil').trim().slice(0, 100),
+            commissionId: cleanCommId,
+            quarter: String(body.quarter || 'Q2-2026').slice(0, 24),
+            status: 'planeado',
+            priority: 'media',
+            progress: 0,
+            evidenceCount: 0,
+            assigneeUid: '',
+            assigneeName: '',
+            dueDate: typeof body.dueDate === 'string' ? body.dueDate.slice(0, 40) : '',
+            subtasks: [],
+            comments: [],
+            linkedIdeaId: idea.id,
+            linkedSessionId: '',
+            createdByUid: me.uid,
+            updatedByUid: me.uid,
+          });
+        } else if (targetType === 'vote') {
+          const rawOpts = Array.isArray(body.options)
+            ? body.options.map((o: unknown) => String(o).trim()).filter(Boolean).slice(0, 8)
+            : [];
+          const cleanOpts = rawOpts.length >= 2 ? rawOpts : ['A favor', 'En contra', 'Abstención'];
+          const tallies: Record<string, number> = {};
+          for (const o of cleanOpts) tallies[o] = 0;
+
+          createdId = newId('vote');
+          await db.insert(votes).values({
+            id: createdId,
+            title: idea.title.slice(0, 180),
+            description: idea.description.slice(0, 1000),
+            kind: 'general',
+            voteScope: cleanCommId ? 'comision' : 'plenaria',
+            commissionId: cleanCommId,
+            voteMode: body.voteMode === 'secreto' || body.voteMode === 'mano_alzada' ? body.voteMode : 'nominal',
+            majorityType: ['simple', 'absoluta', 'dos_tercios', 'unanimidad'].includes(body.majorityType)
+              ? body.majorityType
+              : 'simple',
+            options: cleanOpts,
+            tallies,
+            nominalBallots: {},
+            voterUids: [],
+            quorumRequired: Math.max(1, Number(body.quorumRequired || 1)),
+            status: 'abierta',
+            createdByUid: me.uid,
+          });
+        } else {
+          const sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : '';
+          if (!sessionId) {
+            res.status(400).json({ error: 'Selecciona la sesión a la que deseas proponer el punto de agenda.' });
+            return;
+          }
+          const [sess] = await db.select().from(sessions).where(eq(sessions.id, sessionId)).limit(1);
+          if (!sess || sess.status === 'finalizada') {
+            res.status(400).json({ error: 'La sesión seleccionada no existe o ya fue finalizada.' });
+            return;
+          }
+          createdId = newId('aprop');
+          await db.insert(sessionAgendaProposals).values({
+            id: createdId,
+            sessionId: sess.id,
+            title: idea.title.slice(0, 180),
+            justification: `${idea.description}\n\n[Convertido desde Banco de Ideas por ${me.fullName}]`.slice(0, 1500),
+            proposerUid: me.uid,
+            proposerName: me.fullName,
+            proposerRoleLabel: me.roleLabel,
+            status: 'pendiente',
+          });
+        }
+
+        const nextStatus: IdeaStatus =
+          idea.status === 'completada' ? 'completada' : 'en_ejecucion';
+
+        await db
+          .update(ideasInbox)
+          .set({
+            status: nextStatus,
+            linkedEntityType: targetType,
+            linkedEntityId: createdId,
+            updatedAt: new Date(),
+          })
+          .where(eq(ideasInbox.id, idea.id));
+
+        if (idea.authorUid !== me.uid) {
+          const labelMap: Record<string, string> = {
+            work_plan: 'Meta en Plan de Trabajo',
+            vote: 'Votación Plenaria/Comisión',
+            agenda_proposal: 'Propuesta en Orden del Día',
+          };
+          await createPortalNotification({
+            userUid: idea.authorUid,
+            type: 'idea_actualizada',
+            title: 'Tu iniciativa fue convertida en acción oficial',
+            message: `"${idea.title}" pasó a ${labelMap[targetType]}.`,
+            linkModule:
+              targetType === 'work_plan'
+                ? 'plan_trabajo'
+                : targetType === 'vote'
+                  ? 'votaciones'
+                  : 'sesiones',
+            relatedId: createdId,
+          });
+        }
+
+        await logServerAudit(
+          me,
+          `Convirtió iniciativa en ${targetType}`,
+          'Banco de Ideas',
+          idea.title
+        );
+
+        res.json({ ok: true, targetType, createdId, status: nextStatus });
+      } catch (error) {
+        console.error('Idea convert failed:', error);
+        res.status(500).json({ error: 'No fue posible convertir la iniciativa.' });
+      }
+    }
+  );
 
   app.delete('/api/ideas/:id', requireAuth, async (req: AuthedRequest, res) => {
     try {
@@ -1147,10 +1493,42 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
     }
   });
 
+  function sanitizeSubtasks(raw: unknown): WorkPlanSubtask[] {
+    if (!Array.isArray(raw)) return [];
+    return raw
+      .filter((s) => s && typeof s === 'object' && typeof (s as WorkPlanSubtask).title === 'string')
+      .map((s) => ({
+        id:
+          typeof (s as WorkPlanSubtask).id === 'string' && (s as WorkPlanSubtask).id.trim()
+            ? (s as WorkPlanSubtask).id.trim().slice(0, 64)
+            : newId('sub'),
+        title: (s as WorkPlanSubtask).title.trim().slice(0, 180),
+        done: Boolean((s as WorkPlanSubtask).done),
+      }))
+      .filter((s) => Boolean(s.title))
+      .slice(0, 25);
+  }
+
   app.post('/api/work-plans', requireAuth, async (req: AuthedRequest, res) => {
     try {
       const me = req.authUser!;
-      const { title, axis, commissionId, quarter, status, progress, evidenceCount } = req.body || {};
+      const body = req.body || {};
+      const {
+        title,
+        description,
+        axis,
+        commissionId,
+        quarter,
+        status,
+        priority,
+        progress,
+        evidenceCount,
+        assigneeUid,
+        dueDate,
+        subtasks,
+        linkedIdeaId,
+        linkedSessionId,
+      } = body;
       const cleanCommId = typeof commissionId === 'string' ? commissionId.trim() : '';
       const canCreate =
         userHasPermission(me, 'plan_trabajo.crear') ||
@@ -1163,18 +1541,61 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
         res.status(400).json({ error: 'Completa título y eje.' });
         return;
       }
+
+      const cleanAssigneeUid = typeof assigneeUid === 'string' ? assigneeUid.trim() : '';
+      let resolvedAssigneeName = '';
+      if (cleanAssigneeUid) {
+        const [pub] = await db
+          .select({ fullName: publicCouncilors.fullName })
+          .from(publicCouncilors)
+          .where(eq(publicCouncilors.uid, cleanAssigneeUid))
+          .limit(1);
+        resolvedAssigneeName = pub?.fullName || '';
+      }
+
+      const cleanSubtasks = sanitizeSubtasks(subtasks);
+      const autoProgress =
+        cleanSubtasks.length > 0 && typeof progress !== 'number'
+          ? Math.round((cleanSubtasks.filter((s) => s.done).length / cleanSubtasks.length) * 100)
+          : Math.max(0, Math.min(100, Number(progress || 0)));
+
+      const cleanPriority: WorkPlanPriority =
+        priority === 'alta' || priority === 'baja' ? priority : 'media';
+
       const id = newId('plan');
       await db.insert(workPlans).values({
         id,
         title: String(title).trim().slice(0, 180),
+        description: typeof description === 'string' ? description.trim().slice(0, 2000) : '',
         axis: String(axis).trim().slice(0, 100),
         commissionId: cleanCommId,
         quarter: String(quarter || 'Q1-2026').slice(0, 24),
         status: ['planeado', 'ejecucion', 'completado'].includes(status) ? status : 'planeado',
-        progress: Math.max(0, Math.min(100, Number(progress || 0))),
+        priority: cleanPriority,
+        progress: autoProgress,
         evidenceCount: Math.max(0, Number(evidenceCount || 0)),
+        assigneeUid: cleanAssigneeUid,
+        assigneeName: resolvedAssigneeName,
+        dueDate: typeof dueDate === 'string' ? dueDate.trim().slice(0, 40) : '',
+        subtasks: cleanSubtasks,
+        comments: [],
+        linkedIdeaId: typeof linkedIdeaId === 'string' ? linkedIdeaId.trim().slice(0, 64) : '',
+        linkedSessionId: typeof linkedSessionId === 'string' ? linkedSessionId.trim().slice(0, 64) : '',
+        createdByUid: me.uid,
         updatedByUid: me.uid,
       });
+
+      if (cleanAssigneeUid && cleanAssigneeUid !== me.uid) {
+        await createPortalNotification({
+          userUid: cleanAssigneeUid,
+          type: 'plan_asignado',
+          title: 'Meta asignada en Plan de Trabajo',
+          message: `${me.fullName} te asignó la meta "${String(title).trim().slice(0, 120)}".`,
+          linkModule: 'plan_trabajo',
+          relatedId: id,
+        });
+      }
+
       await logServerAudit(me, 'Creó meta en Plan de Trabajo', 'Plan de Trabajo', String(title).trim().slice(0, 180));
       res.json({ id, ok: true });
     } catch (error) {
@@ -1192,7 +1613,9 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
         res.status(404).json({ error: 'Meta no encontrada.' });
         return;
       }
-      const canEditPlan = userHasPermission(me, 'plan_trabajo.editar', existing.commissionId || undefined);
+      const canEditPlan =
+        userHasPermission(me, 'plan_trabajo.editar', existing.commissionId || undefined) ||
+        existing.assigneeUid === me.uid;
       if (!canEditPlan) {
         sendPermissionDenied(res, 'plan_trabajo.editar', existing.commissionId || undefined);
         return;
@@ -1203,6 +1626,13 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
         updatedByUid: me.uid,
         updatedAt: new Date(),
       };
+      if (Array.isArray(body.subtasks)) {
+        const cleanSubs = sanitizeSubtasks(body.subtasks);
+        patch.subtasks = cleanSubs;
+        if (cleanSubs.length > 0 && typeof body.progress !== 'number') {
+          patch.progress = Math.round((cleanSubs.filter((s) => s.done).length / cleanSubs.length) * 100);
+        }
+      }
       if (typeof body.progress === 'number') {
         patch.progress = Math.max(0, Math.min(100, Math.round(body.progress)));
       }
@@ -1211,8 +1641,27 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
       }
       if (['planeado', 'ejecucion', 'completado'].includes(body.status)) {
         patch.status = body.status;
+        if (body.status === 'completado' && typeof body.progress !== 'number' && !Array.isArray(body.subtasks)) {
+          patch.progress = 100;
+        }
       }
-      if (userHasPermission(me, 'plan_trabajo.crear')) {
+      if (typeof body.description === 'string') {
+        patch.description = body.description.trim().slice(0, 2000);
+      }
+      if (body.priority === 'alta' || body.priority === 'media' || body.priority === 'baja') {
+        patch.priority = body.priority;
+      }
+      if (typeof body.dueDate === 'string') {
+        patch.dueDate = body.dueDate.trim().slice(0, 40);
+      }
+
+      const canAdminPlan =
+        userHasPermission(me, 'plan_trabajo.crear') ||
+        isLeadershipTier(me.accessTier) ||
+        (existing.commissionId && me.coordinatorCommissionIds.includes(existing.commissionId));
+
+      let notifyNewAssigneeUid = '';
+      if (canAdminPlan) {
         if (typeof body.title === 'string' && body.title.trim()) {
           patch.title = body.title.trim().slice(0, 180);
         }
@@ -1225,12 +1674,78 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
         if (typeof body.quarter === 'string' && body.quarter.trim()) {
           patch.quarter = body.quarter.trim().slice(0, 24);
         }
+        if (typeof body.linkedSessionId === 'string') {
+          patch.linkedSessionId = body.linkedSessionId.trim().slice(0, 64);
+        }
+        if (typeof body.assigneeUid === 'string') {
+          const nextUid = body.assigneeUid.trim();
+          patch.assigneeUid = nextUid;
+          if (nextUid) {
+            const [pub] = await db
+              .select({ fullName: publicCouncilors.fullName })
+              .from(publicCouncilors)
+              .where(eq(publicCouncilors.uid, nextUid))
+              .limit(1);
+            patch.assigneeName = pub?.fullName || '';
+            if (nextUid !== existing.assigneeUid && nextUid !== me.uid) {
+              notifyNewAssigneeUid = nextUid;
+            }
+          } else {
+            patch.assigneeName = '';
+          }
+        }
       }
+
       await db.update(workPlans).set(patch).where(eq(workPlans.id, id));
+
+      if (notifyNewAssigneeUid) {
+        await createPortalNotification({
+          userUid: notifyNewAssigneeUid,
+          type: 'plan_asignado',
+          title: 'Meta asignada en Plan de Trabajo',
+          message: `${me.fullName} te asignó la meta "${String(patch.title || existing.title)}".`,
+          linkModule: 'plan_trabajo',
+          relatedId: id,
+        });
+      }
+
       res.json({ ok: true });
     } catch (error) {
       console.error('WorkPlan update failed:', error);
       res.status(500).json({ error: 'No fue posible actualizar la meta.' });
+    }
+  });
+
+  app.post('/api/work-plans/:id/comments', requireAuth, requirePermission('plan_trabajo.ver'), async (req: AuthedRequest, res) => {
+    try {
+      const me = req.authUser!;
+      const id = String(req.params.id);
+      const bodyText = typeof req.body?.body === 'string' ? req.body.body.trim().slice(0, 1000) : '';
+      if (bodyText.length < 2) {
+        res.status(400).json({ error: 'Escribe una nota o comentario de al menos 2 caracteres.' });
+        return;
+      }
+      const [existing] = await db.select().from(workPlans).where(eq(workPlans.id, id)).limit(1);
+      if (!existing) {
+        res.status(404).json({ error: 'Meta no encontrada.' });
+        return;
+      }
+      const comment: WorkPlanComment = {
+        id: newId('wpc'),
+        authorUid: me.uid,
+        authorName: me.fullName,
+        body: bodyText,
+        createdAt: new Date().toISOString(),
+      };
+      const next = [...(existing.comments || []), comment].slice(-100);
+      await db
+        .update(workPlans)
+        .set({ comments: next, updatedByUid: me.uid, updatedAt: new Date() })
+        .where(eq(workPlans.id, id));
+      res.json({ ok: true, comment });
+    } catch (error) {
+      console.error('WorkPlan comment failed:', error);
+      res.status(500).json({ error: 'No fue posible guardar el comentario.' });
     }
   });
 
@@ -1243,6 +1758,383 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
     } catch (error) {
       console.error('WorkPlan delete failed:', error);
       res.status(500).json({ error: 'No fue posible eliminar.' });
+    }
+  });
+
+  // ── Certificaciones oficiales CMJ Flandes (Fase 3) ──
+  const VALID_CERT_TYPES: CertificateType[] = [
+    'participacion',
+    'asistencia',
+    'mesa_directiva',
+    'coordinacion',
+    'gestion',
+  ];
+
+  async function computeCertificateEligibility(commissionFilterId?: string): Promise<CertificateEligibilityItem[]> {
+    const [pubRows, commRows, sessionRows, attRows, wpRows, compRows, voteRows] = await Promise.all([
+      db.select().from(publicCouncilors).where(eq(publicCouncilors.active, true)),
+      db.select({ id: commissions.id, name: commissions.name }).from(commissions),
+      db.select().from(sessions),
+      db.select().from(attendanceRecords),
+      db.select().from(workPlans),
+      db.select().from(commitments),
+      db.select().from(votes),
+    ]);
+
+    const commNameMap = new Map(commRows.map((c) => [c.id, c.name]));
+    const normalizedSessions = sessionRows.map((s) => ({
+      ...s,
+      status: (s.status === 'en_curso' || s.status === 'finalizada' ? s.status : 'programada') as
+        | 'programada'
+        | 'en_curso'
+        | 'finalizada',
+      attendance: (s.attendance || {}) as Record<string, AttendanceStatus>,
+    }));
+
+    return pubRows
+      .filter((c) => c.roleLabel !== 'Administrador técnico')
+      .filter((c) => !commissionFilterId || c.commissionId === commissionFilterId)
+      .sort((a, b) => a.fullName.localeCompare(b.fullName, 'es'))
+      .map((c) => {
+        const myAtt = attRows.filter((r) => r.uid === c.uid);
+        const stats = computeCouncilorAttendanceStats(c.uid, normalizedSessions, myAtt);
+        const sessionsTotal = stats.recordedCount;
+        const sessionsAttended = stats.presentOnTime + stats.late;
+        const attendanceRate = stats.pct;
+
+        const wpCompleted = wpRows.filter(
+          (w) =>
+            w.status === 'completado' &&
+            (w.assigneeUid === c.uid || (!w.assigneeUid && c.commissionId && w.commissionId === c.commissionId))
+        ).length;
+        const compCompleted = compRows.filter(
+          (cp) => cp.responsibleUid === c.uid && cp.status === 'cumplido'
+        ).length;
+        const tasksCompleted = wpCompleted + compCompleted;
+        const votesCast = voteRows.filter(
+          (v) => Array.isArray(v.voterUids) && v.voterUids.includes(c.uid)
+        ).length;
+
+        const metrics: CertificateMetrics = {
+          sessionsTotal,
+          sessionsAttended,
+          attendanceRate,
+          tasksCompleted,
+          votesCast,
+        };
+
+        const reasons: string[] = [];
+        if (!c.verificado) reasons.push('Perfil pendiente de verificación');
+        if (sessionsTotal > 0 && attendanceRate < 60) {
+          reasons.push(`Asistencia de ${attendanceRate}% (mínimo sugerido 60%)`);
+        }
+        if (sessionsAttended === 0 && tasksCompleted === 0 && votesCast === 0) {
+          reasons.push('Sin actividad institucional registrada en sesiones, votaciones ni metas');
+        }
+
+        return {
+          uid: c.uid,
+          fullName: c.fullName,
+          roleLabel: c.roleLabel as RoleLabel,
+          commissionId: c.commissionId,
+          commissionName: c.commissionId ? commNameMap.get(c.commissionId) || c.commissionName : 'Sin comisión',
+          verificado: Boolean(c.verificado),
+          metrics,
+          eligible: reasons.length === 0,
+          reasons,
+        };
+      });
+  }
+
+  function buildCertificateVerificationCode(yearStr: string): string {
+    const cleanYear = yearStr.replace(/[^0-9]/g, '').slice(0, 4) || String(new Date().getFullYear());
+    const rand = crypto.randomBytes(3).toString('hex').toUpperCase();
+    return `CMJ-CERT-${cleanYear}-${rand}`;
+  }
+
+  app.get('/api/certificates', requireAuth, requirePermission('plan_trabajo.ver'), async (req: AuthedRequest, res) => {
+    try {
+      const me = req.authUser!;
+      const canManage = isLeadershipTier(me.accessTier) || userHasPermission(me, 'plan_trabajo.crear');
+      const rows = canManage
+        ? await db.select().from(certificates).orderBy(desc(certificates.issuedAt))
+        : await db
+            .select()
+            .from(certificates)
+            .where(eq(certificates.recipientUid, me.uid))
+            .orderBy(desc(certificates.issuedAt));
+      res.json({
+        items: rows.map((c) => ({
+          ...c,
+          issuedAt: c.issuedAt ? new Date(c.issuedAt).toISOString() : new Date().toISOString(),
+        })),
+      });
+    } catch (error) {
+      console.error('GET /api/certificates error:', error);
+      res.status(500).json({ error: 'No fue posible consultar los certificados.' });
+    }
+  });
+
+  app.get('/api/certificates/eligibility', requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const me = req.authUser!;
+      if (!isLeadershipTier(me.accessTier) && !userHasPermission(me, 'plan_trabajo.crear')) {
+        sendPermissionDenied(res, 'plan_trabajo.crear');
+        return;
+      }
+      const commId = typeof req.query.commissionId === 'string' ? req.query.commissionId.trim() : '';
+      const items = await computeCertificateEligibility(commId || undefined);
+      res.json({ items });
+    } catch (error) {
+      console.error('GET /api/certificates/eligibility error:', error);
+      res.status(500).json({ error: 'No fue posible calcular la elegibilidad de certificados.' });
+    }
+  });
+
+  app.post('/api/certificates', requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const me = req.authUser!;
+      if (!isLeadershipTier(me.accessTier) && !userHasPermission(me, 'plan_trabajo.crear')) {
+        sendPermissionDenied(res, 'plan_trabajo.crear');
+        return;
+      }
+      const body = req.body || {};
+      const recipientUid = typeof body.recipientUid === 'string' ? body.recipientUid.trim() : '';
+      const certType: CertificateType = VALID_CERT_TYPES.includes(body.certType)
+        ? body.certType
+        : 'participacion';
+      const periodLabel = String(body.periodLabel || new Date().getFullYear()).trim().slice(0, 60);
+      const customTitle = typeof body.title === 'string' ? body.title.trim().slice(0, 180) : '';
+      const customSummary = typeof body.summary === 'string' ? body.summary.trim().slice(0, 800) : '';
+
+      if (!recipientUid) {
+        res.status(400).json({ error: 'Selecciona el consejero destinatario.' });
+        return;
+      }
+
+      const eligibilityList = await computeCertificateEligibility();
+      const target = eligibilityList.find((e) => e.uid === recipientUid);
+      if (!target) {
+        res.status(404).json({ error: 'Consejero activo no encontrado.' });
+        return;
+      }
+
+      const defaultTitles: Record<CertificateType, string> = {
+        participacion: `Certificado de Participación Activa CMJ Flandes (${periodLabel})`,
+        asistencia: `Certificado de Asistencia y Compromiso Plenario (${periodLabel})`,
+        mesa_directiva: `Certificado de Ejercicio en Mesa Directiva CMJ (${periodLabel})`,
+        coordinacion: `Certificado de Coordinación de Comisión (${periodLabel})`,
+        gestion: `Certificado de Gestión y Cumplimiento del Plan de Trabajo (${periodLabel})`,
+      };
+
+      const title = customTitle || defaultTitles[certType];
+      const summary =
+        customSummary ||
+        `Certifica que ${target.fullName}, en calidad de ${target.roleLabel}, ejerció representación juvenil ante el Consejo Municipal de Juventudes de Flandes, Tolima durante el período ${periodLabel}.`;
+
+      const id = newId('cert');
+      const verificationCode = buildCertificateVerificationCode(periodLabel);
+
+      const [inserted] = await db
+        .insert(certificates)
+        .values({
+          id,
+          verificationCode,
+          recipientUid: target.uid,
+          recipientName: target.fullName,
+          recipientRole: target.roleLabel,
+          commissionId: target.commissionId,
+          commissionName: target.commissionName,
+          periodLabel,
+          certType,
+          title,
+          summary,
+          metrics: target.metrics,
+          issuedByUid: me.uid,
+          issuedByName: me.fullName,
+          revoked: false,
+          revokeReason: '',
+          revokedAt: '',
+        })
+        .returning();
+
+      if (target.uid !== me.uid) {
+        await createPortalNotification({
+          userUid: target.uid,
+          type: 'certificado_emitido',
+          title: 'Nuevo certificado oficial emitido',
+          message: `Se emitió tu certificado "${title}" (código ${verificationCode}). Puedes descargarlo en Plan de Trabajo.`,
+          linkModule: 'plan_trabajo',
+          relatedId: id,
+        });
+      }
+
+      await logServerAudit(
+        me,
+        `Emitió certificado ${verificationCode}`,
+        'Plan de Trabajo y Certificados',
+        `${target.fullName} · ${title}`
+      );
+
+      res.json({
+        ok: true,
+        certificate: {
+          ...inserted,
+          issuedAt: inserted.issuedAt ? new Date(inserted.issuedAt).toISOString() : new Date().toISOString(),
+        },
+      });
+    } catch (error) {
+      console.error('POST /api/certificates error:', error);
+      res.status(500).json({ error: 'No fue posible emitir el certificado.' });
+    }
+  });
+
+  app.post('/api/certificates/bulk', requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const me = req.authUser!;
+      if (!isLeadershipTier(me.accessTier) && !userHasPermission(me, 'plan_trabajo.crear')) {
+        sendPermissionDenied(res, 'plan_trabajo.crear');
+        return;
+      }
+      const body = req.body || {};
+      const uids: string[] = Array.isArray(body.recipientUids)
+        ? Array.from(new Set(body.recipientUids.map((u: unknown) => String(u).trim()).filter(Boolean)))
+        : [];
+      const certType: CertificateType = VALID_CERT_TYPES.includes(body.certType)
+        ? body.certType
+        : 'participacion';
+      const periodLabel = String(body.periodLabel || new Date().getFullYear()).trim().slice(0, 60);
+      const onlyEligible = body.onlyEligible !== false;
+
+      const eligibilityList = await computeCertificateEligibility();
+      const targets =
+        uids.length > 0
+          ? eligibilityList.filter((e) => uids.includes(e.uid))
+          : eligibilityList.filter((e) => (onlyEligible ? e.eligible : true));
+
+      if (targets.length === 0) {
+        res.status(400).json({ error: 'No hay consejeros seleccionados o elegibles para certificar.' });
+        return;
+      }
+
+      const defaultTitles: Record<CertificateType, string> = {
+        participacion: `Certificado de Participación Activa CMJ Flandes (${periodLabel})`,
+        asistencia: `Certificado de Asistencia y Compromiso Plenario (${periodLabel})`,
+        mesa_directiva: `Certificado de Ejercicio en Mesa Directiva CMJ (${periodLabel})`,
+        coordinacion: `Certificado de Coordinación de Comisión (${periodLabel})`,
+        gestion: `Certificado de Gestión y Cumplimiento del Plan de Trabajo (${periodLabel})`,
+      };
+      const baseTitle = typeof body.title === 'string' && body.title.trim() ? body.title.trim().slice(0, 180) : defaultTitles[certType];
+
+      const created: Array<Record<string, unknown>> = [];
+      for (const target of targets) {
+        const id = newId('cert');
+        const verificationCode = buildCertificateVerificationCode(periodLabel);
+        const summary = `Certifica que ${target.fullName}, en calidad de ${target.roleLabel}, ejerció representación juvenil ante el Consejo Municipal de Juventudes de Flandes, Tolima durante el período ${periodLabel}.`;
+
+        const [inserted] = await db
+          .insert(certificates)
+          .values({
+            id,
+            verificationCode,
+            recipientUid: target.uid,
+            recipientName: target.fullName,
+            recipientRole: target.roleLabel,
+            commissionId: target.commissionId,
+            commissionName: target.commissionName,
+            periodLabel,
+            certType,
+            title: baseTitle,
+            summary,
+            metrics: target.metrics,
+            issuedByUid: me.uid,
+            issuedByName: me.fullName,
+            revoked: false,
+            revokeReason: '',
+            revokedAt: '',
+          })
+          .returning();
+
+        created.push({
+          ...inserted,
+          issuedAt: inserted.issuedAt ? new Date(inserted.issuedAt).toISOString() : new Date().toISOString(),
+        });
+
+        if (target.uid !== me.uid) {
+          await createPortalNotification({
+            userUid: target.uid,
+            type: 'certificado_emitido',
+            title: 'Nuevo certificado oficial emitido',
+            message: `Se emitió tu certificado "${baseTitle}" (código ${verificationCode}).`,
+            linkModule: 'plan_trabajo',
+            relatedId: id,
+          });
+        }
+      }
+
+      await logServerAudit(
+        me,
+        `Emisión masiva de ${created.length} certificados (${periodLabel})`,
+        'Plan de Trabajo y Certificados',
+        baseTitle
+      );
+
+      res.json({ ok: true, count: created.length, certificates: created });
+    } catch (error) {
+      console.error('POST /api/certificates/bulk error:', error);
+      res.status(500).json({ error: 'No fue posible realizar la emisión masiva.' });
+    }
+  });
+
+  app.post('/api/certificates/:id/revoke', requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const me = req.authUser!;
+      if (!isLeadershipTier(me.accessTier) && !userHasPermission(me, 'plan_trabajo.crear')) {
+        sendPermissionDenied(res, 'plan_trabajo.crear');
+        return;
+      }
+      const id = String(req.params.id);
+      const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 400) : '';
+      if (reason.length < 5) {
+        res.status(400).json({ error: 'Indica el motivo de anulación o revocación (mínimo 5 caracteres).' });
+        return;
+      }
+      const [existing] = await db.select().from(certificates).where(eq(certificates.id, id)).limit(1);
+      if (!existing) {
+        res.status(404).json({ error: 'Certificado no encontrado.' });
+        return;
+      }
+      const nowIso = new Date().toISOString();
+      await db
+        .update(certificates)
+        .set({
+          revoked: true,
+          revokeReason: reason,
+          revokedAt: nowIso,
+        })
+        .where(eq(certificates.id, id));
+
+      if (existing.recipientUid !== me.uid) {
+        await createPortalNotification({
+          userUid: existing.recipientUid,
+          type: 'certificado_emitido',
+          title: `Certificado ${existing.verificationCode} revocado`,
+          message: `${me.fullName} revocó el certificado "${existing.title}": ${reason}`,
+          linkModule: 'plan_trabajo',
+          relatedId: id,
+        });
+      }
+
+      await logServerAudit(
+        me,
+        `Revocó certificado ${existing.verificationCode}`,
+        'Plan de Trabajo y Certificados',
+        `${existing.recipientName} · ${reason}`
+      );
+      res.json({ ok: true, revokedAt: nowIso });
+    } catch (error) {
+      console.error('POST /api/certificates/:id/revoke error:', error);
+      res.status(500).json({ error: 'No fue posible revocar el certificado.' });
     }
   });
 }

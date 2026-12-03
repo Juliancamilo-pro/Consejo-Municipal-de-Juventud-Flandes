@@ -985,6 +985,16 @@ export function registerMediaAndUsersRoutes(app: express.Express) {
           pubPatch.verificadoAt = verAt;
           userPatch.verificado = body.verificado;
           userPatch.verificadoAt = verAt;
+          if (body.verificado && !existingUser?.verificado) {
+            await createPortalNotification({
+              userUid: targetUid,
+              type: 'general',
+              title: 'Perfil verificado oficialmente',
+              message: `${me.fullName} (${me.roleLabel}) verificó tu perfil de consejero en el directorio oficial del CMJ Flandes.`,
+              linkModule: 'usuarios',
+              relatedId: targetUid,
+            });
+          }
           await logServerAudit(
             me,
             body.verificado ? 'Verificó perfil de consejero' : 'Retiró verificación de perfil',
@@ -1450,6 +1460,95 @@ export function registerMediaAndUsersRoutes(app: express.Express) {
     } catch (error) {
       console.error('Decide coordinator request failed:', error);
       res.status(500).json({ error: 'No fue posible procesar la solicitud de coordinación.' });
+    }
+  });
+
+  app.get('/api/security/register-policy', requireAuth, requirePermission('usuarios.credenciales_rotar'), async (_req: AuthedRequest, res) => {
+    try {
+      const sec = await getSecurityRecord();
+      const nowMs = Date.now();
+      const expMs = sec.inviteExpiresAt ? Date.parse(sec.inviteExpiresAt) : NaN;
+      const hasExpired = Boolean(sec.requireInviteCode && sec.inviteExpiresAt && !Number.isNaN(expMs) && nowMs > expMs);
+      const maxUses = Math.max(0, Number(sec.inviteMaxUses || 0));
+      const usedCount = Math.max(0, Number(sec.inviteUsedCount || 0));
+      res.json({
+        requireInviteCode: Boolean(sec.requireInviteCode),
+        inviteExpiresAt: sec.inviteExpiresAt || '',
+        inviteMaxUses: maxUses,
+        inviteUsedCount: usedCount,
+        hasExpired,
+        maxUsesReached: Boolean(sec.requireInviteCode && maxUses > 0 && usedCount >= maxUses),
+        remainingUses: maxUses > 0 ? Math.max(0, maxUses - usedCount) : null,
+        updatedAt: sec.updatedAt,
+      });
+    } catch (error) {
+      console.error('Register policy fetch failed:', error);
+      res.status(500).json({ error: 'No fue posible cargar la política de auto-registro.' });
+    }
+  });
+
+  app.patch('/api/security/register-policy', requireAuth, requirePermission('usuarios.credenciales_rotar'), async (req: AuthedRequest, res) => {
+    try {
+      const sec = await getSecurityRecord();
+      const body = req.body || {};
+      const patch: Record<string, unknown> = {
+        updatedByUid: req.authUser!.uid,
+        updatedAt: new Date(),
+      };
+
+      if (typeof body.requireInviteCode === 'boolean') {
+        patch.requireInviteCode = body.requireInviteCode;
+      }
+      if (typeof body.inviteExpiresAt === 'string') {
+        patch.inviteExpiresAt = body.inviteExpiresAt.trim().slice(0, 40);
+      }
+      if (body.inviteMaxUses !== undefined) {
+        const parsedMax = Math.max(0, Math.min(5000, Math.round(Number(body.inviteMaxUses || 0))));
+        if (!Number.isNaN(parsedMax)) patch.inviteMaxUses = parsedMax;
+      }
+      if (body.resetUsedCount === true) {
+        patch.inviteUsedCount = 0;
+      }
+      if (typeof body.inviteCode === 'string' && body.inviteCode.trim().length >= 4) {
+        patch.inviteCodeHash = hashPasswordScrypt(body.inviteCode.trim());
+      }
+      if (typeof body.initialPassword === 'string' && body.initialPassword.trim().length >= 6) {
+        patch.initialPasswordHash = hashPasswordScrypt(body.initialPassword.trim());
+      }
+
+      const [updated] = await db
+        .update(portalSecurity)
+        .set(patch)
+        .where(eq(portalSecurity.id, 'main'))
+        .returning();
+
+      await logServerAudit(
+        req.authUser!,
+        'Actualizó política de auto-registro y seguridad CMJ',
+        'Seguridad',
+        `Código obligatorio: ${updated.requireInviteCode ? 'Sí' : 'No'}${updated.inviteMaxUses > 0 ? ` · Máx ${updated.inviteMaxUses} usos` : ''}`
+      );
+
+      const nowMs = Date.now();
+      const expMs = updated.inviteExpiresAt ? Date.parse(updated.inviteExpiresAt) : NaN;
+      const maxUses = Math.max(0, Number(updated.inviteMaxUses || 0));
+      const usedCount = Math.max(0, Number(updated.inviteUsedCount || 0));
+      res.json({
+        ok: true,
+        policy: {
+          requireInviteCode: Boolean(updated.requireInviteCode),
+          inviteExpiresAt: updated.inviteExpiresAt || '',
+          inviteMaxUses: maxUses,
+          inviteUsedCount: usedCount,
+          hasExpired: Boolean(updated.requireInviteCode && updated.inviteExpiresAt && !Number.isNaN(expMs) && nowMs > expMs),
+          maxUsesReached: Boolean(updated.requireInviteCode && maxUses > 0 && usedCount >= maxUses),
+          remainingUses: maxUses > 0 ? Math.max(0, maxUses - usedCount) : null,
+          updatedAt: updated.updatedAt,
+        },
+      });
+    } catch (error) {
+      console.error('Register policy update failed:', error);
+      res.status(500).json({ error: 'No fue posible actualizar la política de registro.' });
     }
   });
 

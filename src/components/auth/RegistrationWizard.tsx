@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
@@ -8,19 +8,29 @@ import {
   ChevronDown,
   ChevronUp,
   Loader2,
-  Lock,
   ShieldCheck,
   Sparkles,
   UserCheck,
   Users,
 } from 'lucide-react';
-import { ApiRequestError, apiRequest } from '../../lib/apiClient';
+import {
+  ApiRequestError,
+  apiRequest,
+  notifyAuthSync,
+  setAuthTokenInMemory,
+  type SessionUser,
+} from '../../lib/apiClient';
 import {
   citizenApiRequest,
   setCitizenAuthTokenInMemory,
 } from '../../lib/citizenApiClient';
 import { STRUCTURAL_COMMISSIONS } from '../../lib/seedData';
-import type { CitizenAccount, CitizenPortalConfig, Commission } from '../../types/cmj';
+import type {
+  CitizenAccount,
+  CitizenPortalConfig,
+  Commission,
+  RegistrationPolicyPublic,
+} from '../../types/cmj';
 import { useToast } from '../ToastProvider';
 import { PasswordInput } from '../ui/PasswordInput';
 
@@ -61,6 +71,7 @@ export function RegistrationWizard({
   onCitizenAuthenticated,
   onCitizenVerifyNeeded,
   onCouncilorRegistered,
+  onCouncilorAuthenticated,
   onSwitchToLogin,
 }: {
   defaultAccountType?: WizardAccountType;
@@ -69,6 +80,7 @@ export function RegistrationWizard({
   onCitizenAuthenticated?: (citizen: CitizenAccount) => void;
   onCitizenVerifyNeeded?: (email: string, previewCode?: string) => void;
   onCouncilorRegistered?: (email: string) => void;
+  onCouncilorAuthenticated?: (user: SessionUser) => void;
   onSwitchToLogin?: (email?: string) => void;
 }) {
   const { showToast } = useToast();
@@ -79,6 +91,13 @@ export function RegistrationWizard({
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [errorHint, setErrorHint] = useState<string | null>(null);
+  const [registerConfig, setRegisterConfig] = useState<RegistrationPolicyPublic>({
+    requireInviteCode: false,
+    hasExpired: false,
+    maxUsesReached: false,
+    remainingUses: null,
+  });
+  const [loadingRegConfig, setLoadingRegConfig] = useState(false);
 
   // Paso 2 — Datos personales
   const [fullName, setFullName] = useState('');
@@ -106,7 +125,8 @@ export function RegistrationWizard({
   // Paso 4 — Seguridad y Ley 1581
   const [citizenPassword, setCitizenPassword] = useState('');
   const [citizenConfirmPwd, setCitizenConfirmPwd] = useState('');
-  const [initialPassword, setInitialPassword] = useState('');
+  const [councilorPassword, setCouncilorPassword] = useState('');
+  const [councilorConfirmPwd, setCouncilorConfirmPwd] = useState('');
   const [activationCode, setActivationCode] = useState('');
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [acceptedDataPolicy, setAcceptedDataPolicy] = useState(false);
@@ -114,6 +134,23 @@ export function RegistrationWizard({
 
   // Paso 5 — Confirmación
   const [successMessage, setSuccessMessage] = useState('');
+
+  useEffect(() => {
+    if (accountType !== 'consejero') return;
+    let cancelled = false;
+    setLoadingRegConfig(true);
+    apiRequest<RegistrationPolicyPublic>('/api/auth/register-config', { method: 'GET', skipRefresh: true })
+      .then((cfg) => {
+        if (!cancelled && cfg) setRegisterConfig(cfg);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (!cancelled) setLoadingRegConfig(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [accountType]);
 
   const computedAge = useMemo(() => computeAgeFromIso(birthDate), [birthDate]);
   const isMinor = manualMinor || (computedAge !== null && computedAge < 18);
@@ -201,9 +238,27 @@ export function RegistrationWizard({
           return false;
         }
       } else {
-        if (!initialPassword.trim() || !activationCode.trim()) {
-          setErrorMsg('Ingresa la contraseña inicial y el código de activación del CMJ.');
+        if (councilorPassword.length < 8) {
+          setErrorMsg('Define una contraseña personal de al menos 8 caracteres.');
           return false;
+        }
+        if (councilorPassword !== councilorConfirmPwd) {
+          setErrorMsg('Las contraseñas no coinciden.');
+          return false;
+        }
+        if (registerConfig.requireInviteCode) {
+          if (registerConfig.hasExpired || registerConfig.maxUsesReached) {
+            setErrorMsg(
+              registerConfig.hasExpired
+                ? 'El código de invitación institucional está vencido. Solicita a la Mesa Directiva renovarlo.'
+                : 'El código de invitación alcanzó su máximo de usos permitidos.'
+            );
+            return false;
+          }
+          if (!activationCode.trim()) {
+            setErrorMsg('Ingresa el código de invitación institucional del CMJ.');
+            return false;
+          }
         }
         if (!acceptedDataPolicy) {
           setErrorMsg('Debes autorizar el tratamiento de datos conforme a la Ley 1581 de 2012.');
@@ -238,33 +293,47 @@ export function RegistrationWizard({
 
     try {
       if (accountType === 'consejero') {
-        const res = await apiRequest<{ ok: boolean; email: string; message: string }>(
-          '/api/auth/register',
-          {
-            method: 'POST',
-            body: {
-              fullName: cleanName,
-              email: cleanEmail,
-              phone: phone.trim(),
-              documentNumber: documentNumber.trim(),
-              neighborhood: neighborhood.trim(),
-              birthDate: birthDate.trim(),
-              cargo,
-              commissionId: commissionId || '',
-              isCoordinator: isCoordinator === 'si',
-              initialPassword,
-              activationCode,
-            },
-            skipRefresh: true,
-          }
-        );
+        const res = await apiRequest<{
+          ok: boolean;
+          token?: string;
+          user?: SessionUser;
+          email: string;
+          message: string;
+        }>('/api/auth/register', {
+          method: 'POST',
+          body: {
+            fullName: cleanName,
+            email: cleanEmail,
+            phone: phone.trim(),
+            documentNumber: documentNumber.trim(),
+            neighborhood: neighborhood.trim(),
+            birthDate: birthDate.trim(),
+            cargo,
+            commissionId: commissionId || '',
+            isCoordinator: isCoordinator === 'si',
+            password: councilorPassword,
+            confirmPassword: councilorConfirmPwd,
+            activationCode: activationCode.trim(),
+          },
+          skipRefresh: true,
+        });
+
+        if (res.token) {
+          setAuthTokenInMemory(res.token);
+          notifyAuthSync('login');
+        }
+
         setSuccessMessage(
           res.message ||
-            'Tu cuenta institucional quedó registrada. Al iniciar sesión podrás cambiar tu contraseña inicial.'
+            'Tu cuenta institucional quedó creada y activa. Tu perfil aparecerá como "Sin verificar" hasta que la Mesa Directiva lo confirme.'
         );
-        setStep(5);
         onCouncilorRegistered?.(cleanEmail);
-        showToast('Cuenta institucional creada correctamente', 'success');
+        showToast('Cuenta de consejero creada correctamente', 'success');
+        if (res.user && onCouncilorAuthenticated) {
+          onCouncilorAuthenticated(res.user);
+          return;
+        }
+        setStep(5);
       } else {
         const res = await citizenApiRequest<{
           ok: boolean;
@@ -447,7 +516,7 @@ export function RegistrationWizard({
                   Consejero(a) o Equipo CMJ
                 </p>
                 <p className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
-                  Acceso al portal interno de sesiones, votaciones y comisiones (con código CMJ).
+                  Acceso al portal interno de sesiones, votaciones y comisiones del CMJ.
                 </p>
               </div>
             </button>
@@ -776,29 +845,73 @@ export function RegistrationWizard({
               </div>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold mb-1">Contraseña inicial CMJ *</label>
-                <PasswordInput
-                  required
-                  value={initialPassword}
-                  onChange={setInitialPassword}
-                  placeholder="Clave inicial entregada"
-                  ariaLabel="Contraseña inicial"
-                  leftIcon={<Lock className="h-3.5 w-3.5" />}
-                />
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Tu contraseña personal *</label>
+                  <PasswordInput
+                    required
+                    minLength={8}
+                    showStrength
+                    value={councilorPassword}
+                    onChange={setCouncilorPassword}
+                    placeholder="Mín. 8 chars, Mayús, minús, número"
+                    ariaLabel="Tu contraseña personal"
+                    autoComplete="new-password"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Confirmar contraseña *</label>
+                  <PasswordInput
+                    required
+                    minLength={8}
+                    value={councilorConfirmPwd}
+                    onChange={setCouncilorConfirmPwd}
+                    placeholder="Repite tu contraseña"
+                    ariaLabel="Confirmar contraseña"
+                    autoComplete="new-password"
+                  />
+                </div>
               </div>
-              <div>
-                <label className="block text-xs font-semibold mb-1">Código de activación *</label>
-                <PasswordInput
-                  required
-                  value={activationCode}
-                  onChange={setActivationCode}
-                  placeholder="Código institucional CMJ"
-                  ariaLabel="Código de activación"
-                  leftIcon={<ShieldCheck className="h-3.5 w-3.5" />}
-                />
-              </div>
+
+              {loadingRegConfig ? (
+                <div className="flex items-center gap-2 text-xs text-slate-500 py-1">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" /> Verificando requisitos de registro...
+                </div>
+              ) : registerConfig.requireInviteCode ? (
+                <div className="rounded-2xl border border-blue-200 dark:border-blue-900/60 bg-blue-50/70 dark:bg-blue-950/30 p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="block text-xs font-semibold text-blue-900 dark:text-blue-200">
+                      Código de invitación institucional *
+                    </label>
+                    {registerConfig.remainingUses !== null && (
+                      <span className="text-[11px] font-medium text-blue-700 dark:text-cyan-300">
+                        {registerConfig.remainingUses} cupo(s) disponible(s)
+                      </span>
+                    )}
+                  </div>
+                  {(registerConfig.hasExpired || registerConfig.maxUsesReached) ? (
+                    <p className="text-xs font-semibold text-rose-600 dark:text-rose-400">
+                      {registerConfig.hasExpired
+                        ? 'El código institucional venció temporalmente. Pide a Secretaría renovarlo.'
+                        : 'El código alcanzó su límite máximo de usos. Pide a Secretaría ampliar los cupos.'}
+                    </p>
+                  ) : (
+                    <PasswordInput
+                      required
+                      value={activationCode}
+                      onChange={setActivationCode}
+                      placeholder="Código entregado por Secretaría / Mesa"
+                      ariaLabel="Código de invitación institucional"
+                      leftIcon={<ShieldCheck className="h-3.5 w-3.5" />}
+                    />
+                  )}
+                </div>
+              ) : (
+                <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/60 dark:bg-emerald-950/30 px-3 py-2 text-[11px] text-emerald-800 dark:text-emerald-300">
+                  Registro abierto con tu contraseña personal. Tu cuenta ingresará con rol base <strong>Consejero</strong> y quedará marcada como pendiente de verificación por la Mesa Directiva.
+                </div>
+              )}
             </div>
           )}
 
