@@ -58,6 +58,7 @@ import {
   buildAuthedUserProfile,
   buildPrivatePayload,
   clearSessionCookie,
+  computeActaEngagementSummaries,
   createPortalNotification,
   ensureMinimalStructure,
   getSecurityRecord,
@@ -1257,7 +1258,7 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
     try {
       await ensureMinimalStructure();
       await syncElectionsAndTransitionsIfNeeded();
-      const { voterKey } = await resolveHeartContext(req);
+      const { voterKey, actorType, isAuthenticated } = await resolveHeartContext(req);
       await closeExpiredVotes();
       const [
         settingsRows,
@@ -1340,10 +1341,12 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
           })
           .from(councilorHearts)
           .groupBy(councilorHearts.councilorUid),
-        db
-          .select({ councilorUid: councilorHearts.councilorUid })
-          .from(councilorHearts)
-          .where(eq(councilorHearts.voterKey, voterKey)),
+        voterKey
+          ? db
+              .select({ councilorUid: councilorHearts.councilorUid })
+              .from(councilorHearts)
+              .where(eq(councilorHearts.voterKey, voterKey))
+          : Promise.resolve([]),
         db
           .select()
           .from(themeSchedules)
@@ -1395,6 +1398,13 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
       });
 
       const publicActas = publicActaRows.filter(isPublicActa).map(sanitizePublicActa);
+      const publishedNews = newsRows.filter((n) => !n.publishAt || n.publishAt <= nowIso);
+      const actaEngagementMap = await computeActaEngagementSummaries(
+        publicActas.map((a) => a.id),
+        voterKey,
+        isAuthenticated,
+        actorType || undefined
+      );
 
       const rawSettings = settingsRows[0] || null;
       const typedSchedules = themeScheduleRows as ThemeScheduleEntry[];
@@ -1424,12 +1434,13 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
         themeSchedules: typedSchedules,
         commissions: commRows.sort((a, b) => a.number - b.number),
         publicCouncilors: pubRows,
-        newsEvents: newsRows,
+        newsEvents: publishedNews,
         galleryItems: sortedGallery,
         galleryAlbums: albumRows,
         documents: docRows,
         callsSurveys: surveyRows,
         actas: publicActas,
+        actaEngagementMap,
         publicVotes: sanitizePublicVotes(voteRows, commRows, pubRows),
         publicIdeas: publicIdeaRows.map((i) => ({
           id: i.id,

@@ -542,6 +542,175 @@ export function registerPermissionsAndNotificationsRoutes(app: express.Express) 
     }
   });
 
+  // Aprobación o rechazo en lote desde la bandeja de Mesa Directiva
+  app.post('/api/permissions/requests/batch-decision', requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const me = req.authUser!;
+      const requestIds = Array.isArray(req.body?.requestIds)
+        ? Array.from(new Set(req.body.requestIds.map((x: unknown) => String(x || '').trim()).filter(Boolean))).slice(0, 40)
+        : [];
+      const decision = req.body?.decision === 'rechazar' ? 'rechazar' : 'aprobar';
+      const comment = String(req.body?.comment || '').trim().slice(0, 800);
+
+      if (!requestIds.length) {
+        res.status(400).json({ error: 'Selecciona al menos una solicitud pendiente.' });
+        return;
+      }
+      if (decision === 'rechazar' && comment.length < 10) {
+        res.status(400).json({
+          error: 'Para rechazar en lote debes escribir un motivo de al menos 10 caracteres.',
+        });
+        return;
+      }
+
+      let processedCount = 0;
+      const errors: Array<{ id: string; reason: string }> = [];
+      const nowIso = new Date().toISOString();
+
+      for (const reqId of requestIds) {
+        const [reqRow] = await db
+          .select()
+          .from(permissionRequests)
+          .where(eq(permissionRequests.id, reqId))
+          .limit(1);
+        if (!reqRow || !reqRow.status.startsWith('pendiente_')) {
+          errors.push({ id: reqId, reason: 'La solicitud ya no está pendiente.' });
+          continue;
+        }
+        if (reqRow.requesterUid === me.uid) {
+          errors.push({ id: reqId, reason: 'Bloqueo anti-autoaprobación.' });
+          continue;
+        }
+        const steps = await db
+          .select()
+          .from(permissionApprovalSteps)
+          .where(eq(permissionApprovalSteps.requestId, reqId));
+        const sortedSteps = [...steps].sort((a, b) => a.stepOrder - b.stepOrder);
+        const currentStep = sortedSteps.find((s) => s.stepOrder === reqRow.currentStepOrder);
+        if (!currentStep || currentStep.status !== 'pendiente') {
+          errors.push({ id: reqId, reason: 'Sin paso pendiente válido.' });
+          continue;
+        }
+        const rolePerm = ROLE_APPROVAL_PERMISSION[currentStep.approverRole as ApprovalStepRole];
+        const canDecide =
+          (rolePerm && userHasPermission(me, rolePerm)) ||
+          (Boolean(currentStep.expectedApproverUid) && currentStep.expectedApproverUid === me.uid);
+        if (!canDecide) {
+          errors.push({
+            id: reqId,
+            reason: `Esperando turno de ${currentStep.approverRole}.`,
+          });
+          continue;
+        }
+
+        if (decision === 'rechazar') {
+          await db
+            .update(permissionApprovalSteps)
+            .set({
+              status: 'rechazado',
+              decidedByUid: me.uid,
+              decidedByName: me.fullName,
+              comment,
+              decidedAt: nowIso,
+            })
+            .where(eq(permissionApprovalSteps.id, currentStep.id));
+          await db
+            .update(permissionRequests)
+            .set({
+              status: 'rechazada',
+              rejectionReason: comment,
+              decidedByName: me.fullName,
+              updatedAt: new Date(),
+            })
+            .where(eq(permissionRequests.id, reqId));
+          await createPortalNotification({
+            userUid: reqRow.requesterUid,
+            type: 'permiso_rechazado',
+            title: `Solicitud rechazada por ${currentStep.approverRole}`,
+            message: `Tu solicitud para "${reqRow.permissionLabel}" fue rechazada: ${comment}`,
+            linkModule: 'permisos',
+            relatedId: reqId,
+          });
+          processedCount += 1;
+          continue;
+        }
+
+        await db
+          .update(permissionApprovalSteps)
+          .set({
+            status: 'aprobado',
+            decidedByUid: me.uid,
+            decidedByName: me.fullName,
+            comment: comment || `Aprobación en lote (${currentStep.approverRole}).`,
+            decidedAt: nowIso,
+          })
+          .where(eq(permissionApprovalSteps.id, currentStep.id));
+
+        const nextStep = sortedSteps.find(
+          (s) => s.stepOrder > currentStep.stepOrder && s.status === 'pendiente'
+        );
+
+        if (!nextStep) {
+          await db
+            .update(permissionRequests)
+            .set({ status: 'aprobada', decidedByName: me.fullName, updatedAt: new Date() })
+            .where(eq(permissionRequests.id, reqId));
+          await db.insert(grantedPermissions).values({
+            id: newId('grant'),
+            requestId: reqId,
+            userUid: reqRow.requesterUid,
+            userName: reqRow.requesterName,
+            userEmail: reqRow.requesterEmail,
+            permissionKey: reqRow.permissionKey,
+            permissionLabel: reqRow.permissionLabel,
+            targetModule: reqRow.targetModule,
+            targetCommissionId: reqRow.targetCommissionId || '',
+            durationType: reqRow.durationType,
+            expiresAt: reqRow.expiresAt || '',
+            active: true,
+            revokedAt: '',
+            revokedByUid: '',
+            revokedByName: '',
+            revocationReason: '',
+          });
+          await createPortalNotification({
+            userUid: reqRow.requesterUid,
+            type: 'permiso_aprobado',
+            title: 'Permiso especial aprobado y activado',
+            message: `Ya tienes activo "${reqRow.permissionLabel}" tras completar las firmas de Mesa Directiva.`,
+            linkModule: 'permisos',
+            relatedId: reqId,
+          });
+        } else {
+          const nextStatus = STEP_TO_REQUEST_STATUS[nextStep.stepOrder] || 'pendiente_secretario';
+          await db
+            .update(permissionRequests)
+            .set({ currentStepOrder: nextStep.stepOrder, status: nextStatus, updatedAt: new Date() })
+            .where(eq(permissionRequests.id, reqId));
+        }
+        processedCount += 1;
+      }
+
+      if (processedCount > 0) {
+        await logServerAudit(
+          me,
+          `Decisión en lote (${decision}): ${processedCount} solicitudes`,
+          'Permisos Especiales',
+          `${processedCount} procesadas · ${errors.length} omitidas`,
+          {
+            severity: decision === 'rechazar' ? 'warning' : 'info',
+            diff: { after: { processedCount, decision, comment } },
+          }
+        );
+      }
+
+      res.json({ ok: true, processedCount, skippedCount: errors.length, errors });
+    } catch (error) {
+      console.error('Batch decision error:', error);
+      res.status(500).json({ error: 'No fue posible procesar la decisión en lote.' });
+    }
+  });
+
   // Delegar paso pendiente cuando el titular está ausente o inactivo (Presidente o VP)
   app.post(
     '/api/permissions/requests/:id/delegate',

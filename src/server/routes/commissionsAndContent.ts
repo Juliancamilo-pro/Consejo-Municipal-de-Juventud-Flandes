@@ -317,15 +317,17 @@ export function registerCommissionsAndContentRoutes(app: express.Express) {
       }
 
       const id = newId('task');
+      const cleanTitle = String(title).trim().slice(0, 180);
       await db.insert(commissionTasks).values({
         id,
         commissionId: cleanCommId,
-        title: String(title).trim().slice(0, 180),
+        title: cleanTitle,
         status: ['pendiente', 'en_curso', 'hecha'].includes(status) ? status : 'pendiente',
         assignedName: String(assignedName || '').trim().slice(0, 120),
         dueDate: String(dueDate || '').trim().slice(0, 40),
         createdByUid: me.uid,
       });
+      await logServerAudit(me, 'Creó tarea de comisión', 'Comisiones', cleanTitle);
       res.json({ id, ok: true });
     } catch (error) {
       console.error('Task create failed:', error);
@@ -424,26 +426,41 @@ export function registerCommissionsAndContentRoutes(app: express.Express) {
         return;
       }
 
-      const { title, type, summary, content, coverUrl, storagePath, commissionId, eventDate, location, status, themeTags } =
-        req.body || {};
+      const {
+        title,
+        type,
+        summary,
+        content,
+        coverUrl,
+        storagePath,
+        commissionId,
+        eventDate,
+        location,
+        status,
+        publishAt,
+        themeTags,
+      } = req.body || {};
       if (!title || !summary || !content) {
         res.status(400).json({ error: 'Completa título, resumen y contenido.' });
         return;
       }
+      const allowedStatuses = ['borrador', 'revision', 'pendiente', 'publicado'];
       const safeStatus =
-        canPublish && ['borrador', 'pendiente', 'publicado'].includes(status)
+        canPublish && allowedStatuses.includes(status)
           ? status
-          : status === 'borrador'
-          ? 'borrador'
+          : status === 'borrador' || status === 'revision'
+          ? status
           : 'pendiente';
+      const safePublishAt = typeof publishAt === 'string' ? publishAt.trim().slice(0, 40) : '';
       const safeThemeTags = Array.isArray(themeTags)
         ? Array.from(new Set(themeTags.map((t) => String(t || '').trim().slice(0, 64)).filter(Boolean))).slice(0, 10)
         : [];
 
       const id = newId('news');
+      const cleanTitle = String(title).trim().slice(0, 180);
       await db.insert(newsEvents).values({
         id,
-        title: String(title).trim().slice(0, 180),
+        title: cleanTitle,
         type: type === 'evento' ? 'evento' : 'noticia',
         summary: String(summary).trim().slice(0, 400),
         content: String(content).trim().slice(0, 5000),
@@ -451,12 +468,14 @@ export function registerCommissionsAndContentRoutes(app: express.Express) {
         storagePath: String(storagePath || '').slice(0, 512),
         commissionId: typeof commissionId === 'string' ? commissionId.trim() : '',
         eventDate: String(eventDate || '').slice(0, 40),
+        publishAt: safePublishAt,
         location: String(location || '').slice(0, 160),
         authorUid: me.uid,
         authorName: me.fullName,
         status: safeStatus,
         themeTags: safeThemeTags,
       });
+      await logServerAudit(me, `Creó publicación (${safeStatus})`, 'Editor del Portal', cleanTitle);
       res.json({ id, ok: true });
     } catch (error) {
       console.error('News create failed:', error);
@@ -495,8 +514,9 @@ export function registerCommissionsAndContentRoutes(app: express.Express) {
       if (typeof body.storagePath === 'string') patch.storagePath = body.storagePath.slice(0, 512);
       if (typeof body.commissionId === 'string') patch.commissionId = body.commissionId.trim();
       if (typeof body.eventDate === 'string') patch.eventDate = body.eventDate.slice(0, 40);
+      if (typeof body.publishAt === 'string') patch.publishAt = body.publishAt.trim().slice(0, 40);
       if (typeof body.location === 'string') patch.location = body.location.slice(0, 160);
-      if (typeof body.status === 'string' && ['borrador', 'pendiente', 'publicado'].includes(body.status)) {
+      if (typeof body.status === 'string' && ['borrador', 'revision', 'pendiente', 'publicado'].includes(body.status)) {
         patch.status = body.status;
       }
       if (Array.isArray(body.themeTags)) {
@@ -505,6 +525,9 @@ export function registerCommissionsAndContentRoutes(app: express.Express) {
         ).slice(0, 10);
       }
       await db.update(newsEvents).set(patch).where(eq(newsEvents.id, id));
+      await logServerAudit(me, 'Actualizó publicación en portal', 'Editor del Portal', String(patch.title || item.title), {
+        diff: { before: { status: item.status }, after: { status: patch.status || item.status } },
+      });
       res.json({ ok: true });
     } catch (error) {
       console.error('News update failed:', error);
@@ -526,6 +549,9 @@ export function registerCommissionsAndContentRoutes(app: express.Express) {
         return;
       }
       await db.delete(newsEvents).where(eq(newsEvents.id, id));
+      await logServerAudit(me, 'Eliminó publicación del portal', 'Editor del Portal', item?.title || id, {
+        severity: 'warning',
+      });
       res.json({ ok: true });
     } catch (error) {
       console.error('News delete failed:', error);
@@ -539,6 +565,7 @@ export function registerCommissionsAndContentRoutes(app: express.Express) {
       const {
         title,
         description,
+        altText,
         mediaType,
         videoSource,
         url,
@@ -564,14 +591,21 @@ export function registerCommissionsAndContentRoutes(app: express.Express) {
         res.status(400).json({ error: 'Título y URL válidos son obligatorios.' });
         return;
       }
+      const cleanAltText = String(altText || '').trim().slice(0, 240);
+      if (!cleanAltText || cleanAltText.length < 3) {
+        res.status(400).json({ error: 'El texto alternativo descriptivo (alt) es obligatorio para accesibilidad.' });
+        return;
+      }
       const safeThemeTags = Array.isArray(themeTags)
         ? Array.from(new Set(themeTags.map((t) => String(t || '').trim().slice(0, 64)).filter(Boolean))).slice(0, 10)
         : [];
       const id = newId('gal');
+      const cleanTitle = String(title).trim().slice(0, 160);
       await db.insert(galleryItems).values({
         id,
-        title: String(title).trim().slice(0, 160),
+        title: cleanTitle,
         description: String(description || '').trim().slice(0, 400),
+        altText: cleanAltText,
         mediaType: mediaType === 'video' ? 'video' : 'image',
         videoSource: ['upload', 'youtube', 'vimeo'].includes(videoSource) ? videoSource : 'upload',
         url: String(url),
@@ -588,6 +622,7 @@ export function registerCommissionsAndContentRoutes(app: express.Express) {
         status: canManage && status === 'archivado' ? 'archivado' : canManage ? 'publicado' : 'archivado',
         themeTags: safeThemeTags,
       });
+      await logServerAudit(me, 'Publicó elemento en galería', 'Editor del Portal', cleanTitle);
       res.json({ id, ok: true });
     } catch (error) {
       console.error('Gallery create failed:', error);
@@ -642,6 +677,9 @@ export function registerCommissionsAndContentRoutes(app: express.Express) {
       }
       if (typeof body.description === 'string') {
         patch.description = body.description.trim().slice(0, 400);
+      }
+      if (typeof body.altText === 'string' && body.altText.trim().length >= 3) {
+        patch.altText = body.altText.trim().slice(0, 240);
       }
       if (typeof body.commissionId === 'string') {
         patch.commissionId = body.commissionId.trim();

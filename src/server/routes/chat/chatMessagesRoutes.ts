@@ -1764,6 +1764,11 @@ export function registerChatMessagesRoutes(app: express.Express) {
         departamental: 'Gestión Departamental',
         plan_trabajo: 'Plan de Trabajo',
         certificado: 'Certificación CMJ',
+        sesion: 'Sesión CMJ',
+        acta: 'Acta Oficial',
+        votacion: 'Votación CMJ',
+        permiso: 'Permisos Especiales',
+        comision: 'Comisión CMJ',
       };
       const sourceLabel = typeLabelMap[entityType] || 'Portal CMJ';
       const bodyText = [

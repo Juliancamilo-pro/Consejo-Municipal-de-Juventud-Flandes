@@ -65,6 +65,99 @@ import {
 import { bootstrapInitialRoleTermsIfEmpty } from '../services/roleTransitions.ts';
 import type { RoleLabel } from '../../types/cmj.ts';
 
+const MESA_UNIQUE_ROLES: RoleLabel[] = ['Presidente', 'Vicepresidente', 'Secretario'];
+
+async function findActiveMesaHolder(roleLabel: RoleLabel, excludeUid?: string) {
+  if (!MESA_UNIQUE_ROLES.includes(roleLabel)) return null;
+  const rows = await db
+    .select({ uid: users.uid, email: users.email, roleLabel: users.roleLabel })
+    .from(users)
+    .where(and(eq(users.roleLabel, roleLabel), eq(users.active, true)));
+  const conflict = rows.find(
+    (u) => u.uid !== INITIAL_PRESIDENT_BOOTSTRAP_UID && (!excludeUid || u.uid !== excludeUid)
+  );
+  if (!conflict) return null;
+  const [pub] = await db
+    .select({ fullName: publicCouncilors.fullName })
+    .from(publicCouncilors)
+    .where(eq(publicCouncilors.uid, conflict.uid))
+    .limit(1);
+  return {
+    uid: conflict.uid,
+    email: conflict.email,
+    fullName: pub?.fullName || conflict.email.split('@')[0],
+  };
+}
+
+async function demoteExistingMesaHolder(
+  holder: { uid: string; email: string; fullName: string },
+  roleLabel: RoleLabel,
+  me: NonNullable<AuthedRequest['authUser']>,
+  newHolderName: string
+) {
+  const nowIso = new Date().toISOString();
+  await Promise.all([
+    db
+      .update(users)
+      .set({
+        roleLabel: 'Consejero',
+        accessTier: 'tier_4_member',
+        updatedAt: new Date(),
+      })
+      .where(eq(users.uid, holder.uid)),
+    db
+      .update(allowedAccounts)
+      .set({
+        roleLabel: 'Consejero',
+        accessTier: 'tier_4_member',
+        updatedAt: new Date(),
+      })
+      .where(eq(allowedAccounts.emailHash, hashEmail(holder.email))),
+    db
+      .update(publicCouncilors)
+      .set({
+        roleLabel: 'Consejero',
+        displayOrder: roleDefaultDisplayOrder('Consejero'),
+        updatedAt: new Date(),
+      })
+      .where(eq(publicCouncilors.uid, holder.uid)),
+    db
+      .update(roleTerms)
+      .set({
+        status: 'finalizado',
+        endDate: nowIso,
+        handoverNotes: `Relevado en ${roleLabel} por ${newHolderName}.`,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(roleTerms.councilorUid, holder.uid),
+          eq(roleTerms.roleLabel, roleLabel),
+          eq(roleTerms.status, 'vigente')
+        )
+      ),
+    db.insert(roleChangeHistory).values({
+      id: newId('rolehist'),
+      targetUid: holder.uid,
+      targetName: holder.fullName,
+      previousRole: roleLabel,
+      newRole: 'Consejero',
+      actorUid: me.uid,
+      actorName: me.fullName,
+      reason: `Relevo de Mesa Directiva (${roleLabel} → ${newHolderName})`,
+    }),
+    createPortalNotification({
+      userUid: holder.uid,
+      type: 'general',
+      title: `Relevo en ${roleLabel}`,
+      message: `${me.fullName} designó a ${newHolderName} como nuevo(a) ${roleLabel}. Tu perfil continúa activo como Consejero.`,
+      linkModule: 'usuarios',
+      relatedId: holder.uid,
+    }),
+  ]);
+  await syncUserChatMemberships(holder.uid);
+}
+
 const DANGEROUS_EXTENSIONS = new Set([
   '.exe',
   '.bat',
@@ -532,6 +625,18 @@ export function registerMediaAndUsersRoutes(app: express.Express) {
       const [existingUser] = await db.select().from(users).where(eq(users.email, cleanEmail)).limit(1);
 
       const uid = existingUser?.uid || newId('uid');
+      const existingHolder = await findActiveMesaHolder(validRole, uid);
+      if (existingHolder) {
+        if (req.body?.replaceExistingRole !== true) {
+          res.status(409).json({
+            error: `Ya existe un titular activo para ${validRole} (${existingHolder.fullName}). Marca "Relevar titular actual" para confirmar la transición de Mesa Directiva.`,
+            code: 'MESA_ROLE_OCCUPIED',
+            existingHolderName: existingHolder.fullName,
+          });
+          return;
+        }
+        await demoteExistingMesaHolder(existingHolder, validRole, req.authUser!, cleanName);
+      }
 
       await db
         .insert(allowedAccounts)
@@ -737,11 +842,16 @@ export function registerMediaAndUsersRoutes(app: express.Express) {
       let importedPresidentName = '';
       let importedPresidentUid = '';
       let imported = 0;
+      const skipped: Array<{ row: number; reason: string }> = [];
 
-      for (const row of items.slice(0, 100)) {
+      for (let idx = 0; idx < items.slice(0, 100).length; idx++) {
+        const row = items[idx];
         const cleanEmail = String(row.email || '').trim().toLowerCase();
         const cleanName = String(row.fullName || '').trim();
-        if (!cleanEmail || !cleanEmail.includes('@') || !cleanName) continue;
+        if (!cleanEmail || !cleanEmail.includes('@') || !cleanName) {
+          skipped.push({ row: idx + 1, reason: 'Correo inválido o nombre vacío' });
+          continue;
+        }
 
         let validRole: RoleLabel = [
           'Presidente',
@@ -921,9 +1031,19 @@ export function registerMediaAndUsersRoutes(app: express.Express) {
       if (imported > 0) {
         await ensureDefaultChatRoomsAndBackfill(true);
         await bootstrapInitialRoleTermsIfEmpty();
+        await logServerAudit(
+          me,
+          `Importó ${imported} consejeros en lote`,
+          'Usuarios y Mesa',
+          `${imported} importados · ${skipped.length} omitidos`,
+          {
+            severity: 'info',
+            diff: { after: { imported, skippedCount: skipped.length } },
+          }
+        );
       }
 
-      res.json({ imported, ok: true });
+      res.json({ imported, skippedCount: skipped.length, skipped, ok: true });
     } catch (error) {
       console.error('Bulk import failed:', error);
       res.status(500).json({ error: 'Error al importar lote de consejeros.' });
@@ -1109,6 +1229,24 @@ export function registerMediaAndUsersRoutes(app: express.Express) {
               return;
             }
           }
+          const existingHolder = await findActiveMesaHolder(validRole, targetUid);
+          if (existingHolder) {
+            if (body.replaceExistingRole !== true) {
+              res.status(409).json({
+                error: `Ya existe un titular activo para ${validRole} (${existingHolder.fullName}). Marca "Relevar titular actual" para realizar la transición.`,
+                code: 'MESA_ROLE_OCCUPIED',
+                existingHolderName: existingHolder.fullName,
+              });
+              return;
+            }
+            await demoteExistingMesaHolder(
+              existingHolder,
+              validRole,
+              me,
+              (pubPatch.fullName as string) || existingPub?.fullName || existingUser?.email || validRole
+            );
+          }
+
           const tier = roleLabelToAccessTier(validRole);
           pubPatch.roleLabel = validRole;
           pubPatch.displayOrder = roleDefaultDisplayOrder(validRole);
@@ -1133,7 +1271,14 @@ export function registerMediaAndUsersRoutes(app: express.Express) {
               me,
               `Cambió cargo de ${existingUser.roleLabel} a ${validRole}`,
               'Usuarios y Mesa',
-              existingPub?.fullName || existingUser.email
+              existingPub?.fullName || existingUser.email,
+              {
+                severity: MESA_UNIQUE_ROLES.includes(validRole) ? 'warning' : 'info',
+                diff: {
+                  before: { roleLabel: existingUser.roleLabel },
+                  after: { roleLabel: validRole, reason: body.roleChangeReason || '' },
+                },
+              }
             );
           }
         }
@@ -1195,9 +1340,20 @@ export function registerMediaAndUsersRoutes(app: express.Express) {
           sendPermissionDenied(res, 'usuarios.asignar_presidencia');
           return;
         }
+
+        const suspReason = typeof body.suspensionReason === 'string' ? body.suspensionReason.trim().slice(0, 400) : '';
+        if (!body.active && (existingUser?.active ?? true) && suspReason.length < 5) {
+          res.status(400).json({
+            error: 'Debes indicar el motivo de la suspensión o desactivación (mínimo 5 caracteres).',
+          });
+          return;
+        }
+
         pubPatch.active = body.active;
         userPatch.active = body.active;
         allowPatch.active = body.active;
+        pubPatch.suspensionReason = body.active ? '' : suspReason;
+        userPatch.suspensionReason = body.active ? '' : suspReason;
         shouldUpdateAllow = true;
 
         // Si se desactiva el usuario, revocar automáticamente cualquier coordinación de comisión y permisos especiales
@@ -1213,14 +1369,32 @@ export function registerMediaAndUsersRoutes(app: express.Express) {
               revokedAt: new Date().toISOString(),
               revokedByUid: me.uid,
               revokedByName: me.fullName,
-              revocationReason: 'Cuenta suspendida en el directorio institucional.',
+              revocationReason: `Cuenta suspendida: ${suspReason}`,
             })
             .where(and(eq(grantedPermissions.userUid, targetUid), eq(grantedPermissions.active, true)));
           await logServerAudit(
             me,
             'Suspendió cuenta y revocó coordinación/permisos especiales',
             'Usuarios y Mesa',
-            existingPub?.fullName || existingUser?.email || targetUid
+            existingPub?.fullName || existingUser?.email || targetUid,
+            {
+              severity: 'warning',
+              diff: {
+                before: { active: true },
+                after: { active: false, suspensionReason: suspReason },
+              },
+            }
+          );
+        } else {
+          await logServerAudit(
+            me,
+            'Reactivó cuenta de consejero',
+            'Usuarios y Mesa',
+            existingPub?.fullName || existingUser?.email || targetUid,
+            {
+              severity: 'info',
+              diff: { before: { active: false }, after: { active: true } },
+            }
           );
         }
       }
@@ -1473,7 +1647,8 @@ export function registerMediaAndUsersRoutes(app: express.Express) {
         req.authUser!,
         'Eliminó cuenta del directorio',
         'Usuarios y Mesa',
-        existingUser?.email || targetUid
+        existingUser?.email || targetUid,
+        { severity: 'critical' }
       );
 
       res.json({ ok: true });

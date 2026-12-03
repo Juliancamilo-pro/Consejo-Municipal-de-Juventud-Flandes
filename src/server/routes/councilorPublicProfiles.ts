@@ -23,6 +23,11 @@ import {
 import { formatTermYearsLabel } from '../../lib/roleTerms.ts';
 import { getRuntimeSessionSecret, sha256Hex } from '../security.ts';
 import {
+  type ActorAuthedRequest,
+  requireCitizenOrCouncilor,
+  resolveAuthenticatedActor,
+} from '../middleware/actorAuth.ts';
+import {
   type AuthedRequest,
   isSafeUrl,
   logServerAudit,
@@ -63,32 +68,25 @@ function getClientIp(req: express.Request): string {
 }
 
 export async function resolveHeartContext(req: express.Request): Promise<{
-  voterKey: string;
+  voterKey: string | null;
   authUid: string | null;
+  actorType: 'councilor' | 'citizen' | null;
+  isAuthenticated: boolean;
 }> {
-  let authUid: string | null = null;
-  try {
-    const authUser = await resolveAuthUser(req);
-    if (authUser?.uid) {
-      authUid = authUser.uid;
-    }
-  } catch {
-    authUid = null;
-  }
-
-  if (authUid) {
+  const { actor } = await resolveAuthenticatedActor(req);
+  if (actor) {
     return {
-      voterKey: `uid:${authUid}`,
-      authUid,
+      voterKey: actor.voterKey,
+      authUid: actor.actorUid,
+      actorType: actor.actorType,
+      isAuthenticated: true,
     };
   }
-
-  const ip = getClientIp(req);
-  const ua = String(req.headers['user-agent'] || 'unknown').slice(0, 180);
-  const anonDigest = sha256Hex(`${getRuntimeSessionSecret()}:heart:${ip}:${ua}`);
   return {
-    voterKey: `anon:${anonDigest}`,
+    voterKey: null,
     authUid: null,
+    actorType: null,
+    isAuthenticated: false,
   };
 }
 
@@ -233,7 +231,7 @@ export function registerCouncilorPublicProfileRoutes(app: express.Express) {
         return;
       }
 
-      const [{ voterKey, authUid }, authUser] = await Promise.all([
+      const [{ voterKey, authUid, actorType, isAuthenticated }, authUser] = await Promise.all([
         resolveHeartContext(req),
         resolveAuthUser(req).catch(() => null),
       ]);
@@ -285,16 +283,18 @@ export function registerCouncilorPublicProfileRoutes(app: express.Express) {
           .select({ count: sql<number>`count(*)::int` })
           .from(councilorHearts)
           .where(eq(councilorHearts.councilorUid, target.uid)),
-        db
-          .select({ id: councilorHearts.id })
-          .from(councilorHearts)
-          .where(
-            and(
-              eq(councilorHearts.councilorUid, target.uid),
-              eq(councilorHearts.voterKey, voterKey)
-            )
-          )
-          .limit(1),
+        voterKey
+          ? db
+              .select({ id: councilorHearts.id })
+              .from(councilorHearts)
+              .where(
+                and(
+                  eq(councilorHearts.councilorUid, target.uid),
+                  eq(councilorHearts.voterKey, voterKey)
+                )
+              )
+              .limit(1)
+          : Promise.resolve([]),
         db
           .select()
           .from(roleTerms)
@@ -496,7 +496,7 @@ export function registerCouncilorPublicProfileRoutes(app: express.Express) {
         hearts: {
           count: Number(heartCountRows[0]?.count || 0),
           viewerHasHearted: myHeartRows.length > 0,
-          canHeart: authUid !== target.uid,
+          canHeart: Boolean(isAuthenticated) && !(actorType === 'councilor' && authUid === target.uid),
         },
         certificates: certificateRows.map((c) => ({
           ...c,
@@ -515,73 +515,77 @@ export function registerCouncilorPublicProfileRoutes(app: express.Express) {
     }
   });
 
-  app.post('/api/public/councilors/:uid/heart', async (req, res) => {
-    try {
-      const allowed = await checkPublicRateLimit(req, 'pub_heart', 30);
-      if (!allowed) {
-        res.status(429).json({
-          error: 'Has enviado muchos apoyos seguidos. Espera un momento e intenta nuevamente.',
-        });
-        return;
-      }
+  app.post(
+    '/api/public/councilors/:uid/heart',
+    requireCitizenOrCouncilor,
+    async (req: ActorAuthedRequest, res) => {
+      try {
+        const allowed = await checkPublicRateLimit(req, 'pub_heart', 30);
+        if (!allowed) {
+          res.status(429).json({
+            error: 'Has enviado muchos apoyos seguidos. Espera un momento e intenta nuevamente.',
+          });
+          return;
+        }
 
-      const target = await findActiveCouncilor(req.params.uid);
-      if (!target) {
-        res.status(404).json({ error: 'Consejero no encontrado o inactivo.' });
-        return;
-      }
+        const target = await findActiveCouncilor(req.params.uid);
+        if (!target) {
+          res.status(404).json({ error: 'Consejero no encontrado o inactivo.' });
+          return;
+        }
 
-      const { voterKey, authUid } = await resolveHeartContext(req);
-      if (authUid && authUid === target.uid) {
-        res.status(400).json({
-          error: 'No puedes enviarte un corazón de apoyo a ti mismo.',
-        });
-        return;
-      }
+        const actor = req.actor!;
+        if (actor.actorType === 'councilor' && actor.actorUid === target.uid) {
+          res.status(400).json({
+            error: 'No puedes enviarte un corazón de apoyo a ti mismo.',
+          });
+          return;
+        }
 
-      const [existing] = await db
-        .select({ id: councilorHearts.id })
-        .from(councilorHearts)
-        .where(
-          and(
-            eq(councilorHearts.councilorUid, target.uid),
-            eq(councilorHearts.voterKey, voterKey)
+        const [existing] = await db
+          .select({ id: councilorHearts.id })
+          .from(councilorHearts)
+          .where(
+            and(
+              eq(councilorHearts.councilorUid, target.uid),
+              eq(councilorHearts.voterKey, actor.voterKey)
+            )
           )
-        )
-        .limit(1);
+          .limit(1);
 
-      let hearted = false;
-      if (existing) {
-        await db.delete(councilorHearts).where(eq(councilorHearts.id, existing.id));
-        hearted = false;
-      } else {
-        await db
-          .insert(councilorHearts)
-          .values({
-            id: newId('heart'),
-            councilorUid: target.uid,
-            voterKey,
-          })
-          .onConflictDoNothing();
-        hearted = true;
+        let hearted = false;
+        if (existing) {
+          await db.delete(councilorHearts).where(eq(councilorHearts.id, existing.id));
+          hearted = false;
+        } else {
+          await db
+            .insert(councilorHearts)
+            .values({
+              id: newId('heart'),
+              councilorUid: target.uid,
+              voterKey: actor.voterKey,
+            })
+            .onConflictDoNothing();
+          hearted = true;
+        }
+
+        const [countRow] = await db
+          .select({ count: sql<number>`count(*)::int` })
+          .from(councilorHearts)
+          .where(eq(councilorHearts.councilorUid, target.uid));
+
+        res.json({
+          ok: true,
+          councilorUid: target.uid,
+          hearted,
+          count: Number(countRow?.count || 0),
+        });
+      } catch (error) {
+        console.error('Heart toggle failed:', error);
+        res.status(500).json({ error: 'No se pudo registrar tu apoyo ciudadano.' });
       }
-
-      const [countRow] = await db
-        .select({ count: sql<number>`count(*)::int` })
-        .from(councilorHearts)
-        .where(eq(councilorHearts.councilorUid, target.uid));
-
-      res.json({
-        ok: true,
-        councilorUid: target.uid,
-        hearted,
-        count: Number(countRow?.count || 0),
-      });
-    } catch (error) {
-      console.error('Heart toggle failed:', error);
-      res.status(500).json({ error: 'No se pudo registrar tu apoyo ciudadano.' });
     }
-  });
+  );
 
   // Rutas autenticadas para que el consejero (o Mesa Directiva con usuarios.editar) gestione sus propios logros y metas
   app.post('/api/councilors/:uid/achievements', requireAuth, async (req: AuthedRequest, res) => {

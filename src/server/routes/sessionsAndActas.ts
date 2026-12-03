@@ -954,6 +954,7 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
         publicPublishAt: '',
         publicPublishedAt: '',
         redactSensitive: Boolean(body.redactSensitive),
+        allowComments: body.allowComments !== false,
         scannedPdfUrl: '',
         scannedPdfName: '',
         aiGeneratedSections: [],
@@ -1184,9 +1185,10 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
       if (
         body.publicVisibility !== undefined ||
         body.publicPublishAt !== undefined ||
-        body.redactSensitive !== undefined
+        body.redactSensitive !== undefined ||
+        body.allowComments !== undefined
       ) {
-        if (!canApprove) {
+        if (!canApprove && !(canEdit && body.allowComments !== undefined && body.publicVisibility === undefined && body.publicPublishAt === undefined && body.redactSensitive === undefined)) {
           sendPermissionDenied(
             res,
             'actas.aprobar',
@@ -1213,6 +1215,11 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
         if (typeof body.redactSensitive === 'boolean') {
           patch.redactSensitive = body.redactSensitive;
           changedFields.push('proteccion_datos');
+        }
+        if (typeof body.allowComments === 'boolean') {
+          patch.allowComments = body.allowComments;
+          actions.push(body.allowComments ? 'Habilitó comentarios públicos' : 'Deshabilitó comentarios públicos');
+          changedFields.push('comentarios_publicos');
         }
       }
 

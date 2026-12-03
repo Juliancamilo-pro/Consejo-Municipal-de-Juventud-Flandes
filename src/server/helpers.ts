@@ -1,9 +1,12 @@
 import crypto from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
-import { and, desc, eq } from 'drizzle-orm';
-import { db, ensureDatabaseTables } from '../db/index.ts';
 import {
+  actaComments,
+  actaHearts,
   actas,
+  actaViews,
+  agendaEvents,
+  agendaRsvps,
   allowedAccounts,
   attendanceHistory,
   attendanceRecords,
@@ -45,6 +48,7 @@ import {
   votes,
   workPlans,
 } from '../db/schema.ts';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { resolveActiveThemeForDate } from '../lib/festiveThemes.ts';
 import type { CustomFestiveTheme, DocumentAccessScope, ThemeScheduleEntry } from '../types/cmj.ts';
 import { syncElectionsAndTransitionsIfNeeded } from './services/roleTransitions.ts';
@@ -69,6 +73,9 @@ import {
   resolveEffectivePermissions,
 } from '../lib/permissions.ts';
 import type {
+  ActaEngagementSummary,
+  AuditDiffSnapshot,
+  AuditSeverity,
   GrantedPermission,
   MajorityType,
   PermissionKey,
@@ -488,25 +495,149 @@ export function requireLeader(req: AuthedRequest, res: Response, next: NextFunct
   next();
 }
 
+export function computeAuditEntryHash(input: {
+  prevHash: string;
+  id: string;
+  actorUid: string;
+  actorName: string;
+  actorRoleLabel: string;
+  action: string;
+  module: string;
+  targetTitle: string;
+  severity: AuditSeverity;
+  diffJson?: AuditDiffSnapshot | null;
+}): string {
+  return crypto
+    .createHash('sha256')
+    .update(
+      JSON.stringify({
+        prevHash: input.prevHash || 'GENESIS',
+        id: input.id,
+        actorUid: input.actorUid,
+        actorName: input.actorName,
+        actorRoleLabel: input.actorRoleLabel,
+        action: input.action,
+        module: input.module,
+        targetTitle: input.targetTitle,
+        severity: input.severity || 'info',
+        diffJson: input.diffJson || null,
+      })
+    )
+    .digest('hex');
+}
+
 export async function logServerAudit(
   actor: Pick<AuthedUser, 'uid' | 'fullName' | 'roleLabel'>,
   action: string,
   module: string,
-  targetTitle: string
+  targetTitle: string,
+  options?: {
+    severity?: AuditSeverity;
+    diff?: AuditDiffSnapshot;
+  }
 ) {
   try {
-    await db.insert(auditLogs).values({
-      id: newId('audit'),
+    const id = newId('audit');
+    const cleanAction = action.slice(0, 180);
+    const cleanModule = module.slice(0, 80);
+    const cleanTarget = targetTitle.slice(0, 180);
+    const severity: AuditSeverity =
+      options?.severity === 'warning' || options?.severity === 'critical' ? options.severity : 'info';
+    const diffJson: AuditDiffSnapshot | null = options?.diff || null;
+
+    const [latest] = await db
+      .select({ entryHash: auditLogs.entryHash })
+      .from(auditLogs)
+      .orderBy(desc(auditLogs.createdAt))
+      .limit(1);
+    const prevHash = latest?.entryHash || 'GENESIS';
+    const entryHash = computeAuditEntryHash({
+      prevHash,
+      id,
       actorUid: actor.uid,
       actorName: actor.fullName,
       actorRoleLabel: actor.roleLabel,
-      action: action.slice(0, 180),
-      module: module.slice(0, 80),
-      targetTitle: targetTitle.slice(0, 180),
+      action: cleanAction,
+      module: cleanModule,
+      targetTitle: cleanTarget,
+      severity,
+      diffJson,
+    });
+
+    await db.insert(auditLogs).values({
+      id,
+      actorUid: actor.uid,
+      actorName: actor.fullName,
+      actorRoleLabel: actor.roleLabel,
+      action: cleanAction,
+      module: cleanModule,
+      targetTitle: cleanTarget,
+      severity,
+      diffJson,
+      prevHash,
+      entryHash,
     });
   } catch (err) {
     console.error('Server audit log error:', err);
   }
+}
+
+export async function computeActaEngagementSummaries(
+  actaIds: string[],
+  viewerVoterKey?: string | null,
+  canInteract = false,
+  viewerActorType?: 'councilor' | 'citizen'
+): Promise<Record<string, ActaEngagementSummary>> {
+  const result: Record<string, ActaEngagementSummary> = {};
+  if (!actaIds.length) return result;
+
+  const [viewCounts, heartCounts, commentCounts, myHearts, allowRows] = await Promise.all([
+    db
+      .select({ actaId: actaViews.actaId, count: sql<number>`count(*)::int` })
+      .from(actaViews)
+      .where(inArray(actaViews.actaId, actaIds))
+      .groupBy(actaViews.actaId),
+    db
+      .select({ actaId: actaHearts.actaId, count: sql<number>`count(*)::int` })
+      .from(actaHearts)
+      .where(inArray(actaHearts.actaId, actaIds))
+      .groupBy(actaHearts.actaId),
+    db
+      .select({ actaId: actaComments.actaId, count: sql<number>`count(*)::int` })
+      .from(actaComments)
+      .where(and(inArray(actaComments.actaId, actaIds), eq(actaComments.status, 'visible')))
+      .groupBy(actaComments.actaId),
+    viewerVoterKey
+      ? db
+          .select({ actaId: actaHearts.actaId })
+          .from(actaHearts)
+          .where(and(inArray(actaHearts.actaId, actaIds), eq(actaHearts.voterKey, viewerVoterKey)))
+      : Promise.resolve([]),
+    db
+      .select({ id: actas.id, allowComments: actas.allowComments })
+      .from(actas)
+      .where(inArray(actas.id, actaIds)),
+  ]);
+
+  const vMap = new Map(viewCounts.map((r) => [r.actaId, Number(r.count || 0)]));
+  const hMap = new Map(heartCounts.map((r) => [r.actaId, Number(r.count || 0)]));
+  const cMap = new Map(commentCounts.map((r) => [r.actaId, Number(r.count || 0)]));
+  const myHeartSet = new Set(myHearts.map((r) => r.actaId));
+  const allowMap = new Map(allowRows.map((r) => [r.id, r.allowComments !== false]));
+
+  for (const id of actaIds) {
+    result[id] = {
+      actaId: id,
+      views: vMap.get(id) || 0,
+      hearts: hMap.get(id) || 0,
+      commentsCount: cMap.get(id) || 0,
+      viewerHasHearted: myHeartSet.has(id),
+      canInteract,
+      viewerActorType,
+      allowComments: allowMap.get(id) ?? true,
+    };
+  }
+  return result;
 }
 
 export async function createPortalNotification(input: {
@@ -1004,6 +1135,8 @@ export async function buildPrivatePayload(user: AuthedUser) {
     spreadsheetRows,
     issuedLetterRows,
     docShareRows,
+    agendaEventRows,
+    agendaRsvpRows,
   ] = await Promise.all([
     canViewUsers || isApproverOrLeader
       ? db.select().from(grantedPermissions).orderBy(desc(grantedPermissions.grantedAt))
@@ -1038,7 +1171,16 @@ export async function buildPrivatePayload(user: AuthedUser) {
     db.select().from(spreadsheets).orderBy(desc(spreadsheets.updatedAt)),
     db.select().from(issuedLetters).orderBy(desc(issuedLetters.createdAt)).limit(200),
     db.select().from(documentShares).orderBy(desc(documentShares.createdAt)).limit(200),
+    db.select().from(agendaEvents).orderBy(desc(agendaEvents.dateIso)),
+    db.select().from(agendaRsvps),
   ]);
+
+  const actaEngagementMap = await computeActaEngagementSummaries(
+    actaRows.map((a) => a.id),
+    `uid:${user.uid}`,
+    true,
+    'councilor'
+  );
 
   const visibleDocuments = docRows.filter((doc) => {
     if (isLeadershipTier(user.accessTier) || doc.uploadedByUid === user.uid) return true;
@@ -1142,6 +1284,7 @@ export async function buildPrivatePayload(user: AuthedUser) {
       roleLabel: u.roleLabel,
       commissionId: u.commissionId,
       active: u.active,
+      suspensionReason: u.suspensionReason || '',
       verificado: Boolean(u.verificado),
       verificadoAt: u.verificadoAt || '',
       cargoDeclarado: u.cargoDeclarado || '',
@@ -1168,6 +1311,9 @@ export async function buildPrivatePayload(user: AuthedUser) {
     attendanceHistory: attendanceHistoryRows,
     sessionAgendaProposals: agendaPropRows,
     actas: actaRows,
+    actaEngagementMap,
+    agendaEvents: agendaEventRows,
+    agendaRsvps: agendaRsvpRows,
     votes: voteRows.map((v) =>
       v.voteMode === 'secreto' ? { ...v, nominalBallots: {} } : v
     ),

@@ -27,6 +27,7 @@ import { isBuiltinThemeId } from '../../lib/festiveThemes.ts';
 import { isLeadershipTier } from '../security.ts';
 import {
   type AuthedRequest,
+  computeAuditEntryHash,
   createPortalNotification,
   ensureMinimalStructure,
   isSafeUrl,
@@ -41,6 +42,8 @@ import {
 import type {
   AnnouncementAudienceType,
   AnnouncementPriority,
+  AuditDiffSnapshot,
+  AuditSeverity,
   DocumentAccessScope,
   DocumentLinkedEntityType,
   DocumentStatus,
@@ -2157,21 +2160,81 @@ export function registerDocumentsAndPortalRoutes(app: express.Express) {
 
   app.post('/api/audit', requireAuth, async (req: AuthedRequest, res) => {
     try {
-      const { action, module, targetTitle } = req.body || {};
-      const id = newId('audit');
-      await db.insert(auditLogs).values({
-        id,
-        actorUid: req.authUser!.uid,
-        actorName: req.authUser!.fullName,
-        actorRoleLabel: req.authUser!.roleLabel,
-        action: String(action || '').slice(0, 180),
-        module: String(module || '').slice(0, 80),
-        targetTitle: String(targetTitle || '').slice(0, 180),
+      const { action, module, targetTitle, severity, diffJson } = req.body || {};
+      const cleanAction = String(action || '').slice(0, 180);
+      const cleanModule = String(module || '').slice(0, 80);
+      const cleanTarget = String(targetTitle || '').slice(0, 180);
+      const safeSeverity: AuditSeverity =
+        severity === 'warning' || severity === 'critical' ? severity : 'info';
+      const safeDiff: AuditDiffSnapshot | null =
+        diffJson && typeof diffJson === 'object' ? (diffJson as AuditDiffSnapshot) : null;
+
+      await logServerAudit(req.authUser!, cleanAction, cleanModule, cleanTarget, {
+        severity: safeSeverity,
+        diff: safeDiff || undefined,
       });
-      res.json({ id, ok: true });
+      res.json({ ok: true });
     } catch (error) {
       console.error('Audit log insert failed:', error);
       res.status(500).json({ error: 'No fue posible registrar auditoría.' });
     }
   });
+
+  app.get(
+    '/api/audit/verify',
+    requireAuth,
+    requirePermission('auditoria.ver'),
+    async (_req: AuthedRequest, res) => {
+      try {
+        const rows = await db.select().from(auditLogs).orderBy(auditLogs.createdAt);
+        let chainedCount = 0;
+        let legacyCount = 0;
+        const brokenIds: string[] = [];
+        let lastChainedHash: string | null = null;
+
+        for (const row of rows) {
+          if (!row.entryHash) {
+            legacyCount += 1;
+            continue;
+          }
+          chainedCount += 1;
+          const expectedPrev = lastChainedHash || row.prevHash || 'GENESIS';
+          if (lastChainedHash && row.prevHash !== expectedPrev) {
+            brokenIds.push(row.id);
+          } else {
+            const recomputed = computeAuditEntryHash({
+              prevHash: row.prevHash || 'GENESIS',
+              id: row.id,
+              actorUid: row.actorUid,
+              actorName: row.actorName,
+              actorRoleLabel: row.actorRoleLabel,
+              action: row.action,
+              module: row.module,
+              targetTitle: row.targetTitle,
+              severity: (row.severity as AuditSeverity) || 'info',
+              diffJson: (row.diffJson as AuditDiffSnapshot | null) || null,
+            });
+            if (recomputed !== row.entryHash) {
+              brokenIds.push(row.id);
+            }
+          }
+          lastChainedHash = row.entryHash;
+        }
+
+        res.json({
+          ok: true,
+          totalLogs: rows.length,
+          chainedCount,
+          legacyCount,
+          validChain: brokenIds.length === 0,
+          brokenIds,
+          latestHash: lastChainedHash || null,
+          checkedAt: new Date().toISOString(),
+        });
+      } catch (error) {
+        console.error('Audit verify failed:', error);
+        res.status(500).json({ error: 'No fue posible verificar la cadena de auditoría.' });
+      }
+    }
+  );
 }
