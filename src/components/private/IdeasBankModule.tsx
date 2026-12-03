@@ -1,8 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { FileSpreadsheet, Lightbulb, Plus } from 'lucide-react';
+import { Lightbulb, Plus } from 'lucide-react';
 import { ApiRequestError, apiRequest } from '../../lib/apiClient';
-import { exportStyledWorkbook } from '../../lib/excelExport';
-import { buildCleanExportFileName } from '../../lib/exportSignatures';
 import type {
   AccessTier,
   Commission,
@@ -13,6 +11,7 @@ import type {
   RoleLabel,
   RoleTerm,
 } from '../../types/cmj';
+import { ExportMenu } from '../export/ExportMenu';
 import { useToast } from '../ToastProvider';
 import { EmptyState } from '../ui/AnimatedPrimitives';
 import { ConfirmDialog, DataToolbar, PaginationBar } from '../ui/DataTableUI';
@@ -33,6 +32,7 @@ export function IdeasBankModule({
   sessions = [],
   publicCouncilors = [],
   roleTerms = [],
+  onOpenSpreadsheets,
 }: {
   uid: string;
   actorName: string;
@@ -43,6 +43,7 @@ export function IdeasBankModule({
   sessions?: CouncilSession[];
   publicCouncilors?: PublicCouncilor[];
   roleTerms?: RoleTerm[];
+  onOpenSpreadsheets?: () => void;
 }) {
   const { showToast } = useToast();
   const { can } = usePermissions();
@@ -57,7 +58,6 @@ export function IdeasBankModule({
   const [sortBy, setSortBy] = useState<'recent' | 'votes'>('recent');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(6);
-  const [exporting, setExporting] = useState(false);
 
   const [formOpen, setFormOpen] = useState(false);
   const [editingIdea, setEditingIdea] = useState<IdeaItem | null>(null);
@@ -104,70 +104,51 @@ export function IdeasBankModule({
   const safePage = Math.min(page, totalPages);
   const pagedIdeas = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
 
-  const handleExportExcel = async () => {
-    if (filtered.length === 0) {
-      showToast('No hay ideas en el filtro actual para exportar', 'info');
-      return;
-    }
-    setExporting(true);
-    try {
-      await exportStyledWorkbook({
-        fileName: buildCleanExportFileName('Banco-Ideas', 'xlsx'),
-        reportTitle: 'Banco Colaborativo de Ideas e Iniciativas Juveniles',
-        moduleName: 'Banco de Ideas',
-        generatedBy: actorName,
-        signatures: {
-          scope: commissionFilter !== 'all' ? 'commission' : 'cmj',
-          commissionId: commissionFilter !== 'all' ? commissionFilter : undefined,
-          roleTerms,
-          publicCouncilors,
-          commissions,
-        },
-        sheets: [
-          {
-            name: 'Iniciativas',
-            title: 'Listado de Iniciativas Juveniles',
-            kpis: [
-              { label: 'Total ideas', value: filtered.length },
-              {
-                label: 'Aprobadas / en curso',
-                value: filtered.filter((i) =>
-                  ['aprobada', 'en_ejecucion', 'completada'].includes(i.status)
-                ).length,
-              },
-            ],
-            columns: [
-              { key: 'titulo', header: 'Iniciativa', type: 'text', minWidth: 24, maxWidth: 40, wrap: true },
-              { key: 'categoria', header: 'Categoría', type: 'text', minWidth: 16, maxWidth: 22 },
-              { key: 'comision', header: 'Comisión', type: 'text', minWidth: 20, maxWidth: 32 },
-              { key: 'estado', header: 'Estado', type: 'text', minWidth: 14, maxWidth: 18, align: 'center' },
-              { key: 'apoyos', header: 'Apoyos', type: 'integer', minWidth: 10, maxWidth: 12 },
-              { key: 'comentarios', header: 'Comentarios', type: 'integer', minWidth: 12, maxWidth: 14 },
-              { key: 'autor', header: 'Autor(a)', type: 'text', minWidth: 18, maxWidth: 28 },
-              { key: 'portal', header: 'Visible Portal', type: 'text', minWidth: 12, maxWidth: 14, align: 'center' },
-              { key: 'descripcion', header: 'Descripción / Impacto', type: 'text', minWidth: 32, maxWidth: 50, wrap: true },
-            ],
-            rows: filtered.map((i) => ({
-              titulo: i.title,
-              categoria: i.category || 'Participación',
-              comision: commissions.find((c) => c.id === i.commissionId)?.name || 'General',
-              estado: IDEA_STATUS_META[i.status]?.label || i.status,
-              apoyos: i.upvoterUids.length,
-              comentarios: i.comments?.length || 0,
-              autor: i.authorName,
-              portal: i.publicVisible ? 'Sí' : 'No',
-              descripcion: i.description,
-            })),
-          },
-        ],
-      });
-      showToast('Banco de ideas exportado a Excel', 'success');
-    } catch {
-      showToast('No se pudo exportar el archivo Excel', 'error');
-    } finally {
-      setExporting(false);
-    }
-  };
+  const buildIdeasExportOptions = () => ({
+    fileType: 'Banco-Ideas',
+    reportTitle: 'Banco Colaborativo de Ideas e Iniciativas Juveniles',
+    moduleName: 'Banco de Ideas',
+    generatedBy: actorName,
+    filtersSummary: `Estado: ${statusFilter} · Comisión: ${commissionFilter === 'all' ? 'Todas' : commissions.find((c) => c.id === commissionFilter)?.name || commissionFilter}`,
+    signatures: {
+      scope: (commissionFilter !== 'all' ? 'commission' : 'cmj') as 'commission' | 'cmj',
+      commissionId: commissionFilter !== 'all' ? commissionFilter : undefined,
+      roleTerms,
+      publicCouncilors,
+      commissions,
+    },
+    kpis: [
+      { label: 'Total ideas', value: filtered.length },
+      {
+        label: 'Aprobadas / en curso',
+        value: filtered.filter((i) =>
+          ['aprobada', 'en_ejecucion', 'completada'].includes(i.status)
+        ).length,
+      },
+    ],
+    columns: [
+      { key: 'titulo', header: 'Iniciativa', type: 'text' as const, minWidth: 24, maxWidth: 40, wrap: true },
+      { key: 'categoria', header: 'Categoría', type: 'text' as const, minWidth: 16, maxWidth: 22 },
+      { key: 'comision', header: 'Comisión', type: 'text' as const, minWidth: 20, maxWidth: 32 },
+      { key: 'estado', header: 'Estado', type: 'text' as const, minWidth: 14, maxWidth: 18, align: 'center' as const },
+      { key: 'apoyos', header: 'Apoyos', type: 'integer' as const, minWidth: 10, maxWidth: 12 },
+      { key: 'comentarios', header: 'Comentarios', type: 'integer' as const, minWidth: 12, maxWidth: 14 },
+      { key: 'autor', header: 'Autor(a)', type: 'text' as const, minWidth: 18, maxWidth: 28 },
+      { key: 'portal', header: 'Visible Portal', type: 'text' as const, minWidth: 12, maxWidth: 14, align: 'center' as const },
+      { key: 'descripcion', header: 'Descripción / Impacto', type: 'text' as const, minWidth: 32, maxWidth: 50, wrap: true },
+    ],
+    rows: filtered.map((i) => ({
+      titulo: i.title,
+      categoria: i.category || 'Participación',
+      comision: commissions.find((c) => c.id === i.commissionId)?.name || 'General',
+      estado: IDEA_STATUS_META[i.status]?.label || i.status,
+      apoyos: i.upvoterUids.length,
+      comentarios: i.comments?.length || 0,
+      autor: i.authorName,
+      portal: i.publicVisible ? 'Sí' : 'No',
+      descripcion: i.description,
+    })),
+  });
 
   const handleToggleVote = async (idea: IdeaItem) => {
     try {
@@ -228,15 +209,21 @@ export function IdeasBankModule({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={exporting}
-              onClick={handleExportExcel}
-              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 px-3.5 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 cursor-pointer whitespace-nowrap"
-            >
-              <FileSpreadsheet className="h-3.5 w-3.5" />
-              {exporting ? 'Generando...' : 'Exportar Excel'}
-            </button>
+            {onOpenSpreadsheets && (
+              <button
+                type="button"
+                onClick={onOpenSpreadsheets}
+                className="min-h-[40px] inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-emerald-500 cursor-pointer whitespace-nowrap"
+              >
+                Ver en Planillas
+              </button>
+            )}
+            <ExportMenu
+              compact
+              disabled={filtered.length === 0}
+              formats={['xlsx', 'pdf', 'csv']}
+              getOptions={buildIdeasExportOptions}
+            />
             <button
               type="button"
               disabled={!canCreateIdea}

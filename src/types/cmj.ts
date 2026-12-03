@@ -334,11 +334,31 @@ export interface DocumentVersionEntry {
   notes?: string;
 }
 
+export type DocumentStatus = 'activo' | 'archivado' | 'papelera';
+export type DocumentAccessScope =
+  | 'publico'
+  | 'todos_consejeros'
+  | 'comision'
+  | 'directiva'
+  | 'privado';
+export type DocumentLinkedEntityType =
+  | ''
+  | 'session'
+  | 'acta'
+  | 'vote'
+  | 'commitment'
+  | 'work_plan'
+  | 'idea'
+  | 'letter'
+  | 'commission';
+
 export interface PortalDocument {
   id: string;
   title: string;
+  description?: string;
   folder?: string;
   category: string;
+  tags?: string[];
   version: string;
   versionHistory?: DocumentVersionEntry[];
   fileUrl: string;
@@ -347,10 +367,96 @@ export interface PortalDocument {
   mimeType: string;
   fileSize?: number;
   visibility: 'publico' | 'privado';
+  status?: DocumentStatus;
+  deletedAt?: string;
+  deletedByUid?: string;
+  retentionDays?: number;
+  accessScope?: DocumentAccessScope;
+  allowedCommissionIds?: string[];
+  linkedEntityType?: DocumentLinkedEntityType;
+  linkedEntityId?: string;
+  checksum?: string;
+  searchText?: string;
+  downloadCount?: number;
+  viewCount?: number;
   commissionId?: string;
   uploadedByUid: string;
   uploadedByName: string;
   approvedByPresidente: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface DocumentShareLink {
+  id: string;
+  documentId: string;
+  token: string;
+  expiresAt: string;
+  allowDownload: boolean;
+  maxViews: number;
+  viewCount: number;
+  createdByUid: string;
+  createdByName: string;
+  revokedAt?: string;
+  createdAt?: unknown;
+}
+
+export interface DocumentAccessLogEntry {
+  id: string;
+  documentId: string;
+  actorUid: string;
+  actorName: string;
+  action: 'vista' | 'descarga' | 'enlace_publico' | 'restauracion' | string;
+  shareToken?: string;
+  createdAt?: unknown;
+}
+
+export type SpreadsheetColumnType =
+  | 'text'
+  | 'number'
+  | 'currency'
+  | 'percent'
+  | 'date'
+  | 'select'
+  | 'formula';
+
+export interface SpreadsheetColumn {
+  key: string;
+  label: string;
+  type: SpreadsheetColumnType;
+  width?: number;
+  options?: string[];
+  formula?: string;
+}
+
+export interface SpreadsheetVersionEntry {
+  version: number;
+  savedAt: string;
+  savedByUid: string;
+  savedByName: string;
+  note?: string;
+  columns: SpreadsheetColumn[];
+  rows: Array<Record<string, string | number>>;
+}
+
+export interface SpreadsheetDoc {
+  id: string;
+  title: string;
+  description?: string;
+  category: string;
+  sourceType: 'manual' | 'asistencia' | 'votaciones' | 'compromisos' | 'directorio' | 'plan_trabajo' | 'encuestas' | 'ideas' | 'importada';
+  commissionId?: string;
+  columnsJson: SpreadsheetColumn[];
+  rowsJson: Array<Record<string, string | number>>;
+  locked: boolean;
+  lockedByUid?: string;
+  lockedByName?: string;
+  lockedAt?: string;
+  version: number;
+  versionHistory?: SpreadsheetVersionEntry[];
+  createdByUid: string;
+  createdByName: string;
+  updatedByUid: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -798,15 +904,82 @@ export interface PublicIdeaItem {
   createdAt?: unknown;
 }
 
+export interface LetterheadConfig {
+  orgTitle?: string;
+  subtitle?: string;
+  showEmblem?: boolean;
+  showLawLine?: boolean;
+}
+
 export interface LetterTemplate {
   id: string;
   title: string;
+  description?: string;
   category: string;
   headerText?: string;
+  footerText?: string;
+  stampText?: string;
+  variables?: string[];
+  letterheadConfig?: LetterheadConfig;
+  signatureImageUrl?: string;
+  isSystemDefault?: boolean;
   bodyTemplate: string;
   signatoryRole: string;
   updatedByUid: string;
   updatedAt?: unknown;
+}
+
+export type IssuedLetterStatus = 'borrador' | 'emitido' | 'enviado' | 'respondido' | 'anulado';
+
+export interface IssuedLetter {
+  id: string;
+  consecutive: string;
+  year: number;
+  templateId?: string;
+  templateTitle?: string;
+  subject: string;
+  category: string;
+  recipientName: string;
+  recipientRole?: string;
+  recipientEntity?: string;
+  recipientEmail?: string;
+  commissionId?: string;
+  linkedEntityType?: string;
+  linkedEntityId?: string;
+  senderUid: string;
+  senderName: string;
+  senderRole: string;
+  bodyRendered: string;
+  variablesUsed?: Record<string, string>;
+  status: IssuedLetterStatus;
+  documentId?: string;
+  sentAt?: string;
+  sentByEmail?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface LetterComposerPrefill {
+  templateCategory?: string;
+  templateId?: string;
+  subject?: string;
+  recipientName?: string;
+  recipientRole?: string;
+  recipientEntity?: string;
+  recipientEmail?: string;
+  commissionId?: string;
+  linkedEntityType?: string;
+  linkedEntityId?: string;
+  bodyOverride?: string;
+  variables?: Record<string, string>;
+}
+
+export interface DocumentsFilterPrefill {
+  folder?: string;
+  search?: string;
+  linkedEntityType?: DocumentLinkedEntityType;
+  linkedEntityId?: string;
+  openUpload?: boolean;
 }
 
 export type WorkPlanPriority = 'baja' | 'media' | 'alta';

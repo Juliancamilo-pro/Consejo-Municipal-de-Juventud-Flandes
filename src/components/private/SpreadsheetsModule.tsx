@@ -1,49 +1,61 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
-  AlertCircle,
-  Check,
-  Download,
+  Camera,
+  FilePlus2,
   FileSpreadsheet,
-  Printer,
+  Lock,
+  Plus,
   Save,
+  Sparkles,
+  Trash2,
   Upload,
 } from 'lucide-react';
 import { ApiRequestError, apiRequest } from '../../lib/apiClient';
+import { ATTENDANCE_STATUS_META } from '../../lib/attendanceUtils';
 import {
-  ATTENDANCE_STATUS_META,
-  computeCouncilorAttendanceStats,
-  getEffectiveAttendanceMap,
-} from '../../lib/attendanceUtils';
-import {
-  exportCsvWithBom,
+  buildCleanExportFileName,
   exportStyledWorkbook,
-  parseCouncilorImportFile,
-  type ExcelSheetSpec,
-  type ImportedCouncilorRow,
-} from '../../lib/excelExport';
-import { buildCleanExportFileName } from '../../lib/exportSignatures';
+  type UnifiedExportColumn,
+  type UnifiedExportOptions,
+} from '../../lib/export';
 import type {
   AffiliationType,
   AttendanceRecord,
+  CallOrSurvey,
   Commission,
   CommissionTask,
   Commitment,
   CouncilSession,
   CouncilVote,
   CouncilorPrivate,
+  IdeaItem,
   PortalActa,
   PublicCouncilor,
   RoleLabel,
   RoleTerm,
+  SpreadsheetDoc,
+  WorkPlanItem,
 } from '../../types/cmj';
+import { ExportMenu } from '../export/ExportMenu';
 import { ExportSignatureBlock } from '../ExportSignatureBlock';
 import { useToast } from '../ToastProvider';
 import { EmptyState } from '../ui/AnimatedPrimitives';
-import { DataToolbar, PaginationBar } from '../ui/DataTableUI';
-import { recordAudit } from './auditHelper';
+import { ConfirmDialog, DataToolbar, PaginationBar } from '../ui/DataTableUI';
 import { PermissionDeniedBanner, usePermissions } from './PermissionGate';
+import { SpreadsheetGridEditor } from './spreadsheets/SpreadsheetGridEditor';
+import { SpreadsheetImportModal } from './spreadsheets/SpreadsheetImportModal';
+import { CMJ_SPREADSHEET_TEMPLATES } from './spreadsheets/spreadsheetsTemplates';
+import { buildLiveSourceData, type LiveSourceKey } from './spreadsheets/liveSourceBuilders';
 
-type SheetTab = 'asistencia' | 'votaciones' | 'compromisos' | 'directorio';
+type ModuleTab =
+  | 'guardadas'
+  | 'asistencia'
+  | 'votaciones'
+  | 'compromisos'
+  | 'directorio'
+  | 'plan_trabajo'
+  | 'encuestas_ideas'
+  | 'plantillas';
 
 export function SpreadsheetsModule({
   uid,
@@ -58,6 +70,10 @@ export function SpreadsheetsModule({
   actas: _actas = [],
   votes,
   commitments,
+  workPlans = [],
+  callsSurveys = [],
+  ideas = [],
+  spreadsheets = [],
   roleTerms = [],
 }: {
   uid: string;
@@ -72,14 +88,25 @@ export function SpreadsheetsModule({
   actas?: PortalActa[];
   votes: CouncilVote[];
   commitments: Commitment[];
+  workPlans?: WorkPlanItem[];
+  callsSurveys?: CallOrSurvey[];
+  ideas?: IdeaItem[];
+  spreadsheets?: SpreadsheetDoc[];
   roleTerms?: RoleTerm[];
 }) {
   const { showToast } = useToast();
   const { can } = usePermissions();
   const canExport = can('planillas.exportar') || can('comision.reportes_exportar');
   const canImport = can('planillas.importar');
+  const canUploadDocs = can('documentos.subir');
   const canEditDirectory = can('usuarios.editar');
   const canAssignPresidency = can('usuarios.asignar_presidencia');
+  const isLeadership =
+    actorRoleLabel === 'Presidente' ||
+    actorRoleLabel === 'Vicepresidente' ||
+    actorRoleLabel === 'Secretario' ||
+    actorRoleLabel === 'Administrador técnico';
+
   const hasActivePresAccount = useMemo(
     () =>
       privateCouncilors.some((p) => p.roleLabel === 'Presidente' && p.active) ||
@@ -89,12 +116,18 @@ export function SpreadsheetsModule({
     [privateCouncilors, publicCouncilors]
   );
   const canSelectPresidente = canAssignPresidency || !hasActivePresAccount;
-  const [tab, setTab] = useState<SheetTab>('asistencia');
+
+  const [tab, setTab] = useState<ModuleTab>(spreadsheets.length > 0 ? 'guardadas' : 'asistencia');
+  const [editingSheetId, setEditingSheetId] = useState<string | null>(null);
   const [commFilter, setCommFilter] = useState('todas');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(15);
-  const [exporting, setExporting] = useState(false);
+  const [exportingConsolidated, setExportingConsolidated] = useState(false);
+  const [creatingSheet, setCreatingSheet] = useState(false);
+  const [importModalOpen, setImportModalOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<SpreadsheetDoc | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   // Edición inline del directorio tipo hoja de cálculo
   const [draftEdits, setDraftEdits] = useState<
@@ -111,12 +144,6 @@ export function SpreadsheetsModule({
     >
   >({});
   const [savingRowId, setSavingRowId] = useState<string | null>(null);
-
-  // Importación validada desde Excel / CSV
-  const importInputRef = useRef<HTMLInputElement | null>(null);
-  const [importPreview, setImportPreview] = useState<ImportedCouncilorRow[]>([]);
-  const [importHeaderErrors, setImportHeaderErrors] = useState<string[]>([]);
-  const [importing, setImporting] = useState(false);
 
   const q = search.trim().toLowerCase();
 
@@ -141,279 +168,118 @@ export function SpreadsheetsModule({
     [publicCouncilors, commFilter, q]
   );
 
-  const attendanceMatrix = useMemo(() => {
-    return activeCouncilors.map((c) => {
-      const cells = sessions.map((s) => {
-        const eff = getEffectiveAttendanceMap(s, attendanceRecords);
-        return eff[c.uid] || '—';
-      });
-      const stats = computeCouncilorAttendanceStats(c.uid, sessions, attendanceRecords);
-      return {
-        councilor: c,
-        cells,
-        pct: stats.pct,
-        recordedCount: stats.recordedCount,
-        presentCount: stats.attended,
-      };
-    });
-  }, [activeCouncilors, sessions, attendanceRecords]);
-
-  const filteredVotes = useMemo(
+  const filteredSavedSheets = useMemo(
     () =>
-      votes.filter((v) => {
-        if (commFilter !== 'todas' && commFilter !== 'sin_comision' && v.commissionId !== commFilter) {
+      spreadsheets.filter((s) => {
+        if (commFilter !== 'todas' && commFilter !== 'sin_comision' && s.commissionId !== commFilter) {
           return false;
         }
         if (!q) return true;
         return (
-          v.title.toLowerCase().includes(q) ||
-          (v.resultSummary || '').toLowerCase().includes(q)
+          s.title.toLowerCase().includes(q) ||
+          s.category.toLowerCase().includes(q) ||
+          (s.description || '').toLowerCase().includes(q)
         );
       }),
-    [votes, commFilter, q]
+    [spreadsheets, commFilter, q]
   );
 
-  const combinedCommitments = useMemo(() => {
-    const list = [
-      ...commitments
-        .filter((c) => commFilter === 'todas' || c.commissionId === commFilter)
-        .map((c) => ({
-          id: `c-${c.id}`,
-          origin: 'Plenaria',
-          title: c.title,
-          responsible: c.responsibleName,
-          commission:
-            commissions.find((cm) => cm.id === c.commissionId)?.name || 'Plenaria / Sin comisión',
-          dueDate: c.dueDate || '',
-          status: c.status.replace('_', ' '),
-          progress: c.progress,
-        })),
-      ...commissionTasks
-        .filter((t) => commFilter === 'todas' || t.commissionId === commFilter)
-        .map((t) => ({
-          id: `t-${t.id}`,
-          origin: 'Comisión',
-          title: t.title,
-          responsible: t.assignedName || 'Sin asignar',
-          commission: commissions.find((cm) => cm.id === t.commissionId)?.name || t.commissionId,
-          dueDate: t.dueDate || '',
-          status: t.status.replace('_', ' '),
-          progress: t.status === 'hecha' ? 100 : t.status === 'en_curso' ? 50 : 0,
-        })),
-    ];
-    if (!q) return list;
-    return list.filter(
-      (item) =>
-        item.title.toLowerCase().includes(q) ||
-        item.responsible.toLowerCase().includes(q) ||
-        item.commission.toLowerCase().includes(q)
-    );
-  }, [commitments, commissionTasks, commissions, commFilter, q]);
+  const activeLiveKey: LiveSourceKey | null =
+    tab === 'asistencia' ||
+    tab === 'votaciones' ||
+    tab === 'compromisos' ||
+    tab === 'directorio' ||
+    tab === 'plan_trabajo' ||
+    tab === 'encuestas_ideas'
+      ? tab
+      : null;
+
+  const liveSourceData = useMemo(() => {
+    if (!activeLiveKey) return null;
+    return buildLiveSourceData(activeLiveKey, {
+      activeCouncilors,
+      privateCouncilors,
+      sessions,
+      attendanceRecords,
+      votes,
+      commitments,
+      commissionTasks,
+      commissions,
+      workPlans,
+      callsSurveys,
+      ideas,
+      commFilter,
+      searchQuery: search,
+    });
+  }, [
+    activeLiveKey,
+    activeCouncilors,
+    privateCouncilors,
+    sessions,
+    attendanceRecords,
+    votes,
+    commitments,
+    commissionTasks,
+    commissions,
+    workPlans,
+    callsSurveys,
+    ideas,
+    commFilter,
+    search,
+  ]);
 
   const currentItemsCount =
-    tab === 'asistencia'
-      ? attendanceMatrix.length
-      : tab === 'votaciones'
-      ? filteredVotes.length
-      : tab === 'compromisos'
-      ? combinedCommitments.length
-      : activeCouncilors.length;
+    tab === 'guardadas'
+      ? filteredSavedSheets.length
+      : liveSourceData
+      ? liveSourceData.rows.length
+      : CMJ_SPREADSHEET_TEMPLATES.length;
 
   const sliceStart = (page - 1) * pageSize;
-  const pagedAttendance = attendanceMatrix.slice(sliceStart, sliceStart + pageSize);
-  const pagedVotes = filteredVotes.slice(sliceStart, sliceStart + pageSize);
-  const pagedCommitments = combinedCommitments.slice(sliceStart, sliceStart + pageSize);
+  const pagedSavedSheets = filteredSavedSheets.slice(sliceStart, sliceStart + pageSize);
+  const pagedLiveRows = (liveSourceData?.rows || []).slice(sliceStart, sliceStart + pageSize);
   const pagedCouncilors = activeCouncilors.slice(sliceStart, sliceStart + pageSize);
 
-  const buildSheetSpec = (targetTab: SheetTab): ExcelSheetSpec => {
-    if (targetTab === 'asistencia') {
-      const sessionCols = sessions.map((s, idx) => ({
-        key: `ses_${idx}`,
-        header: `${s.dateIso} · ${s.title.slice(0, 22)}`,
-        type: 'text' as const,
-        minWidth: 15,
-        maxWidth: 24,
-        align: 'center' as const,
-        statusBadgeStyle: true,
-      }));
-      const avgPct =
-        attendanceMatrix.length > 0
-          ? attendanceMatrix.reduce((acc, r) => acc + r.pct, 0) / attendanceMatrix.length / 100
-          : 0;
-      const totalsRow: Record<string, unknown> = {
-        consejero: `TOTAL ASISTENTES (${attendanceMatrix.length})`,
-        cargo: 'Promedio / Conteo',
-        comision: 'Consolidado',
-        asistenciaPct: avgPct,
-      };
-      sessions.forEach((_s, idx) => {
-        const attendedInSess = attendanceMatrix.filter(
-          (r) => r.cells[idx] === 'presente' || r.cells[idx] === 'tarde'
-        ).length;
-        totalsRow[`ses_${idx}`] = `${attendedInSess} asist.`;
-      });
-      return {
-        name: 'Asistencia',
-        title: 'Matriz Consolidada de Asistencia a Sesiones',
-        columns: [
-          { key: 'consejero', header: 'Consejero', type: 'text', minWidth: 24 },
-          { key: 'cargo', header: 'Cargo', type: 'text', minWidth: 15 },
-          { key: 'comision', header: 'Comisión', type: 'text', minWidth: 24, wrap: true },
-          ...sessionCols,
-          { key: 'asistenciaPct', header: 'Asistencia %', type: 'percent', minWidth: 14 },
-        ],
-        rows: attendanceMatrix.map((row) => {
-          const r: Record<string, unknown> = {
-            consejero: row.councilor.fullName,
-            cargo: row.councilor.roleLabel,
-            comision: row.councilor.commissionName || 'Sin comisión',
-            asistenciaPct: row.pct / 100,
-          };
-          sessions.forEach((_s, idx) => {
-            const st: string = row.cells[idx];
-            r[`ses_${idx}`] =
-              st !== '—' && st in ATTENDANCE_STATUS_META
-                ? ATTENDANCE_STATUS_META[st as keyof typeof ATTENDANCE_STATUS_META].label
-                : '—';
-          });
-          return r;
-        }),
-        totalsRow,
-      };
-    }
-
-    if (targetTab === 'votaciones') {
-      return {
-        name: 'Votaciones',
-        title: 'Consolidado de Votaciones y Escrutinios',
-        columns: [
-          { key: 'titulo', header: 'Moción / Votación', type: 'text', minWidth: 28, maxWidth: 44, wrap: true },
-          { key: 'modalidad', header: 'Modalidad', type: 'text', minWidth: 14, align: 'center' },
-          { key: 'mayoria', header: 'Mayoría', type: 'text', minWidth: 14, align: 'center' },
-          { key: 'estado', header: 'Estado', type: 'text', minWidth: 12, align: 'center' },
-          { key: 'participantes', header: 'Votantes', type: 'integer', minWidth: 12 },
-          { key: 'detalle', header: 'Conteo por Opción', type: 'text', minWidth: 28, wrap: true },
-          { key: 'resultado', header: 'Resultado Oficial', type: 'text', minWidth: 26, wrap: true },
-        ],
-        rows: filteredVotes.map((v) => ({
-          titulo: v.title,
-          modalidad: v.voteMode || 'nominal',
-          mayoria: v.majorityType || 'simple',
-          estado: v.status,
-          participantes: v.voterUids.length,
-          detalle: v.options.map((o) => `${o}: ${v.tallies?.[o] || 0}`).join(' · '),
-          resultado: v.resultSummary || 'En curso',
-        })),
-      };
-    }
-
-    if (targetTab === 'compromisos') {
-      return {
-        name: 'Compromisos',
-        title: 'Seguimiento de Compromisos y Tareas de Comisiones',
-        columns: [
-          { key: 'origin', header: 'Origen', type: 'text', minWidth: 14, align: 'center' },
-          { key: 'title', header: 'Actividad / Compromiso', type: 'text', minWidth: 28, maxWidth: 44, wrap: true },
-          { key: 'responsible', header: 'Responsable', type: 'text', minWidth: 20 },
-          { key: 'commission', header: 'Comisión', type: 'text', minWidth: 24, wrap: true },
-          { key: 'dueDate', header: 'Fecha Límite', type: 'date', minWidth: 14 },
-          { key: 'status', header: 'Estado', type: 'text', minWidth: 14, align: 'center' },
-          { key: 'progress', header: 'Avance %', type: 'percent', minWidth: 12 },
-        ],
-        rows: combinedCommitments.map((item) => ({
-          ...item,
-          progress: item.progress / 100,
-        })),
-      };
-    }
-
-    return {
-      name: 'Directorio',
-      title: 'Directorio Oficial de Consejeros Juveniles',
-      columns: [
-        { key: 'nombre', header: 'Nombre Completo', type: 'text', minWidth: 24 },
-        { key: 'correo', header: 'Correo Electrónico', type: 'text', minWidth: 26 },
-        { key: 'telefono', header: 'Teléfono', type: 'text', minWidth: 15, align: 'center' },
-        { key: 'cargo', header: 'Cargo', type: 'text', minWidth: 15 },
-        { key: 'comision', header: 'Comisión', type: 'text', minWidth: 26, wrap: true },
-        { key: 'filiacion', header: 'Filiación', type: 'text', minWidth: 16 },
-        { key: 'organizacion', header: 'Organización / Partido', type: 'text', minWidth: 22 },
-      ],
-      rows: activeCouncilors.map((c) => {
-        const priv = privateCouncilors.find((p) => p.uid === c.uid);
-        return {
-          nombre: c.fullName,
-          correo: priv?.email || c.email || '—',
-          telefono: priv?.phone || c.phone || '—',
-          cargo: c.roleLabel,
-          comision: c.commissionName || 'Sin comisión',
-          filiacion:
-            c.affiliationType === 'partido'
-              ? 'Partido político'
-              : c.affiliationType === 'fundacion'
-              ? 'Fundación / Org.'
-              : c.affiliationType === 'independiente'
-              ? 'Independiente'
-              : '—',
-          organizacion: c.affiliationName || '—',
-        };
-      }),
-    };
-  };
-
-  const handleExportSingle = async (format: 'xlsx' | 'csv') => {
-    const spec = buildSheetSpec(tab);
-    if (!spec.rows.length) {
-      showToast('No hay filas para exportar en esta planilla', 'info');
-      return;
-    }
-    const tabLabel = tab.charAt(0).toUpperCase() + tab.slice(1);
+  const liveExportOptions = useMemo<UnifiedExportOptions | undefined>(() => {
+    if (!liveSourceData) return undefined;
     const isCommScope = commFilter !== 'todas' && commFilter !== 'sin_comision';
-    if (format === 'csv') {
-      exportCsvWithBom({
-        fileName: buildCleanExportFileName(`Planilla-${tabLabel}`, 'csv'),
-        headers: spec.columns.map((c) => ({ key: c.key, label: c.header })),
-        rows: spec.rows.map((r) => {
-          const out: Record<string, unknown> = { ...r };
-          spec.columns.forEach((col) => {
-            if (col.type === 'percent' && typeof out[col.key] === 'number') {
-              out[col.key] = `${Math.round((out[col.key] as number) * 100)}%`;
-            }
-          });
-          return out;
-        }),
-      });
-      showToast('Planilla exportada en CSV (UTF-8)', 'success');
-      return;
-    }
-
-    setExporting(true);
-    try {
-      await exportStyledWorkbook({
-        fileName: buildCleanExportFileName(`Planilla-${tabLabel}`, 'xlsx'),
-        reportTitle: spec.title || `Planilla ${tab}`,
-        moduleName: 'Planillas y Matrices',
-        generatedBy: `${actorName} (${actorRoleLabel})`,
-        signatures: {
-          scope: isCommScope ? 'commission' : 'cmj',
-          commissionId: isCommScope ? commFilter : undefined,
-          roleTerms,
-          publicCouncilors,
-          commissions,
-        },
-        sheets: [spec],
-      });
-      showToast('Planilla Excel (.xlsx) generada con formato institucional', 'success');
-    } catch {
-      showToast('Error al generar el archivo Excel', 'error');
-    } finally {
-      setExporting(false);
-    }
-  };
+    return {
+      fileType: `Planilla-${liveSourceData.category}`,
+      reportTitle: liveSourceData.excelSpec.title || liveSourceData.title,
+      subtitle: `Fuente en tiempo real · ${liveSourceData.rows.length} registros`,
+      moduleName: 'Planillas y Matrices',
+      generatedBy: `${actorName} (${actorRoleLabel})`,
+      columns: liveSourceData.excelSpec.columns as UnifiedExportColumn[],
+      rows: liveSourceData.excelSpec.rows,
+      totalsRow: liveSourceData.excelSpec.totalsRow,
+      signatures: {
+        scope: isCommScope ? 'commission' : 'cmj',
+        commissionId: isCommScope ? commFilter : undefined,
+        roleTerms,
+        publicCouncilors,
+        commissions,
+      },
+    };
+  }, [liveSourceData, commFilter, actorName, actorRoleLabel, roleTerms, publicCouncilors, commissions]);
 
   const handleExportFullWorkbook = async () => {
-    setExporting(true);
+    setExportingConsolidated(true);
     const isCommScope = commFilter !== 'todas' && commFilter !== 'sin_comision';
+    const baseParams = {
+      activeCouncilors,
+      privateCouncilors,
+      sessions,
+      attendanceRecords,
+      votes,
+      commitments,
+      commissionTasks,
+      commissions,
+      workPlans,
+      callsSurveys,
+      ideas,
+      commFilter,
+      searchQuery: search,
+    };
     try {
       await exportStyledWorkbook({
         fileName: buildCleanExportFileName('Libro-Consolidado', 'xlsx'),
@@ -429,17 +295,78 @@ export function SpreadsheetsModule({
           commissions,
         },
         sheets: [
-          buildSheetSpec('asistencia'),
-          buildSheetSpec('votaciones'),
-          buildSheetSpec('compromisos'),
-          buildSheetSpec('directorio'),
+          buildLiveSourceData('asistencia', baseParams).excelSpec,
+          buildLiveSourceData('votaciones', baseParams).excelSpec,
+          buildLiveSourceData('compromisos', baseParams).excelSpec,
+          buildLiveSourceData('directorio', baseParams).excelSpec,
+          buildLiveSourceData('plan_trabajo', baseParams).excelSpec,
+          buildLiveSourceData('encuestas_ideas', baseParams).excelSpec,
         ],
       });
-      showToast('Libro consolidado de 5 hojas exportado (.xlsx)', 'success');
+      showToast('Libro consolidado de 7 hojas exportado (.xlsx)', 'success');
     } catch {
       showToast('Error al exportar el libro consolidado', 'error');
     } finally {
-      setExporting(false);
+      setExportingConsolidated(false);
+    }
+  };
+
+  const handleCreateSheet = async (payload: {
+    title: string;
+    description?: string;
+    category: string;
+    sourceType: SpreadsheetDoc['sourceType'];
+    columns: SpreadsheetDoc['columnsJson'];
+    rows: SpreadsheetDoc['rowsJson'];
+  }) => {
+    setCreatingSheet(true);
+    try {
+      const res = await apiRequest<{ ok: boolean; spreadsheet: SpreadsheetDoc }>(
+        '/api/spreadsheets',
+        {
+          method: 'POST',
+          body: {
+            title: payload.title,
+            description: payload.description || '',
+            category: payload.category,
+            sourceType: payload.sourceType,
+            commissionId:
+              commFilter !== 'todas' && commFilter !== 'sin_comision' ? commFilter : '',
+            columnsJson: payload.columns,
+            rowsJson: payload.rows,
+          },
+        }
+      );
+      showToast('Planilla creada en la base de datos', 'success');
+      if (res.spreadsheet?.id) {
+        setEditingSheetId(res.spreadsheet.id);
+      }
+    } catch (err) {
+      showToast(
+        err instanceof ApiRequestError ? err.message : 'No fue posible crear la planilla',
+        'error'
+      );
+    } finally {
+      setCreatingSheet(false);
+    }
+  };
+
+  const handleConfirmDeleteSheet = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      await apiRequest(`/api/spreadsheets/${encodeURIComponent(deleteTarget.id)}`, {
+        method: 'DELETE',
+      });
+      setDeleteTarget(null);
+      showToast('Planilla eliminada', 'info');
+    } catch (err) {
+      showToast(
+        err instanceof ApiRequestError ? err.message : 'No fue posible eliminar la planilla',
+        'error'
+      );
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -475,7 +402,6 @@ export function SpreadsheetsModule({
           phone: draft.phone.trim(),
         },
       });
-
       setDraftEdits((prev) => {
         const next = { ...prev };
         delete next[c.id];
@@ -483,154 +409,120 @@ export function SpreadsheetsModule({
       });
       showToast('Fila guardada', 'success');
     } catch (err) {
-      const msg = err instanceof ApiRequestError ? err.message : 'No se pudo guardar la fila';
-      showToast(msg, 'error');
+      showToast(
+        err instanceof ApiRequestError ? err.message : 'No se pudo guardar la fila',
+        'error'
+      );
     } finally {
       setSavingRowId(null);
     }
   };
 
-  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    try {
-      const existingEmails = privateCouncilors.map((p) => p.email);
-      const parsed = await parseCouncilorImportFile(file, commissions, existingEmails);
-      setImportHeaderErrors(parsed.headerErrors);
-      setImportPreview(parsed.rows);
-      if (parsed.headerErrors.length > 0) {
-        showToast(parsed.headerErrors[0], 'error');
-      } else {
-        const invalidCount = parsed.rows.filter((r) => !r.valid).length;
-        showToast(
-          invalidCount > 0
-            ? `${parsed.rows.length} fila(s) leídas · ${invalidCount} con errores por revisar`
-            : `${parsed.rows.length} fila(s) válidas listas para importar`,
-          invalidCount > 0 ? 'info' : 'success'
-        );
-      }
-    } catch {
-      showToast('No se pudo leer el archivo Excel o CSV', 'error');
-    }
-    e.target.value = '';
-  };
+  const activeEditingSheet = editingSheetId
+    ? spreadsheets.find((s) => s.id === editingSheetId) || null
+    : null;
 
-  const handleConfirmImport = async () => {
-    const valids = importPreview.filter((r) => r.valid);
-    if (!valids.length) return;
-    setImporting(true);
-    try {
-      const res = await apiRequest<{ imported: number; ok: boolean }>('/api/councilors/bulk', {
-        method: 'POST',
-        body: { items: valids },
-      });
-
-      await recordAudit({
-        uid,
-        actorName,
-        actorRoleLabel,
-        action: 'Importó consejeros desde planilla Excel/CSV',
-        module: 'Planillas',
-        targetTitle: `${res.imported} registros habilitados`,
-      });
-      setImportPreview([]);
-      setImportHeaderErrors([]);
-      showToast(`${res.imported} consejero(s) habilitados correctamente`, 'success');
-    } catch (err) {
-      const msg =
-        err instanceof ApiRequestError ? err.message : 'Error al importar consejeros';
-      showToast(msg, 'error');
-    } finally {
-      setImporting(false);
-    }
-  };
+  if (activeEditingSheet) {
+    return (
+      <SpreadsheetGridEditor
+        sheet={activeEditingSheet}
+        uid={uid}
+        actorName={actorName}
+        actorRoleLabel={actorRoleLabel}
+        isLeadership={isLeadership}
+        canUploadDocs={canUploadDocs}
+        commissions={commissions}
+        publicCouncilors={publicCouncilors}
+        roleTerms={roleTerms}
+        onBack={() => setEditingSheetId(null)}
+      />
+    );
+  }
 
   return (
     <div className="space-y-6">
-      <div className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 space-y-5 shadow-sm">
+      <div className="cmj-card p-5 sm:p-6 space-y-5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
             <h2 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
               <FileSpreadsheet className="h-5 w-5 text-emerald-700 dark:text-emerald-400" />
-              Planillas, Matrices y Reportes CMJ
+              Planillas, Matrices y Hojas de Cálculo CMJ
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Exporta reportes Excel listos para presentar, edita el directorio en línea o importa consejeros con validación por fila.
+              Matrices en vivo del consejo, planillas editables con fórmulas seguras, snapshots versionados y exportación institucional.
             </p>
           </div>
 
           <div className="flex flex-wrap gap-2 no-print">
-            {canExport ? (
-              <>
-                <button
-                  type="button"
-                  disabled={exporting}
-                  onClick={() => handleExportSingle('xlsx')}
-                  className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-60 cursor-pointer whitespace-nowrap"
-                >
-                  <Download className="h-3.5 w-3.5" /> {exporting ? 'Generando...' : 'Excel (.xlsx)'}
-                </button>
-                <button
-                  type="button"
-                  disabled={exporting}
-                  onClick={handleExportFullWorkbook}
-                  className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-60 cursor-pointer whitespace-nowrap"
-                >
-                  <FileSpreadsheet className="h-3.5 w-3.5" /> {exporting ? 'Generando...' : 'Libro Completo'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleExportSingle('csv')}
-                  className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 px-3.5 py-2 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap"
-                >
-                  <Download className="h-3.5 w-3.5" /> CSV (UTF-8)
-                </button>
-              </>
-            ) : (
-              <PermissionDeniedBanner
-                permission="planillas.exportar"
-                compact
-                customText="No tienes permiso para exportar planillas."
-              />
-            )}
             <button
               type="button"
-              onClick={() => window.print()}
-              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 px-3.5 py-2 text-xs font-semibold cursor-pointer whitespace-nowrap"
+              disabled={creatingSheet}
+              onClick={() =>
+                void handleCreateSheet({
+                  title: `Nueva Planilla ${new Date().toLocaleDateString('es-CO')}`,
+                  category: 'General',
+                  sourceType: 'manual',
+                  columns: [
+                    { key: 'item', label: 'Concepto / Actividad', type: 'text', width: 220 },
+                    { key: 'responsable', label: 'Responsable', type: 'text', width: 170 },
+                    { key: 'valor', label: 'Valor / Meta', type: 'number', width: 120 },
+                    { key: 'fecha', label: 'Fecha', type: 'date', width: 130 },
+                  ],
+                  rows: [{ item: '', responsable: '', valor: 0, fecha: new Date().toISOString().slice(0, 10) }],
+                })
+              }
+              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3.5 py-2 text-xs font-semibold text-white cursor-pointer whitespace-nowrap disabled:opacity-60"
             >
-              <Printer className="h-3.5 w-3.5" /> Imprimir
+              <Plus className="h-3.5 w-3.5" /> Planilla en blanco
             </button>
+
             {canImport && (
+              <button
+                type="button"
+                onClick={() => setImportModalOpen(true)}
+                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-blue-600 text-blue-700 dark:text-cyan-400 dark:border-cyan-500/60 px-3.5 py-2 text-xs font-semibold hover:bg-blue-50 dark:hover:bg-blue-950/30 cursor-pointer whitespace-nowrap"
+              >
+                <Upload className="h-3.5 w-3.5" /> Importar Excel/CSV
+              </button>
+            )}
+
+            {canExport && (
               <>
-                <input
-                  ref={importInputRef}
-                  type="file"
-                  accept=".xlsx,.xls,.csv"
-                  onChange={handleImportFile}
-                  className="hidden"
-                />
+                {liveExportOptions && (
+                  <ExportMenu
+                    formats={['xlsx', 'pdf', 'csv', 'docx', 'print']}
+                    options={liveExportOptions}
+                    label="Exportar vista"
+                  />
+                )}
                 <button
                   type="button"
-                  onClick={() => importInputRef.current?.click()}
-                  className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-blue-600 text-blue-700 dark:text-cyan-400 dark:border-cyan-500/60 px-3.5 py-2 text-xs font-semibold hover:bg-blue-50 dark:hover:bg-blue-950/30 cursor-pointer whitespace-nowrap"
+                  disabled={exportingConsolidated}
+                  onClick={() => void handleExportFullWorkbook()}
+                  className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 px-3.5 py-2 text-xs font-semibold cursor-pointer whitespace-nowrap disabled:opacity-60"
                 >
-                  <Upload className="h-3.5 w-3.5" /> Importar Excel/CSV
+                  <FileSpreadsheet className="h-3.5 w-3.5" />
+                  {exportingConsolidated ? 'Generando...' : 'Libro Consolidado'}
                 </button>
               </>
             )}
           </div>
         </div>
 
-        {/* Subpestañas + búsqueda + filtro */}
+        {/* Pestañas */}
         <div className="space-y-3 pt-3 border-t border-slate-100 dark:border-slate-800 no-print">
           <div className="inline-flex flex-wrap rounded-xl bg-slate-100 dark:bg-slate-800 p-1 gap-1">
             {(
               [
+                { id: 'guardadas', label: `Planillas Guardadas (${spreadsheets.length})` },
                 { id: 'asistencia', label: 'Asistencia' },
                 { id: 'votaciones', label: 'Votaciones' },
-                { id: 'compromisos', label: 'Compromisos y Tareas' },
+                { id: 'compromisos', label: 'Compromisos' },
                 { id: 'directorio', label: 'Directorio Editable' },
-              ] as { id: SheetTab; label: string }[]
+                { id: 'plan_trabajo', label: 'Plan de Trabajo' },
+                { id: 'encuestas_ideas', label: 'Encuestas e Ideas' },
+                { id: 'plantillas', label: 'Plantillas' },
+              ] as { id: ModuleTab; label: string }[]
             ).map((t) => (
               <button
                 key={t.id}
@@ -650,380 +542,156 @@ export function SpreadsheetsModule({
             ))}
           </div>
 
-          <DataToolbar
-            search={search}
-            onSearchChange={(val) => {
-              setSearch(val);
-              setPage(1);
-            }}
-            searchPlaceholder="Filtrar filas por nombre, título o comisión..."
-          >
-            <select
-              aria-label="Filtrar por comisión"
-              value={commFilter}
-              onChange={(e) => {
-                setCommFilter(e.target.value);
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <DataToolbar
+              search={search}
+              onSearchChange={(val) => {
+                setSearch(val);
                 setPage(1);
               }}
-              className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs"
+              searchPlaceholder="Filtrar filas por nombre, título o comisión..."
             >
-              <option value="todas">Todas las comisiones</option>
-              <option value="sin_comision">Sin comisión asignada</option>
-              {commissions.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </DataToolbar>
+              <select
+                aria-label="Filtrar por comisión"
+                value={commFilter}
+                onChange={(e) => {
+                  setCommFilter(e.target.value);
+                  setPage(1);
+                }}
+                className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs"
+              >
+                <option value="todas">Todas las comisiones</option>
+                <option value="sin_comision">Sin comisión asignada</option>
+                {commissions.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </DataToolbar>
+
+            {liveSourceData && liveSourceData.rows.length > 0 && (
+              <button
+                type="button"
+                disabled={creatingSheet}
+                onClick={() =>
+                  void handleCreateSheet({
+                    title: liveSourceData.title,
+                    description: `Captura editable generada desde ${liveSourceData.category}`,
+                    category: liveSourceData.category,
+                    sourceType: liveSourceData.sourceType,
+                    columns: liveSourceData.columns,
+                    rows: liveSourceData.rows,
+                  })
+                }
+                className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-600 text-emerald-700 dark:text-emerald-400 px-3 py-1.5 text-xs font-semibold hover:bg-emerald-50 dark:hover:bg-emerald-950/30 cursor-pointer"
+              >
+                <Camera className="h-3.5 w-3.5" /> Guardar captura editable
+              </button>
+            )}
+          </div>
         </div>
 
-        {/* Vista previa importación Excel con errores de encabezado o por fila */}
-        {(importPreview.length > 0 || importHeaderErrors.length > 0) && (
-          <div className="rounded-2xl border border-blue-200 dark:border-cyan-900/60 bg-blue-50/40 dark:bg-slate-950 p-4 space-y-3 no-print">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                  Revisión de importación ({importPreview.filter((r) => r.valid).length} válidas de{' '}
-                  {importPreview.length})
-                </h3>
-                <p className="text-[11px] text-slate-500">
-                  Columnas requeridas: <strong>Nombre</strong> y <strong>Correo</strong>. Opcionales: Cargo, Comisión, Filiación, Organización, Teléfono.
-                </p>
-              </div>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setImportPreview([]);
-                    setImportHeaderErrors([]);
-                  }}
-                  className="rounded-xl bg-slate-200 dark:bg-slate-800 px-3 py-1.5 text-xs font-semibold cursor-pointer"
-                >
-                  Descartar
-                </button>
-                <button
-                  type="button"
-                  disabled={importing || importPreview.filter((r) => r.valid).length === 0}
-                  onClick={handleConfirmImport}
-                  className="inline-flex items-center gap-1 rounded-xl bg-emerald-700 px-3.5 py-1.5 text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
-                >
-                  <Check className="h-3.5 w-3.5" />{' '}
-                  {importing
-                    ? 'Importando...'
-                    : `Importar ${importPreview.filter((r) => r.valid).length} válidas`}
-                </button>
-              </div>
-            </div>
-
-            {importHeaderErrors.length > 0 && (
-              <div className="rounded-xl border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/40 p-3 space-y-1">
-                {importHeaderErrors.map((err, i) => (
-                  <p key={i} className="text-xs font-semibold text-rose-700 dark:text-rose-300 flex items-center gap-1.5">
-                    <AlertCircle className="h-3.5 w-3.5 shrink-0" /> {err}
-                  </p>
+        {/* Tab: Planillas Guardadas en DB */}
+        {tab === 'guardadas' && (
+          <>
+            {pagedSavedSheets.length === 0 ? (
+              <EmptyState
+                title="No hay planillas guardadas aún"
+                description="Crea una planilla en blanco, usa una de nuestras plantillas institucionales o guarda una captura editable desde cualquier matriz."
+                actionLabel="Explorar plantillas"
+                onAction={() => setTab('plantillas')}
+              />
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                {pagedSavedSheets.map((s) => (
+                  <div
+                    key={s.id}
+                    className="rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-3 flex flex-col justify-between bg-slate-50/40 dark:bg-slate-950/40"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 font-mono-num">
+                        <span>{s.category}</span>
+                        <span>
+                          v{s.version} · {s.rowsJson?.length || 0} filas
+                        </span>
+                      </div>
+                      <h3 className="text-sm font-bold text-slate-900 dark:text-white line-clamp-2">
+                        {s.title}
+                      </h3>
+                      {s.description && (
+                        <p className="text-xs text-slate-500 line-clamp-2">{s.description}</p>
+                      )}
+                      {s.locked && (
+                        <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-400 inline-flex items-center gap-1">
+                          <Lock className="h-3 w-3" /> En edición por {s.lockedByName}
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200/70 dark:border-slate-800">
+                      <button
+                        type="button"
+                        onClick={() => setEditingSheetId(s.id)}
+                        className="min-h-[34px] flex-1 inline-flex items-center justify-center gap-1 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white px-3 py-1.5 text-xs font-semibold cursor-pointer"
+                      >
+                        <FilePlus2 className="h-3.5 w-3.5" /> Abrir editor
+                      </button>
+                      {(s.createdByUid === uid || isLeadership) && (
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTarget(s)}
+                          title="Eliminar planilla"
+                          className="min-h-[34px] rounded-xl p-2 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 ))}
               </div>
             )}
+          </>
+        )}
 
-            {importPreview.length > 0 && (
-              <div className="overflow-x-auto max-h-60">
-                <table className="w-full text-xs text-left border-collapse">
-                  <thead>
-                    <tr className="border-b border-slate-200 dark:border-slate-800">
-                      <th className="p-2">Fila</th>
-                      <th className="p-2">Nombre</th>
-                      <th className="p-2">Correo</th>
-                      <th className="p-2">Cargo</th>
-                      <th className="p-2">Validación</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {importPreview.map((r) => (
-                      <tr key={r.rowNumber} className="border-b border-slate-100 dark:border-slate-800/70">
-                        <td className="p-2 font-mono-num text-slate-400">#{r.rowNumber}</td>
-                        <td className="p-2 font-medium">{r.fullName}</td>
-                        <td className="p-2">{r.email || '—'}</td>
-                        <td className="p-2">{r.roleLabel}</td>
-                        <td className="p-2">
-                          {r.valid ? (
-                            <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
-                              Lista{r.warnings.length ? ` (${r.warnings.join('; ')})` : ''}
-                            </span>
-                          ) : (
-                            <span className="text-rose-600 dark:text-rose-400 font-semibold">
-                              {r.errors.join(' · ')}
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+        {/* Tab: Galería de Plantillas */}
+        {tab === 'plantillas' && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {CMJ_SPREADSHEET_TEMPLATES.map((tpl) => (
+              <div
+                key={tpl.id}
+                className="rounded-2xl border border-slate-200 dark:border-slate-800 p-4 flex flex-col justify-between gap-3"
+              >
+                <div className="space-y-1">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                    {tpl.category} · {tpl.columns.length} columnas
+                  </span>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">{tpl.title}</h3>
+                  <p className="text-xs text-slate-500">{tpl.description}</p>
+                </div>
+                <button
+                  type="button"
+                  disabled={creatingSheet}
+                  onClick={() =>
+                    void handleCreateSheet({
+                      title: tpl.title,
+                      description: tpl.description,
+                      category: tpl.category,
+                      sourceType: tpl.sourceType,
+                      columns: tpl.columns,
+                      rows: tpl.rows,
+                    })
+                  }
+                  className="min-h-[36px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white px-3.5 py-1.5 text-xs font-semibold cursor-pointer disabled:opacity-60"
+                >
+                  <Plus className="h-3.5 w-3.5" /> Usar esta plantilla
+                </button>
               </div>
-            )}
+            ))}
           </div>
         )}
 
-        {/* Encabezado visible solo en impresión PDF */}
-        <div className="hidden print:block border-b border-slate-400 pb-3 mb-4">
-          <p className="text-xs font-bold uppercase">
-            Consejo Municipal de Juventudes de Flandes · Tolima
-          </p>
-          <h3 className="text-lg font-extrabold capitalize">Planilla Institucional: {tab}</h3>
-          <p className="text-xs text-slate-600">
-            Generado el {new Date().toLocaleDateString('es-CO')}
-          </p>
-        </div>
-
-        {/* Tabla 1: Matriz Asistencia */}
-        {tab === 'asistencia' && (
-          <>
-            {pagedAttendance.length === 0 ? (
-              <EmptyState
-                title="Sin registros en la matriz"
-                description="No hay consejeros activos que coincidan con el filtro aplicado."
-              />
-            ) : (
-              <>
-                <div className="md:hidden print:hidden divide-y divide-slate-100 dark:divide-slate-800">
-                  {pagedAttendance.map((row) => (
-                    <div key={row.councilor.uid} className="py-3 space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
-                            {row.councilor.fullName}
-                          </p>
-                          <p className="text-xs text-slate-500">
-                            {row.councilor.roleLabel} · {row.councilor.commissionName || 'Sin comisión'}
-                          </p>
-                        </div>
-                        <span
-                          className={`font-mono-num text-sm font-extrabold ${
-                            row.pct >= 80
-                              ? 'text-emerald-600'
-                              : row.pct >= 50
-                              ? 'text-amber-600'
-                              : 'text-rose-600'
-                          }`}
-                        >
-                          {row.pct}%
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-500 font-mono-num">
-                        {row.presentCount} asistencias de {row.recordedCount} sesiones registradas
-                      </p>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="hidden md:block print:block overflow-x-auto print:overflow-visible">
-                  <table className="w-full text-xs text-left border border-slate-200 dark:border-slate-800">
-                    <thead className="bg-slate-100 dark:bg-slate-800/80">
-                      <tr>
-                        <th className="p-2.5 border border-slate-200 dark:border-slate-700">Consejero</th>
-                        <th className="p-2.5 border border-slate-200 dark:border-slate-700">Cargo</th>
-                        {sessions.map((s) => (
-                          <th
-                            key={s.id}
-                            className="p-2.5 border border-slate-200 dark:border-slate-700 whitespace-nowrap"
-                          >
-                            <div className="font-mono-num text-[10px] text-slate-500">{s.dateIso}</div>
-                            <div className="truncate max-w-[120px]">{s.title}</div>
-                          </th>
-                        ))}
-                        <th className="p-2.5 border border-slate-200 dark:border-slate-700 text-right">
-                          Consolidado %
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {pagedAttendance.map((row) => (
-                        <tr key={row.councilor.uid} className="hover:bg-slate-50 dark:hover:bg-slate-800/30">
-                          <td className="p-2.5 border border-slate-200 dark:border-slate-800 font-semibold">
-                            {row.councilor.fullName}
-                          </td>
-                          <td className="p-2.5 border border-slate-200 dark:border-slate-800">
-                            {row.councilor.roleLabel}
-                          </td>
-                          {row.cells.map((st, idx) => {
-                            const cellVal: string = st;
-                            const meta =
-                              cellVal !== '—' && cellVal in ATTENDANCE_STATUS_META
-                                ? ATTENDANCE_STATUS_META[cellVal as keyof typeof ATTENDANCE_STATUS_META]
-                                : null;
-                            return (
-                              <td
-                                key={idx}
-                                className="p-2.5 border border-slate-200 dark:border-slate-800 text-center"
-                              >
-                                <span
-                                  className={`font-semibold ${meta ? meta.textCls : 'text-slate-400'}`}
-                                >
-                                  {meta ? meta.label : '—'}
-                                </span>
-                              </td>
-                            );
-                          })}
-                          <td className="p-2.5 border border-slate-200 dark:border-slate-800 text-right font-mono-num font-bold">
-                            <span
-                              className={
-                                row.pct >= 80
-                                  ? 'text-emerald-600'
-                                  : row.pct >= 50
-                                  ? 'text-amber-600'
-                                  : 'text-rose-600'
-                              }
-                            >
-                              {row.pct}%
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </>
-            )}
-          </>
-        )}
-
-        {/* Tabla 2: Votaciones */}
-        {tab === 'votaciones' && (
-          <>
-            {pagedVotes.length === 0 ? (
-              <EmptyState
-                title="Sin votaciones para mostrar"
-                description="No hay votaciones que coincidan con los filtros actuales."
-              />
-            ) : (
-              <>
-                <div className="md:hidden print:hidden divide-y divide-slate-100 dark:divide-slate-800">
-                  {pagedVotes.map((v) => (
-                    <div key={v.id} className="py-3 space-y-1">
-                      <p className="text-sm font-bold text-slate-900 dark:text-white">{v.title}</p>
-                      <p className="text-xs text-slate-500 capitalize">
-                        {v.voteMode || 'nominal'} · {v.status} ·{' '}
-                        <span className="font-mono-num">{v.voterUids.length} votos</span>
-                      </p>
-                      <p className="text-xs text-emerald-700 dark:text-emerald-400">
-                        {v.options.map((o) => `${o}: ${v.tallies?.[o] || 0}`).join(' · ')}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="hidden md:block print:block overflow-x-auto print:overflow-visible">
-                  <table className="w-full text-xs text-left border border-slate-200 dark:border-slate-800">
-                    <thead className="bg-slate-100 dark:bg-slate-800/80">
-                      <tr>
-                        <th className="p-2.5 border border-slate-200 dark:border-slate-700">Votación</th>
-                        <th className="p-2.5 border border-slate-200 dark:border-slate-700">Modo</th>
-                        <th className="p-2.5 border border-slate-200 dark:border-slate-700">Estado</th>
-                        <th className="p-2.5 border border-slate-200 dark:border-slate-700 text-right">Votos</th>
-                        <th className="p-2.5 border border-slate-200 dark:border-slate-700">Resultados</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {pagedVotes.map((v) => (
-                        <tr key={v.id}>
-                          <td className="p-2.5 border border-slate-200 dark:border-slate-800 font-semibold">
-                            {v.title}
-                          </td>
-                          <td className="p-2.5 border border-slate-200 dark:border-slate-800 capitalize">
-                            {v.voteMode || 'nominal'}
-                          </td>
-                          <td className="p-2.5 border border-slate-200 dark:border-slate-800 capitalize">
-                            {v.status}
-                          </td>
-                          <td className="p-2.5 border border-slate-200 dark:border-slate-800 font-mono-num text-right">
-                            {v.voterUids.length}
-                          </td>
-                          <td className="p-2.5 border border-slate-200 dark:border-slate-800">
-                            {v.options.map((o) => `${o}: ${v.tallies?.[o] || 0}`).join(' · ')}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </>
-            )}
-          </>
-        )}
-
-        {/* Tabla 3: Compromisos y Tareas */}
-        {tab === 'compromisos' && (
-          <>
-            {pagedCommitments.length === 0 ? (
-              <EmptyState
-                title="Sin compromisos ni tareas"
-                description="Ajusta los filtros o crea nuevos compromisos desde Plenaria o Comisiones."
-              />
-            ) : (
-              <>
-                <div className="md:hidden print:hidden divide-y divide-slate-100 dark:divide-slate-800">
-                  {pagedCommitments.map((item) => (
-                    <div key={item.id} className="py-3 space-y-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
-                          {item.title}
-                        </p>
-                        <span className="font-mono-num text-xs font-bold text-emerald-700 dark:text-emerald-400 shrink-0">
-                          {item.progress}%
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-500">
-                        {item.origin} · {item.responsible} · <span className="capitalize">{item.status}</span>
-                      </p>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="hidden md:block print:block overflow-x-auto print:overflow-visible">
-                  <table className="w-full text-xs text-left border border-slate-200 dark:border-slate-800">
-                    <thead className="bg-slate-100 dark:bg-slate-800/80">
-                      <tr>
-                        <th className="p-2.5 border border-slate-200 dark:border-slate-700">Origen</th>
-                        <th className="p-2.5 border border-slate-200 dark:border-slate-700">Actividad</th>
-                        <th className="p-2.5 border border-slate-200 dark:border-slate-700">Responsable</th>
-                        <th className="p-2.5 border border-slate-200 dark:border-slate-700">Comisión</th>
-                        <th className="p-2.5 border border-slate-200 dark:border-slate-700">Estado</th>
-                        <th className="p-2.5 border border-slate-200 dark:border-slate-700 text-right">
-                          Avance
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {pagedCommitments.map((item) => (
-                        <tr key={item.id}>
-                          <td className="p-2.5 border border-slate-200 dark:border-slate-800">{item.origin}</td>
-                          <td className="p-2.5 border border-slate-200 dark:border-slate-800 font-semibold">
-                            {item.title}
-                          </td>
-                          <td className="p-2.5 border border-slate-200 dark:border-slate-800">
-                            {item.responsible}
-                          </td>
-                          <td className="p-2.5 border border-slate-200 dark:border-slate-800">
-                            {item.commission}
-                          </td>
-                          <td className="p-2.5 border border-slate-200 dark:border-slate-800 capitalize">
-                            {item.status}
-                          </td>
-                          <td className="p-2.5 border border-slate-200 dark:border-slate-800 text-right font-mono-num font-bold">
-                            {item.progress}%
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </>
-            )}
-          </>
-        )}
-
-        {/* Tabla 4: Directorio Editable tipo Excel */}
+        {/* Tab: Directorio Editable (preservado íntegro) */}
         {tab === 'directorio' && (
           <>
             {!canEditDirectory && (
@@ -1181,7 +849,7 @@ export function SpreadsheetsModule({
                               <button
                                 type="button"
                                 disabled={!dirty || savingRowId === c.id}
-                                onClick={() => handleSaveInlineRow(c)}
+                                onClick={() => void handleSaveInlineRow(c)}
                                 className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
                                   dirty
                                     ? 'bg-emerald-700 text-white'
@@ -1195,6 +863,64 @@ export function SpreadsheetsModule({
                         </tr>
                       );
                     })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </>
+        )}
+
+        {/* Tablas en vivo (Asistencia, Votaciones, Compromisos, Plan de Trabajo, Encuestas e Ideas) */}
+        {tab !== 'guardadas' && tab !== 'plantillas' && tab !== 'directorio' && liveSourceData && (
+          <>
+            {pagedLiveRows.length === 0 ? (
+              <EmptyState
+                title="Sin registros en esta matriz"
+                description="Ajusta la búsqueda o el filtro de comisión para ver datos."
+              />
+            ) : (
+              <div className="overflow-x-auto print:overflow-visible">
+                <table className="w-full text-xs text-left border border-slate-200 dark:border-slate-800">
+                  <thead className="bg-slate-100 dark:bg-slate-800/80">
+                    <tr>
+                      {liveSourceData.columns.map((col) => (
+                        <th
+                          key={col.key}
+                          className="p-2.5 border border-slate-200 dark:border-slate-700 whitespace-nowrap"
+                        >
+                          {col.label}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pagedLiveRows.map((row, idx) => (
+                      <tr key={idx} className="hover:bg-slate-50 dark:hover:bg-slate-800/30">
+                        {liveSourceData.columns.map((col) => {
+                          const val = row[col.key];
+                          const formatted =
+                            col.type === 'percent' ? `${val}%` : String(val ?? '—');
+                          const attMeta =
+                            typeof val === 'string' && val.toLowerCase() in ATTENDANCE_STATUS_META
+                              ? ATTENDANCE_STATUS_META[
+                                  val.toLowerCase() as keyof typeof ATTENDANCE_STATUS_META
+                                ]
+                              : null;
+                          return (
+                            <td
+                              key={col.key}
+                              className={`p-2.5 border border-slate-200 dark:border-slate-800 ${
+                                col.type === 'number' || col.type === 'percent'
+                                  ? 'font-mono-num text-right'
+                                  : ''
+                              } ${attMeta ? `${attMeta.textCls} font-semibold` : ''}`}
+                            >
+                              {formatted}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
               </div>
@@ -1223,6 +949,36 @@ export function SpreadsheetsModule({
           />
         </div>
       </div>
+
+      <SpreadsheetImportModal
+        open={importModalOpen}
+        uid={uid}
+        actorName={actorName}
+        actorRoleLabel={actorRoleLabel}
+        commissions={commissions}
+        privateCouncilors={privateCouncilors}
+        onCreatedSpreadsheet={(sheet) => {
+          setTab('guardadas');
+          setEditingSheetId(sheet.id);
+        }}
+        onClose={() => setImportModalOpen(false)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="Eliminar planilla guardada"
+        description={
+          deleteTarget
+            ? `¿Deseas eliminar "${deleteTarget.title}" y todo su historial de versiones?`
+            : ''
+        }
+        confirmLabel="Sí, eliminar"
+        loading={deleting}
+        onConfirm={handleConfirmDeleteSheet}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 }
+
+export default SpreadsheetsModule;

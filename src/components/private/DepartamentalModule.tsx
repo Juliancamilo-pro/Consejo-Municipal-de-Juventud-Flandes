@@ -1,14 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import {
   Building2,
-  FileSpreadsheet,
   Lock,
   Plus,
   ShieldCheck,
 } from 'lucide-react';
 import { ApiRequestError, apiRequest } from '../../lib/apiClient';
-import { exportStyledWorkbook } from '../../lib/excelExport';
-import { buildCleanExportFileName } from '../../lib/exportSignatures';
 import { useUnsavedChangesGuard } from '../../lib/unsavedChanges';
 import type {
   Commission,
@@ -19,6 +16,7 @@ import type {
   RoleLabel,
   RoleTerm,
 } from '../../types/cmj';
+import { ExportMenu } from '../export/ExportMenu';
 import { useToast } from '../ToastProvider';
 import { ConfirmDialog, DataToolbar } from '../ui/DataTableUI';
 import { PermissionDeniedBanner, usePermissions } from './PermissionGate';
@@ -75,7 +73,6 @@ export function DepartamentalModule({
 
   const [tab, setTab] = useState<DeptTab>('resumen');
   const [search, setSearch] = useState('');
-  const [exporting, setExporting] = useState(false);
   const [shareTarget, setShareTarget] = useState<ShareToChatTarget | null>(null);
 
   // Propuestas
@@ -532,84 +529,87 @@ export function DepartamentalModule({
     }
   };
 
-  const handleExportExcel = async () => {
-    setExporting(true);
-    try {
-      await exportStyledWorkbook({
-        fileName: buildCleanExportFileName('Gestion-Departamental', 'xlsx'),
-        reportTitle: 'Gestión e Interlocución Departamental · Tolima',
-        moduleName: 'Gestión Departamental',
-        generatedBy: actorName,
-        signatures: { scope: 'cmj', roleTerms, publicCouncilors, commissions },
-        sheets: [
-          {
-            name: 'Propuestas',
-            title: 'Propuestas ante la Administración Municipal y Departamental',
-            columns: [
-              { key: 'titulo', header: 'Título', minWidth: 28 },
-              { key: 'entidad', header: 'Entidad Destinataria', minWidth: 24 },
-              { key: 'eje', header: 'Eje Temático', minWidth: 20 },
-              { key: 'estado', header: 'Estado', minWidth: 16 },
-              { key: 'visibilidad', header: 'Publicación', minWidth: 18 },
-              { key: 'autor', header: 'Autor', minWidth: 20 },
-            ],
-            rows: deptProposals.map((p) => ({
-              titulo: p.title,
-              entidad: p.targetEntity,
-              eje: p.thematicAxis,
-              estado: PROPOSAL_STATUS_LABELS[p.status],
-              visibilidad: PUB_STATUS_META[p.publicationStatus].label,
-              autor: p.authorName,
-            })),
-          },
-          {
-            name: 'Veeduria',
-            title: 'Veeduría y Control Social sobre Políticas de Juventud',
-            columns: [
-              { key: 'titulo', header: 'Título', minWidth: 28 },
-              { key: 'entidad', header: 'Entidad Vigilada', minWidth: 24 },
-              { key: 'politica', header: 'Política / Plan', minWidth: 24 },
-              { key: 'riesgo', header: 'Nivel de Riesgo', minWidth: 14 },
-              { key: 'estado', header: 'Estado', minWidth: 16 },
-              { key: 'visibilidad', header: 'Publicación', minWidth: 18 },
-            ],
-            rows: deptOversight.map((o) => ({
-              titulo: o.title,
-              entidad: o.watchedEntity,
-              politica: o.policyOrPlan,
-              riesgo: RISK_LABELS[o.riskLevel].label,
-              estado: OVERSIGHT_STATUS_LABELS[o.status],
-              visibilidad: PUB_STATUS_META[o.publicationStatus].label,
-            })),
-          },
-          {
-            name: 'Informes',
-            title: 'Informes de Interlocución Departamental',
-            columns: [
-              { key: 'titulo', header: 'Título', minWidth: 28 },
-              { key: 'periodo', header: 'Período', minWidth: 16 },
-              { key: 'fecha', header: 'Fecha', minWidth: 14, type: 'date' },
-              { key: 'espacio', header: 'Espacio Departamental', minWidth: 26 },
-              { key: 'visibilidad', header: 'Publicación', minWidth: 18 },
-              { key: 'autor', header: 'Autor', minWidth: 20 },
-            ],
-            rows: deptReports.map((r) => ({
-              titulo: r.title,
-              periodo: r.reportPeriod,
-              fecha: r.sessionDate || '—',
-              espacio: r.departamentalSpace,
-              visibilidad: PUB_STATUS_META[r.publicationStatus].label,
-              autor: r.authorName,
-            })),
-          },
-        ],
-      });
-      showToast('Reporte Excel de Gestión Departamental descargado', 'success');
-    } catch {
-      showToast('No fue posible exportar a Excel', 'error');
-    } finally {
-      setExporting(false);
-    }
+  const buildDeptExportOptions = () => {
+    const propCols = [
+      { key: 'titulo', header: 'Título', type: 'text' as const, minWidth: 28 },
+      { key: 'entidad', header: 'Entidad Destinataria', type: 'text' as const, minWidth: 24 },
+      { key: 'eje', header: 'Eje Temático', type: 'text' as const, minWidth: 20 },
+      { key: 'estado', header: 'Estado', type: 'text' as const, minWidth: 16 },
+      { key: 'visibilidad', header: 'Publicación', type: 'text' as const, minWidth: 18 },
+      { key: 'autor', header: 'Autor', type: 'text' as const, minWidth: 20 },
+    ];
+    const propRows = deptProposals.map((p) => ({
+      titulo: p.title,
+      entidad: p.targetEntity,
+      eje: p.thematicAxis,
+      estado: PROPOSAL_STATUS_LABELS[p.status],
+      visibilidad: PUB_STATUS_META[p.publicationStatus].label,
+      autor: p.authorName,
+    }));
+
+    return {
+      fileType: 'Gestion-Departamental',
+      reportTitle: 'Gestión e Interlocución Departamental · Tolima',
+      moduleName: 'Gestión Departamental',
+      generatedBy: actorName,
+      includeSummarySheet: true,
+      signatures: { scope: 'cmj' as const, roleTerms, publicCouncilors, commissions },
+      kpis: [
+        { label: 'Propuestas', value: deptProposals.length },
+        { label: 'Veeduría', value: deptOversight.length },
+        { label: 'Informes', value: deptReports.length },
+      ],
+      columns: propCols,
+      rows: propRows,
+      sheets: [
+        {
+          name: 'Propuestas',
+          title: 'Propuestas ante la Administración Municipal y Departamental',
+          columns: propCols,
+          rows: propRows,
+        },
+        {
+          name: 'Veeduria',
+          title: 'Veeduría y Control Social sobre Políticas de Juventud',
+          columns: [
+            { key: 'titulo', header: 'Título', type: 'text' as const, minWidth: 28 },
+            { key: 'entidad', header: 'Entidad Vigilada', type: 'text' as const, minWidth: 24 },
+            { key: 'politica', header: 'Política / Plan', type: 'text' as const, minWidth: 24 },
+            { key: 'riesgo', header: 'Nivel de Riesgo', type: 'text' as const, minWidth: 14 },
+            { key: 'estado', header: 'Estado', type: 'text' as const, minWidth: 16 },
+            { key: 'visibilidad', header: 'Publicación', type: 'text' as const, minWidth: 18 },
+          ],
+          rows: deptOversight.map((o) => ({
+            titulo: o.title,
+            entidad: o.watchedEntity,
+            politica: o.policyOrPlan,
+            riesgo: RISK_LABELS[o.riskLevel].label,
+            estado: OVERSIGHT_STATUS_LABELS[o.status],
+            visibilidad: PUB_STATUS_META[o.publicationStatus].label,
+          })),
+        },
+        {
+          name: 'Informes',
+          title: 'Informes de Interlocución Departamental',
+          columns: [
+            { key: 'titulo', header: 'Título', type: 'text' as const, minWidth: 28 },
+            { key: 'periodo', header: 'Período', type: 'text' as const, minWidth: 16 },
+            { key: 'fecha', header: 'Fecha', type: 'date' as const, minWidth: 14 },
+            { key: 'espacio', header: 'Espacio Departamental', type: 'text' as const, minWidth: 26 },
+            { key: 'visibilidad', header: 'Publicación', type: 'text' as const, minWidth: 18 },
+            { key: 'autor', header: 'Autor', type: 'text' as const, minWidth: 20 },
+          ],
+          rows: deptReports.map((r) => ({
+            titulo: r.title,
+            periodo: r.reportPeriod,
+            fecha: r.sessionDate || '—',
+            espacio: r.departamentalSpace,
+            visibilidad: PUB_STATUS_META[r.publicationStatus].label,
+            autor: r.authorName,
+          })),
+        },
+      ],
+    };
   };
 
   return (
@@ -627,15 +627,11 @@ export function DepartamentalModule({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              disabled={exporting}
-              onClick={handleExportExcel}
-              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap disabled:opacity-60"
-            >
-              <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />
-              {exporting ? 'Generando...' : 'Exportar Excel'}
-            </button>
+            <ExportMenu
+              compact
+              formats={['xlsx', 'pdf']}
+              getOptions={buildDeptExportOptions}
+            />
 
             {canCreateProposal && (tab === 'propuestas' || tab === 'resumen') && (
               <button

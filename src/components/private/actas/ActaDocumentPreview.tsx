@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
-import { ExternalLink, FileDown, FileText, Printer, QrCode, ShieldCheck } from 'lucide-react';
-import { downloadActaDocx } from '../../../lib/actaDocxExport';
+import React from 'react';
+import { ExternalLink, FileText, QrCode, ShieldCheck } from 'lucide-react';
+import { downloadActaDocx, downloadActaPdf } from '../../../lib/actaDocxExport';
 import type {
   Commission,
   CouncilVote,
@@ -10,8 +10,8 @@ import type {
 } from '../../../types/cmj';
 import { BrandLogo } from '../../BrandLogo';
 import { ExportSignatureBlock } from '../../ExportSignatureBlock';
+import { ExportMenu } from '../../export/ExportMenu';
 import { AvatarBadge } from '../../public/AvatarBadge';
-import { useToast } from '../../ToastProvider';
 import { ActaQrSvg } from './actasShared';
 
 export function ActaDocumentPreview({
@@ -57,46 +57,32 @@ export function ActaDocumentPreview({
   roleTerms?: RoleTerm[];
   canExport?: boolean;
 }) {
-  const { showToast } = useToast();
-  const [downloadingWord, setDownloadingWord] = useState(false);
-
-  const handleDownloadWord = async () => {
-    setDownloadingWord(true);
-    try {
-      const commissionName = acta.commissionId
-        ? commissions.find((c) => c.id === acta.commissionId)?.name
-        : undefined;
-      await downloadActaDocx({
-        acta: {
-          ...acta,
-          consecutive: editConsecutive,
-          title: editTitle,
-          meetingDate: editMeetingDate,
-          timeRange: editTimeRange,
-          location: editLocation,
-          quorumCount: editQuorumCount,
-          quorumRequired: editQuorumRequired,
-          agenda: editAgenda,
-          development: editDevelopment,
-          propositions: editPropositions,
-          commitmentsSummary: editCommitmentsSummary,
-          closingNotes: editClosingNotes,
-          linkedVoteIds: editLinkedVoteIds,
-        },
-        commissionName,
-        attendanceList,
-        votes: votes.filter((v) => editLinkedVoteIds.includes(v.id)),
-        roleTerms,
-        publicCouncilors,
-        commissions,
-      });
-      showToast('Documento Word oficial (.docx) descargado', 'success');
-    } catch {
-      showToast('No fue posible generar el documento Word (.docx)', 'error');
-    } finally {
-      setDownloadingWord(false);
-    }
-  };
+  const buildActaInput = () => ({
+    acta: {
+      ...acta,
+      consecutive: editConsecutive,
+      title: editTitle,
+      meetingDate: editMeetingDate,
+      timeRange: editTimeRange,
+      location: editLocation,
+      quorumCount: editQuorumCount,
+      quorumRequired: editQuorumRequired,
+      agenda: editAgenda,
+      development: editDevelopment,
+      propositions: editPropositions,
+      commitmentsSummary: editCommitmentsSummary,
+      closingNotes: editClosingNotes,
+      linkedVoteIds: editLinkedVoteIds,
+    },
+    commissionName: acta.commissionId
+      ? commissions.find((c) => c.id === acta.commissionId)?.name
+      : undefined,
+    attendanceList,
+    votes: votes.filter((v) => editLinkedVoteIds.includes(v.id)),
+    roleTerms,
+    publicCouncilors,
+    commissions,
+  });
 
   const resolvedCouncilors =
     publicCouncilors.length > 0
@@ -118,22 +104,27 @@ export function ActaDocumentPreview({
               {acta.scannedPdfName || 'PDF Escaneado'} <ExternalLink className="h-3 w-3" />
             </a>
           )}
-          <button
-            type="button"
-            disabled={downloadingWord}
-            onClick={handleDownloadWord}
-            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-50 cursor-pointer disabled:opacity-60"
-          >
-            <FileDown className="h-3.5 w-3.5 text-blue-700" />
-            {downloadingWord ? 'Generando...' : 'Word (.docx)'}
-          </button>
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 px-3.5 py-2 text-xs font-semibold cursor-pointer"
-          >
-            <Printer className="h-3.5 w-3.5" /> Imprimir / PDF
-          </button>
+          <ExportMenu
+            label="Exportar Acta"
+            formats={['pdf', 'docx', 'print']}
+            allowColumnPicker={false}
+            defaultWatermarkDraft={acta.status === 'borrador'}
+            defaultIncludeQr={Boolean(acta.verificationHash)}
+            options={{
+              fileType: 'Acta',
+              fileDetail: editConsecutive,
+              reportTitle: `${editConsecutive} — ${editTitle}`,
+              moduleName: 'Actas Oficiales',
+            }}
+            customHandlers={{
+              docx: async ({ watermark, includeQr }) => {
+                await downloadActaDocx({ ...buildActaInput(), watermark, includeQr });
+              },
+              pdf: async ({ watermark, includeQr }) => {
+                await downloadActaPdf({ ...buildActaInput(), watermark, includeQr });
+              },
+            }}
+          />
         </div>
       )}
 

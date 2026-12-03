@@ -32,6 +32,7 @@ import type {
   AttendanceStatus,
   Commission,
   CouncilSession,
+  LetterComposerPrefill,
   PortalActa,
   PublicCouncilor,
   RoleLabel,
@@ -65,6 +66,8 @@ export function SessionsModule({
   roleTerms = [],
   sessionAgendaProposals = [],
   onOpenActas,
+  onEmitCitationLetter,
+  onOpenSpreadsheets,
 }: {
   uid: string;
   actorName: string;
@@ -79,6 +82,8 @@ export function SessionsModule({
   roleTerms?: RoleTerm[];
   sessionAgendaProposals?: SessionAgendaProposal[];
   onOpenActas?: (sessionId: string, existingActaId?: string) => void;
+  onEmitCitationLetter?: (prefill: LetterComposerPrefill) => void;
+  onOpenSpreadsheets?: () => void;
 }) {
   const { showToast } = useToast();
   const { can } = usePermissions();
@@ -787,6 +792,15 @@ export function SessionsModule({
           >
             {showStats ? 'Ocultar analítica' : 'Analítica y alertas'}
           </button>
+          {onOpenSpreadsheets && (
+            <button
+              type="button"
+              onClick={onOpenSpreadsheets}
+              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-emerald-500 cursor-pointer whitespace-nowrap"
+            >
+              Matriz en Planillas
+            </button>
+          )}
           {canCreateSession && (
             <button
               type="button"
@@ -1088,6 +1102,29 @@ export function SessionsModule({
                     >
                       <FileCheck className="h-3.5 w-3.5" />
                       {linkedActa ? `Abrir ${linkedActa.consecutive}` : 'Redactar Acta'}
+                    </button>
+                  )}
+                  {onEmitCitationLetter && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onEmitCitationLetter({
+                          templateCategory: 'Citación',
+                          subject: `Citación oficial: ${selectedSession.title}`,
+                          recipientName: 'Honorables Consejeros Municipales de Juventudes',
+                          recipientEntity: 'CMJ Flandes',
+                          commissionId: selectedSession.commissionId || undefined,
+                          linkedEntityType: 'sesion',
+                          linkedEntityId: selectedSession.id,
+                          variables: {
+                            asunto: `Citación: ${selectedSession.title}`,
+                            contenido: `Se convoca formalmente a la sesión "${selectedSession.title}" (${selectedSession.sessionType}) programada para el ${selectedSession.dateIso} en horario ${selectedSession.timeRange || 'por definir'}, lugar: ${selectedSession.location}.\n\nOrden del día:\n${selectedSession.agenda || 'Según convocatoria oficial.'}`,
+                          },
+                        })
+                      }
+                      className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-emerald-500 cursor-pointer whitespace-nowrap"
+                    >
+                      Oficio citación
                     </button>
                   )}
                   <button

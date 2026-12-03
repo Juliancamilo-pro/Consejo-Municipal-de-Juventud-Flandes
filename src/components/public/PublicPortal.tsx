@@ -40,6 +40,7 @@ import { CitizenAuthModal } from '../citizen/CitizenAuthModal';
 import { CitizenWorkspaceModal } from '../citizen/CitizenWorkspaceModal';
 import { OfflineIndicator, PWAInstallButton } from '../PWAInstallButton';
 import { HeaderUpdateIndicator } from '../PWAUpdatePrompt';
+import { PublicDocShareModal } from './PublicDocShareModal';
 import { HeroBannerSection, IdentityAndDirectorySection } from './PublicSections';
 import { PublicMediaAndCivic } from './PublicMediaAndCivic';
 import { PublicTransparencySection } from './PublicTransparencySection';
@@ -483,6 +484,8 @@ export function PublicPortal({
           }}
         />
       )}
+
+      <PublicDocShareModal />
 
       <footer className="relative border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 overflow-hidden">
         <div className="h-0.5 w-full cmj-tricolor-hairline opacity-80" aria-hidden="true" />

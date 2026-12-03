@@ -2,6 +2,7 @@ import type express from 'express';
 import {
   and,
   eq,
+  lt,
   ne,
 } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
@@ -20,6 +21,7 @@ import {
   ideasInbox,
   letterTemplates,
   mediaFiles,
+  mediaUploadSessions,
   newsEvents,
   portalSecurity,
   portalSettings,
@@ -213,6 +215,177 @@ export function registerMediaAndUsersRoutes(app: express.Express) {
     } catch (error) {
       console.error('Media upload failed:', error);
       res.status(500).json({ error: 'No fue posible guardar el archivo.' });
+    }
+  });
+
+  app.post('/api/media/upload/init', requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const { fileName, mimeType, fileSize, totalChunks } = req.body || {};
+      if (typeof fileName !== 'string' || typeof mimeType !== 'string') {
+        res.status(400).json({ error: 'Metadatos de archivo inválidos.' });
+        return;
+      }
+      const safeFileName = fileName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 200) || 'archivo';
+      const dotIdx = safeFileName.lastIndexOf('.');
+      const ext = dotIdx >= 0 ? safeFileName.slice(dotIdx).toLowerCase() : '';
+      if (DANGEROUS_EXTENSIONS.has(ext)) {
+        res.status(400).json({ error: `Extensión no permitida por seguridad (${ext}).` });
+        return;
+      }
+      const lowerMime = mimeType.toLowerCase().trim();
+      const allowedPrefix = ['image/', 'video/', 'audio/', 'application/', 'text/'].some((p) =>
+        lowerMime.startsWith(p)
+      );
+      if (!allowedPrefix || lowerMime === 'text/html' || lowerMime.includes('javascript')) {
+        res.status(400).json({ error: 'Tipo de archivo no permitido.' });
+        return;
+      }
+
+      const size = Number(fileSize || 0);
+      const maxForType = lowerMime.startsWith('image/')
+        ? 10 * 1024 * 1024
+        : lowerMime.startsWith('video/')
+        ? 20 * 1024 * 1024
+        : 15 * 1024 * 1024;
+      if (!Number.isFinite(size) || size <= 0 || size > maxForType || size > 20 * 1024 * 1024) {
+        res.status(400).json({
+          error: `El archivo supera el límite permitido (${Math.round(maxForType / (1024 * 1024))} MB).`,
+        });
+        return;
+      }
+
+      const chunksCount = Math.max(1, Math.min(30, Number(totalChunks || 1)));
+      const nowIso = new Date().toISOString();
+      await db.delete(mediaUploadSessions).where(lt(mediaUploadSessions.expiresAt, nowIso)).catch(() => undefined);
+
+      const sessionId = newId('up');
+      const expiresAt = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
+      await db.insert(mediaUploadSessions).values({
+        id: sessionId,
+        uploadedByUid: req.authUser!.uid,
+        fileName: safeFileName,
+        mimeType: lowerMime.slice(0, 120),
+        totalSize: Math.round(size),
+        totalChunks: chunksCount,
+        chunksJson: {},
+        expiresAt,
+      });
+
+      res.json({ sessionId, ok: true });
+    } catch (error) {
+      console.error('Chunk upload init failed:', error);
+      res.status(500).json({ error: 'No fue posible iniciar la carga por fragmentos.' });
+    }
+  });
+
+  app.post('/api/media/upload/chunk', requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const { sessionId, chunkIndex, base64Data } = req.body || {};
+      if (
+        typeof sessionId !== 'string' ||
+        typeof base64Data !== 'string' ||
+        !base64Data ||
+        typeof chunkIndex !== 'number'
+      ) {
+        res.status(400).json({ error: 'Fragmento inválido.' });
+        return;
+      }
+      const [session] = await db
+        .select()
+        .from(mediaUploadSessions)
+        .where(eq(mediaUploadSessions.id, sessionId))
+        .limit(1);
+      if (!session || session.uploadedByUid !== req.authUser!.uid) {
+        res.status(404).json({ error: 'Sesión de carga no encontrada o expirada.' });
+        return;
+      }
+      if (chunkIndex < 0 || chunkIndex >= session.totalChunks) {
+        res.status(400).json({ error: 'Índice de fragmento fuera de rango.' });
+        return;
+      }
+      if (base64Data.length > 3.2 * 1024 * 1024) {
+        res.status(413).json({ error: 'Fragmento demasiado grande.' });
+        return;
+      }
+      const nextChunks = {
+        ...(session.chunksJson || {}),
+        [String(chunkIndex)]: base64Data,
+      };
+      await db
+        .update(mediaUploadSessions)
+        .set({ chunksJson: nextChunks })
+        .where(eq(mediaUploadSessions.id, sessionId));
+      res.json({ ok: true, receivedChunks: Object.keys(nextChunks).length });
+    } catch (error) {
+      console.error('Chunk upload failed:', error);
+      res.status(500).json({ error: 'No fue posible guardar el fragmento.' });
+    }
+  });
+
+  app.post('/api/media/upload/complete', requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const { sessionId } = req.body || {};
+      if (typeof sessionId !== 'string' || !sessionId) {
+        res.status(400).json({ error: 'Identificador de sesión inválido.' });
+        return;
+      }
+      const [session] = await db
+        .select()
+        .from(mediaUploadSessions)
+        .where(eq(mediaUploadSessions.id, sessionId))
+        .limit(1);
+      if (!session || session.uploadedByUid !== req.authUser!.uid) {
+        res.status(404).json({ error: 'Sesión de carga no encontrada.' });
+        return;
+      }
+      const chunkMap = session.chunksJson || {};
+      const parts: Buffer[] = [];
+      for (let i = 0; i < session.totalChunks; i += 1) {
+        const b64 = chunkMap[String(i)];
+        if (!b64) {
+          res.status(400).json({ error: `Falta el fragmento ${i + 1} de ${session.totalChunks}.` });
+          return;
+        }
+        parts.push(Buffer.from(b64, 'base64'));
+      }
+      let fullBuffer: Buffer = Buffer.concat(parts);
+      if (fullBuffer.length > 20 * 1024 * 1024) {
+        await db.delete(mediaUploadSessions).where(eq(mediaUploadSessions.id, sessionId));
+        res.status(400).json({ error: 'El archivo ensamblado excede el límite de 20 MB.' });
+        return;
+      }
+      const sigCheck = inspectMagicSignature(fullBuffer, session.mimeType);
+      if (!sigCheck.ok) {
+        await db.delete(mediaUploadSessions).where(eq(mediaUploadSessions.id, sessionId));
+        res.status(400).json({ error: sigCheck.reason || 'Archivo rechazado por validación.' });
+        return;
+      }
+      if (session.mimeType.includes('svg')) {
+        fullBuffer = sanitizeSvgBuffer(fullBuffer);
+      }
+
+      const id = newId('media');
+      await db.insert(mediaFiles).values({
+        id,
+        fileName: session.fileName,
+        mimeType: session.mimeType,
+        fileSize: fullBuffer.length,
+        contentBase64: fullBuffer.toString('base64'),
+        uploadedByUid: session.uploadedByUid,
+      });
+      await db.delete(mediaUploadSessions).where(eq(mediaUploadSessions.id, sessionId));
+
+      res.json({
+        id,
+        url: `/api/media/${id}`,
+        storagePath: `db-media/${id}`,
+        fileName: session.fileName,
+        mimeType: session.mimeType,
+        fileSize: fullBuffer.length,
+      });
+    } catch (error) {
+      console.error('Chunk complete failed:', error);
+      res.status(500).json({ error: 'No fue posible completar la carga del archivo.' });
     }
   });
 

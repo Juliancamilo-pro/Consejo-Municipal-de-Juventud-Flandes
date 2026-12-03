@@ -11,6 +11,7 @@ import {
   Search,
   X,
 } from 'lucide-react';
+import { logClientExportAudit } from '../../lib/export';
 import { SkeletonShimmer } from './AnimatedPrimitives';
 
 /** Diálogo de confirmación accesible para acciones destructivas o sensibles */
@@ -436,8 +437,11 @@ export function DataTable<T>({
     const exportCols = columns.filter((c) => c.csvValue);
     if (exportCols.length === 0) return;
     const escapeCell = (v: string | number) => {
-      const s = String(v ?? '').replace(/"/g, '""');
-      return `"${s}"`;
+      let s = String(v ?? '');
+      if (/^[=+\-@\t\r]/.test(s)) {
+        s = `'${s}`;
+      }
+      return `"${s.replace(/"/g, '""')}"`;
     };
     const header = exportCols.map((c) => escapeCell(c.label)).join(',');
     const lines = sorted.map((row) =>
@@ -451,6 +455,12 @@ export function DataTable<T>({
     a.download = exportFileName.endsWith('.csv') ? exportFileName : `${exportFileName}.csv`;
     a.click();
     URL.revokeObjectURL(url);
+    void logClientExportAudit({
+      module: 'Tabla de Datos',
+      format: 'CSV UTF-8 (.csv)',
+      targetTitle: exportFileName,
+      recordCount: sorted.length,
+    });
   };
 
   return (

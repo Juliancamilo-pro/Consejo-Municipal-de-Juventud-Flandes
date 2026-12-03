@@ -42,6 +42,7 @@ export async function executeJsonHttpRequest(
     bearerToken?: string | null;
     extraHeaders?: Record<string, string>;
     cache?: RequestCache;
+    signal?: AbortSignal;
   } = {}
 ): Promise<HttpExecuteResult> {
   const method = options.method || 'GET';
@@ -64,6 +65,7 @@ export async function executeJsonHttpRequest(
     headers,
     credentials: 'include',
     cache: options.cache || 'no-store',
+    signal: options.signal,
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
   });
 

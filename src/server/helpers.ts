@@ -19,11 +19,13 @@ import {
   deptProposals,
   deptReports,
   documents,
+  documentShares,
   galleryAlbums,
   galleryItems,
   grantedPermissions,
   ideasInbox,
   internalAnnouncements,
+  issuedLetters,
   letterTemplates,
   newsEvents,
   notifications,
@@ -37,19 +39,21 @@ import {
   roleTerms,
   sessionAgendaProposals,
   sessions,
+  spreadsheets,
   themeSchedules,
   users,
   votes,
   workPlans,
 } from '../db/schema.ts';
 import { resolveActiveThemeForDate } from '../lib/festiveThemes.ts';
-import type { CustomFestiveTheme, ThemeScheduleEntry } from '../types/cmj.ts';
+import type { CustomFestiveTheme, DocumentAccessScope, ThemeScheduleEntry } from '../types/cmj.ts';
 import { syncElectionsAndTransitionsIfNeeded } from './services/roleTransitions.ts';
 import {
   ensureDefaultChatRoomsAndBackfill,
   getUserChatUnreadTotal,
 } from './services/chatSync.ts';
 import { ensureCitizenPortalConfig } from './services/citizenConfig.ts';
+import { seedDefaultLetterTemplatesIfMissing } from './routes/letters.ts';
 import {
   getInitialSecurityHashesFromEnvOrDefaults,
   hashEmail,
@@ -906,6 +910,7 @@ export async function buildPrivatePayload(user: AuthedUser) {
       ),
       syncPendingReminders48h().catch((e) => console.error('Reminder sync error:', e)),
       expireOutdatedGrantedPermissions().catch((e) => console.error('Grant expiration error:', e)),
+      seedDefaultLetterTemplatesIfMissing().catch((e) => console.error('Seed templates error:', e)),
     ]);
   }
 
@@ -996,6 +1001,9 @@ export async function buildPrivatePayload(user: AuthedUser) {
     chatUnreadTotal,
     announcementRows,
     certificateRows,
+    spreadsheetRows,
+    issuedLetterRows,
+    docShareRows,
   ] = await Promise.all([
     canViewUsers || isApproverOrLeader
       ? db.select().from(grantedPermissions).orderBy(desc(grantedPermissions.grantedAt))
@@ -1027,7 +1035,33 @@ export async function buildPrivatePayload(user: AuthedUser) {
     getUserChatUnreadTotal(user.uid),
     db.select().from(internalAnnouncements).orderBy(desc(internalAnnouncements.createdAt)).limit(120),
     db.select().from(certificates).orderBy(desc(certificates.issuedAt)),
+    db.select().from(spreadsheets).orderBy(desc(spreadsheets.updatedAt)),
+    db.select().from(issuedLetters).orderBy(desc(issuedLetters.createdAt)).limit(200),
+    db.select().from(documentShares).orderBy(desc(documentShares.createdAt)).limit(200),
   ]);
+
+  const visibleDocuments = docRows.filter((doc) => {
+    if (isLeadershipTier(user.accessTier) || doc.uploadedByUid === user.uid) return true;
+    if (doc.status === 'papelera') return false;
+    const scope = (doc.accessScope || (doc.visibility === 'publico' ? 'publico' : 'todos_consejeros')) as DocumentAccessScope;
+    if (scope === 'publico' || scope === 'todos_consejeros') return true;
+    if (scope === 'directiva') return false;
+    if (scope === 'comision') {
+      const allowed = Array.isArray(doc.allowedCommissionIds) ? doc.allowedCommissionIds : [];
+      if (
+        doc.commissionId &&
+        (doc.commissionId === user.commissionId || user.coordinatorCommissionIds.includes(doc.commissionId))
+      ) {
+        return true;
+      }
+      return allowed.some(
+        (cid) => cid === user.commissionId || user.coordinatorCommissionIds.includes(cid)
+      );
+    }
+    return false;
+  });
+  const visibleDocIds = new Set(visibleDocuments.map((d) => d.id));
+  const visibleDocShares = docShareRows.filter((s) => visibleDocIds.has(s.documentId));
 
   const canManageSurveys = isLeadershipTier(user.accessTier) || userHasPermission(user, 'encuestas.crear');
   const visibleAnnouncements = announcementRows.filter((a) => {
@@ -1123,7 +1157,10 @@ export async function buildPrivatePayload(user: AuthedUser) {
     newsEvents: newsRows,
     galleryItems: sortedGallery,
     galleryAlbums: albumRows,
-    documents: docRows,
+    documents: visibleDocuments,
+    documentShares: visibleDocShares,
+    spreadsheets: spreadsheetRows,
+    issuedLetters: issuedLetterRows,
     callsSurveys: surveyRows,
     contactMessages: contactRows,
     sessions: sessionRows,

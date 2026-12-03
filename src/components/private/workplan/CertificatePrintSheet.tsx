@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
-import { FileText, MessageSquareShare, Printer, ShieldAlert } from 'lucide-react';
-import { downloadCertificateDocx } from '../../../lib/certificateDocxExport';
+import React from 'react';
+import { MessageSquareShare, ShieldAlert } from 'lucide-react';
+import { downloadCertificateDocx, downloadCertificatePdf } from '../../../lib/certificateDocxExport';
 import { formatBogotaDate } from '../../../lib/formatters';
 import type {
   CertificateRecord,
@@ -10,7 +10,7 @@ import type {
 } from '../../../types/cmj';
 import { BrandLogo } from '../../BrandLogo';
 import { ExportSignatureBlock } from '../../ExportSignatureBlock';
-import { useToast } from '../../ToastProvider';
+import { ExportMenu } from '../../export/ExportMenu';
 import { ResponsiveModal } from '../../ui/DataTableUI';
 import { DeterministicQrSvg } from '../sessions/sessionShared';
 
@@ -31,27 +31,12 @@ export function CertificatePrintSheet({
   onShareChat: (cert: CertificateRecord) => void;
   onClose: () => void;
 }) {
-  const { showToast } = useToast();
-  const [downloadingDocx, setDownloadingDocx] = useState(false);
-
   if (!cert) return null;
 
   const verifyUrl =
     typeof window !== 'undefined'
       ? `${window.location.origin}/?verifyCert=${encodeURIComponent(cert.verificationCode)}`
       : `/?verifyCert=${encodeURIComponent(cert.verificationCode)}`;
-
-  const handleDocx = async () => {
-    setDownloadingDocx(true);
-    try {
-      await downloadCertificateDocx(cert, { roleTerms, publicCouncilors, commissions });
-      showToast('Certificado descargado en formato Word (.docx)', 'success');
-    } catch {
-      showToast('No fue posible generar el documento Word', 'error');
-    } finally {
-      setDownloadingDocx(false);
-    }
-  };
 
   return (
     <ResponsiveModal
@@ -72,22 +57,27 @@ export function CertificatePrintSheet({
               <MessageSquareShare className="h-3.5 w-3.5" /> Compartir en Chat
             </button>
           )}
-          <button
-            type="button"
-            disabled={downloadingDocx}
-            onClick={handleDocx}
-            className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 cursor-pointer disabled:opacity-60"
-          >
-            <FileText className="h-3.5 w-3.5" />
-            {downloadingDocx ? 'Generando...' : 'Descargar Word (.docx)'}
-          </button>
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 px-3.5 py-1.5 text-xs font-semibold cursor-pointer"
-          >
-            <Printer className="h-3.5 w-3.5" /> Imprimir / Guardar PDF
-          </button>
+          <ExportMenu
+            compact
+            label="PDF / Word / Imprimir"
+            formats={['pdf', 'docx', 'print']}
+            allowColumnPicker={false}
+            allowWatermarkToggle={false}
+            getOptions={() => ({
+              fileType: 'Certificado',
+              fileDetail: cert.verificationCode,
+              reportTitle: `${cert.title} — ${cert.recipientName}`,
+              moduleName: 'Certificaciones CMJ',
+            })}
+            customHandlers={{
+              pdf: async () => {
+                await downloadCertificatePdf(cert, { roleTerms, publicCouncilors, commissions });
+              },
+              docx: async () => {
+                await downloadCertificateDocx(cert, { roleTerms, publicCouncilors, commissions });
+              },
+            }}
+          />
         </div>
 
         {/* Lámina imprimible */}

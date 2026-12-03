@@ -60,7 +60,7 @@ export function sanitizeExportPart(raw: string, fallback = 'Documento'): string 
 
 export function buildCleanExportFileName(
   tipo: string,
-  ext: 'docx' | 'xlsx' | 'csv',
+  ext: 'docx' | 'xlsx' | 'csv' | 'pdf' | 'zip',
   detail?: string
 ): string {
   const dateTag = new Date().toISOString().slice(0, 10);

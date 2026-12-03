@@ -1,8 +1,6 @@
-import React, { useState } from 'react';
-import { AlertTriangle, BarChart3, ClipboardList, FileSpreadsheet } from 'lucide-react';
+import React from 'react';
+import { AlertTriangle, BarChart3, ClipboardList } from 'lucide-react';
 import { ATTENDANCE_STATUS_META, getEffectiveAttendanceMap } from '../../../lib/attendanceUtils';
-import { exportStyledWorkbook } from '../../../lib/excelExport';
-import { buildCleanExportFileName } from '../../../lib/exportSignatures';
 import type {
   AttendanceRecord,
   Commission,
@@ -10,8 +8,8 @@ import type {
   PublicCouncilor,
   RoleTerm,
 } from '../../../types/cmj';
+import { ExportMenu } from '../../export/ExportMenu';
 import { AvatarBadge } from '../../public/AvatarBadge';
-import { useToast } from '../../ToastProvider';
 import { ATT_LABELS } from './sessionShared';
 
 export interface CouncilorAttendanceStat {
@@ -56,14 +54,9 @@ export function SessionAnalyticsSection({
   attendanceRecords: AttendanceRecord[];
   roleTerms?: RoleTerm[];
 }) {
-  const { showToast } = useToast();
-  const [exporting, setExporting] = useState(false);
-
   const alertCouncilors = councilorStats.filter((s) => s.hasAlert);
 
-  const handleExportAttendanceExcel = async () => {
-    setExporting(true);
-    try {
+  const buildAnalyticsExportOptions = () => {
     const avgPct = councilorStats.length
       ? councilorStats.reduce((acc, s) => acc + s.pct, 0) / councilorStats.length / 100
       : 0;
@@ -108,20 +101,56 @@ export function SessionAnalyticsSection({
     const isCommissionScope = Boolean(
       statsCommissionFilter && statsCommissionFilter !== 'todas' && statsCommissionFilter !== 'all'
     );
+    const commFilterName = isCommissionScope
+      ? commissions.find((c) => c.id === statsCommissionFilter)?.name || 'Comisión'
+      : 'Todas las comisiones';
 
-    await exportStyledWorkbook({
-      fileName: buildCleanExportFileName('Informe-Asistencia', 'xlsx'),
+    const columns = [
+      { key: 'pos', header: '#', type: 'integer' as const, minWidth: 8 },
+      { key: 'consejero', header: 'Consejero(a)', type: 'text' as const, minWidth: 24 },
+      { key: 'cargo', header: 'Cargo', type: 'text' as const, minWidth: 15 },
+      { key: 'comision', header: 'Comisión', type: 'text' as const, minWidth: 22 },
+      { key: 'asistencias', header: 'Asistencias', type: 'integer' as const, minWidth: 13 },
+      { key: 'excusas', header: 'Excusas', type: 'integer' as const, minWidth: 11 },
+      { key: 'ausencias', header: 'Ausencias', type: 'integer' as const, minWidth: 12 },
+      { key: 'registradas', header: 'Sesiones reg.', type: 'integer' as const, minWidth: 14 },
+      { key: 'cumplimiento', header: 'Cumplimiento', type: 'percent' as const, minWidth: 15 },
+      { key: 'consecutivas', header: 'Aus. seguidas', type: 'integer' as const, minWidth: 14 },
+    ];
+
+    const totalsRow = {
+      pos: consolidadoRows.length,
+      consejero: 'PROMEDIO GENERAL',
+      asistencias: consolidadoRows.reduce((a, r) => a + r.asistencias, 0),
+      excusas: consolidadoRows.reduce((a, r) => a + r.excusas, 0),
+      ausencias: consolidadoRows.reduce((a, r) => a + r.ausencias, 0),
+      cumplimiento: avgPct,
+    };
+
+    return {
+      fileType: 'Informe-Asistencia',
       reportTitle: 'Informe Oficial de Asistencia y Quórum',
+      subtitle: 'Consolidado de Cumplimiento y Matriz de Asistencia',
       moduleName: 'Sesiones y Asistencia',
       generatedBy: actorName,
+      filtersSummary: `Periodo: ${statsPeriodFilter} · Comisión: ${commFilterName}`,
       includeSummarySheet: true,
       signatures: {
-        scope: isCommissionScope ? 'commission' : 'cmj',
+        scope: (isCommissionScope ? 'commission' : 'cmj') as 'commission' | 'cmj',
         commissionId: isCommissionScope ? statsCommissionFilter : undefined,
         roleTerms,
         publicCouncilors: activeCouncilors,
         commissions,
       },
+      kpis: [
+        { label: 'Consejeros evaluados', value: consolidadoRows.length },
+        { label: 'Sesiones analizadas', value: filteredSessionsForStats.length },
+        { label: 'Promedio asistencia', value: `${Math.round(avgPct * 100)}%` },
+        { label: 'Alertas reiteradas', value: alertCouncilors.length },
+      ],
+      columns,
+      rows: consolidadoRows,
+      totalsRow,
       sheets: [
         {
           name: 'Consolidado',
@@ -132,47 +161,23 @@ export function SessionAnalyticsSection({
             { label: 'Promedio asistencia', value: `${Math.round(avgPct * 100)}%` },
             { label: 'Alertas reiteradas', value: alertCouncilors.length },
           ],
-          columns: [
-            { key: 'pos', header: '#', type: 'integer', minWidth: 8 },
-            { key: 'consejero', header: 'Consejero(a)', type: 'text', minWidth: 24 },
-            { key: 'cargo', header: 'Cargo', type: 'text', minWidth: 15 },
-            { key: 'comision', header: 'Comisión', type: 'text', minWidth: 22 },
-            { key: 'asistencias', header: 'Asistencias', type: 'integer', minWidth: 13 },
-            { key: 'excusas', header: 'Excusas', type: 'integer', minWidth: 11 },
-            { key: 'ausencias', header: 'Ausencias', type: 'integer', minWidth: 12 },
-            { key: 'registradas', header: 'Sesiones reg.', type: 'integer', minWidth: 14 },
-            { key: 'cumplimiento', header: 'Cumplimiento', type: 'percent', minWidth: 15 },
-            { key: 'consecutivas', header: 'Aus. seguidas', type: 'integer', minWidth: 14 },
-          ],
+          columns,
           rows: consolidadoRows,
-          totalsRow: {
-            pos: consolidadoRows.length,
-            consejero: 'PROMEDIO GENERAL',
-            asistencias: consolidadoRows.reduce((a, r) => a + r.asistencias, 0),
-            excusas: consolidadoRows.reduce((a, r) => a + r.excusas, 0),
-            ausencias: consolidadoRows.reduce((a, r) => a + r.ausencias, 0),
-            cumplimiento: avgPct,
-          },
+          totalsRow,
         },
         {
           name: 'Matriz Asistencia',
           title: 'Matriz Detallada por Sesión',
           columns: [
-            { key: 'consejero', header: 'Consejero(a)', type: 'text', minWidth: 24 },
-            { key: 'cargo', header: 'Cargo', type: 'text', minWidth: 15 },
-            { key: 'comision', header: 'Comisión', type: 'text', minWidth: 22 },
+            { key: 'consejero', header: 'Consejero(a)', type: 'text' as const, minWidth: 24 },
+            { key: 'cargo', header: 'Cargo', type: 'text' as const, minWidth: 15 },
+            { key: 'comision', header: 'Comisión', type: 'text' as const, minWidth: 22 },
             ...sessionCols,
           ],
           rows: matrixRows,
         },
       ],
-    });
-    showToast('Reporte Excel profesional descargado', 'success');
-    } catch {
-      showToast('No fue posible generar el reporte Excel', 'error');
-    } finally {
-      setExporting(false);
-    }
+    };
   };
 
   return (
@@ -184,7 +189,7 @@ export function SessionAnalyticsSection({
             Analítica de Asistencia, Comisiones y Mapa de Calor
           </h3>
           <p className="text-xs text-slate-500">
-            Cálculo unificado en toda la plataforma con alertas de ausentismo y exportación a Excel.
+            Cálculo unificado en toda la plataforma con alertas de ausentismo y exportación multiformato.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -212,15 +217,13 @@ export function SessionAnalyticsSection({
               </option>
             ))}
           </select>
-          <button
-            type="button"
-            disabled={exporting}
-            onClick={handleExportAttendanceExcel}
-            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 cursor-pointer whitespace-nowrap disabled:opacity-60"
-          >
-            <FileSpreadsheet className="h-3.5 w-3.5" />
-            {exporting ? 'Generando...' : 'Exportar Excel'}
-          </button>
+          <ExportMenu
+            compact
+            label="Exportar analítica"
+            formats={['xlsx', 'pdf', 'csv']}
+            getOptions={buildAnalyticsExportOptions}
+            permission="sesiones.exportar"
+          />
         </div>
       </div>
 

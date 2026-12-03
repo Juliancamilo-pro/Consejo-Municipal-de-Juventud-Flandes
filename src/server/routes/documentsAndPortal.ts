@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import type express from 'express';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
@@ -10,10 +11,14 @@ import {
   chatRooms,
   contactMessages,
   customThemes,
+  documentAccessLogs,
   documents,
+  documentShares,
   internalAnnouncements,
+  mediaFiles,
   portalSettings,
   publicCouncilors,
+  spreadsheets,
   surveyResponses,
   themeSchedules,
   users,
@@ -29,14 +34,20 @@ import {
   newId,
   requireAuth,
   requirePermission,
+  resolveAuthUser,
   sendPermissionDenied,
   userHasPermission,
 } from '../helpers.ts';
 import type {
   AnnouncementAudienceType,
   AnnouncementPriority,
+  DocumentAccessScope,
+  DocumentLinkedEntityType,
+  DocumentStatus,
   PortalAttachment,
   RoleLabel,
+  SpreadsheetColumn,
+  SpreadsheetVersionEntry,
   SurveyAudienceType,
   SurveyQuestion,
 } from '../../types/cmj.ts';
@@ -77,13 +88,76 @@ function isIsoDateOnly(val: unknown): val is string {
 }
 
 export function registerDocumentsAndPortalRoutes(app: express.Express) {
+  const VALID_DOC_SCOPES = new Set<DocumentAccessScope>([
+    'publico',
+    'todos_consejeros',
+    'comision',
+    'directiva',
+    'privado',
+  ]);
+  const VALID_DOC_STATUSES = new Set<DocumentStatus>(['activo', 'archivado', 'papelera']);
+  const VALID_LINKED_TYPES = new Set<DocumentLinkedEntityType>([
+    '',
+    'session',
+    'acta',
+    'vote',
+    'commitment',
+    'work_plan',
+    'idea',
+    'letter',
+    'commission',
+  ]);
+
+  function sanitizeDocTags(raw: unknown): string[] {
+    if (!Array.isArray(raw)) return [];
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const t of raw.slice(0, 15)) {
+      const clean = String(t || '').trim().slice(0, 40);
+      if (clean && !seen.has(clean.toLowerCase())) {
+        seen.add(clean.toLowerCase());
+        out.push(clean);
+      }
+    }
+    return out;
+  }
+
+  function buildDocSearchText(parts: Array<string | undefined>): string {
+    return parts
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase()
+      .slice(0, 2000);
+  }
+
+  function canAccessDocumentRow(
+    doc: typeof documents.$inferSelect,
+    me: NonNullable<AuthedRequest['authUser']>
+  ): boolean {
+    if (isLeadershipTier(me.accessTier)) return true;
+    if (doc.uploadedByUid === me.uid) return true;
+    const scope = (doc.accessScope || (doc.visibility === 'publico' ? 'publico' : 'todos_consejeros')) as DocumentAccessScope;
+    if (scope === 'publico' || scope === 'todos_consejeros') return true;
+    if (scope === 'directiva') return isLeadershipTier(me.accessTier);
+    if (scope === 'comision') {
+      const allowed = Array.isArray(doc.allowedCommissionIds) ? doc.allowedCommissionIds : [];
+      if (doc.commissionId && (doc.commissionId === me.commissionId || me.coordinatorCommissionIds.includes(doc.commissionId))) {
+        return true;
+      }
+      return allowed.some((cid) => cid === me.commissionId || me.coordinatorCommissionIds.includes(cid));
+    }
+    return false;
+  }
+
   app.post('/api/documents', requireAuth, async (req: AuthedRequest, res) => {
     try {
       const me = req.authUser!;
       const {
         title,
+        description,
         folder,
         category,
+        tags,
         version,
         fileUrl,
         storagePath,
@@ -91,9 +165,15 @@ export function registerDocumentsAndPortalRoutes(app: express.Express) {
         mimeType,
         fileSize,
         visibility,
+        accessScope,
+        allowedCommissionIds,
+        linkedEntityType,
+        linkedEntityId,
+        retentionDays,
+        checksum,
         commissionId,
       } = req.body || {};
-      const cleanCommId = typeof commissionId === 'string' ? commissionId.trim() : '';
+      const cleanCommId = typeof commissionId === 'string' ? commissionId.trim().slice(0, 80) : '';
 
       if (!userHasPermission(me, 'documentos.subir', cleanCommId || undefined)) {
         sendPermissionDenied(res, 'documentos.subir', cleanCommId || undefined);
@@ -106,26 +186,66 @@ export function registerDocumentsAndPortalRoutes(app: express.Express) {
       }
 
       const canApprove = userHasPermission(me, 'documentos.aprobar');
+      const requestedPublic = visibility === 'publico' || accessScope === 'publico';
+      const finalPublic = canApprove && requestedPublic;
+      const resolvedScope: DocumentAccessScope = finalPublic
+        ? 'publico'
+        : VALID_DOC_SCOPES.has(accessScope) && accessScope !== 'publico'
+        ? accessScope
+        : 'todos_consejeros';
+      const cleanTags = sanitizeDocTags(tags);
+      const cleanAllowedComms = Array.isArray(allowedCommissionIds)
+        ? allowedCommissionIds.map((c: unknown) => String(c || '').trim().slice(0, 80)).filter(Boolean).slice(0, 10)
+        : cleanCommId
+        ? [cleanCommId]
+        : [];
+      const cleanLinkedType: DocumentLinkedEntityType = VALID_LINKED_TYPES.has(linkedEntityType)
+        ? linkedEntityType
+        : '';
+      const cleanLinkedId =
+        typeof linkedEntityId === 'string' ? linkedEntityId.trim().slice(0, 80) : '';
+      const cleanDesc = typeof description === 'string' ? description.trim().slice(0, 1200) : '';
+      const cleanTitle = String(title).trim().slice(0, 180);
+      const cleanFolder = String(folder || 'General').trim().slice(0, 80);
+      const cleanCat = String(category || 'Acta').trim().slice(0, 60);
+      const cleanFileName = String(fileName).slice(0, 200);
+
       const id = newId('doc');
       await db.insert(documents).values({
         id,
-        title: String(title).trim().slice(0, 180),
-        folder: String(folder || 'General').trim().slice(0, 80),
-        category: String(category || 'Acta').trim().slice(0, 60),
+        title: cleanTitle,
+        description: cleanDesc,
+        folder: cleanFolder,
+        category: cleanCat,
+        tags: cleanTags,
         version: String(version || 'v1.0').trim().slice(0, 24),
         versionHistory: [],
         fileUrl: String(fileUrl),
         storagePath: String(storagePath || '').slice(0, 512),
-        fileName: String(fileName).slice(0, 200),
+        fileName: cleanFileName,
         mimeType: String(mimeType || 'application/octet-stream').slice(0, 120),
         fileSize: Number(fileSize || 0),
-        visibility: canApprove && visibility === 'publico' ? 'publico' : 'privado',
+        visibility: finalPublic ? 'publico' : 'privado',
+        status: 'activo',
+        deletedAt: '',
+        deletedByUid: '',
+        retentionDays: Number.isFinite(Number(retentionDays))
+          ? Math.max(7, Math.min(365, Math.round(Number(retentionDays))))
+          : 30,
+        accessScope: resolvedScope,
+        allowedCommissionIds: cleanAllowedComms,
+        linkedEntityType: cleanLinkedType,
+        linkedEntityId: cleanLinkedId,
+        checksum: typeof checksum === 'string' ? checksum.trim().slice(0, 128) : '',
+        searchText: buildDocSearchText([cleanTitle, cleanDesc, cleanFolder, cleanCat, cleanFileName, ...cleanTags]),
+        downloadCount: 0,
+        viewCount: 0,
         commissionId: cleanCommId,
         uploadedByUid: me.uid,
         uploadedByName: me.fullName,
         approvedByPresidente: canApprove && me.roleLabel === 'Presidente',
       });
-      await logServerAudit(me, 'Subió documento', 'Documentos', String(title).trim().slice(0, 180));
+      await logServerAudit(me, 'Subió documento', 'Documentos', cleanTitle);
       res.json({ id, ok: true });
     } catch (error) {
       console.error('Document create failed:', error);
@@ -171,7 +291,7 @@ export function registerDocumentsAndPortalRoutes(app: express.Express) {
         uploadedAt: doc.updatedAt?.toISOString() || new Date().toISOString(),
         notes: typeof note === 'string' ? note.trim().slice(0, 200) : undefined,
       };
-      const nextHistory = [previousEntry, ...(doc.versionHistory || [])].slice(0, 20);
+      const nextHistory = [previousEntry, ...(doc.versionHistory || [])].slice(0, 25);
       const nextVerMatch = /^v?(\d+)(?:\.(\d+))?$/i.exec(doc.version.trim());
       const fallbackNextVersion = nextVerMatch
         ? `v${Number(nextVerMatch[1]) + 1}.0`
@@ -210,6 +330,72 @@ export function registerDocumentsAndPortalRoutes(app: express.Express) {
     }
   });
 
+  app.post('/api/documents/:id/restore-version', requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const me = req.authUser!;
+      const id = String(req.params.id);
+      const versionIndex = Number(req.body?.versionIndex);
+      const [doc] = await db.select().from(documents).where(eq(documents.id, id)).limit(1);
+      if (!doc) {
+        res.status(404).json({ error: 'Documento no encontrado.' });
+        return;
+      }
+      if (!userHasPermission(me, 'documentos.editar') && doc.uploadedByUid !== me.uid) {
+        sendPermissionDenied(res, 'documentos.editar', doc.commissionId || undefined);
+        return;
+      }
+      const hist = Array.isArray(doc.versionHistory) ? doc.versionHistory : [];
+      if (!Number.isInteger(versionIndex) || versionIndex < 0 || versionIndex >= hist.length) {
+        res.status(400).json({ error: 'Versión histórica inválida.' });
+        return;
+      }
+      const target = hist[versionIndex];
+      const archivedCurrent = {
+        version: doc.version,
+        fileUrl: doc.fileUrl,
+        storagePath: doc.storagePath,
+        fileName: doc.fileName,
+        mimeType: doc.mimeType,
+        fileSize: doc.fileSize,
+        uploadedByUid: doc.uploadedByUid,
+        uploadedByName: doc.uploadedByName,
+        uploadedAt: doc.updatedAt?.toISOString() || new Date().toISOString(),
+        notes: `Archivada al restaurar ${target.version}`,
+      };
+      const nextHistory = [
+        archivedCurrent,
+        ...hist.filter((_, idx) => idx !== versionIndex),
+      ].slice(0, 25);
+
+      await db
+        .update(documents)
+        .set({
+          version: `${target.version} (rest.)`.slice(0, 24),
+          versionHistory: nextHistory,
+          fileUrl: target.fileUrl,
+          storagePath: target.storagePath || '',
+          fileName: target.fileName,
+          mimeType: target.mimeType,
+          fileSize: Number(target.fileSize || 0),
+          updatedAt: new Date(),
+        })
+        .where(eq(documents.id, id));
+
+      await db.insert(documentAccessLogs).values({
+        id: newId('dlog'),
+        documentId: id,
+        actorUid: me.uid,
+        actorName: me.fullName,
+        action: 'restauracion',
+      });
+      await logServerAudit(me, `Restauró versión ${target.version}`, 'Documentos', doc.title);
+      res.json({ ok: true });
+    } catch (error) {
+      console.error('Document restore version failed:', error);
+      res.status(500).json({ error: 'No fue posible restaurar la versión.' });
+    }
+  });
+
   app.patch('/api/documents/:id', requireAuth, async (req: AuthedRequest, res) => {
     try {
       const me = req.authUser!;
@@ -224,7 +410,9 @@ export function registerDocumentsAndPortalRoutes(app: express.Express) {
       const requestsApproval =
         typeof body.approvedByPresidente === 'boolean' &&
         body.approvedByPresidente !== doc.approvedByPresidente;
-      const requestsPublicVisibility = body.visibility === 'publico' && doc.visibility !== 'publico';
+      const requestsPublicVisibility =
+        (body.visibility === 'publico' && doc.visibility !== 'publico') ||
+        (body.accessScope === 'publico' && doc.accessScope !== 'publico');
 
       if ((requestsApproval || requestsPublicVisibility) && !userHasPermission(me, 'documentos.aprobar')) {
         sendPermissionDenied(
@@ -249,9 +437,42 @@ export function registerDocumentsAndPortalRoutes(app: express.Express) {
       }
       if (body.visibility === 'publico' || body.visibility === 'privado') {
         patch.visibility = body.visibility;
+        if (body.visibility === 'publico' && !body.accessScope) {
+          patch.accessScope = 'publico';
+        }
+        if (body.visibility === 'privado' && doc.accessScope === 'publico' && !body.accessScope) {
+          patch.accessScope = 'todos_consejeros';
+        }
+      }
+      if (VALID_DOC_SCOPES.has(body.accessScope)) {
+        patch.accessScope = body.accessScope;
+        if (body.accessScope === 'publico') {
+          patch.visibility = 'publico';
+        } else if (doc.visibility === 'publico' && !body.visibility) {
+          patch.visibility = 'privado';
+        }
+      }
+      if (Array.isArray(body.allowedCommissionIds)) {
+        patch.allowedCommissionIds = body.allowedCommissionIds
+          .map((c: unknown) => String(c || '').trim().slice(0, 80))
+          .filter(Boolean)
+          .slice(0, 10);
+      }
+      if (VALID_DOC_STATUSES.has(body.status)) {
+        patch.status = body.status;
+        if (body.status === 'papelera') {
+          patch.deletedAt = new Date().toISOString();
+          patch.deletedByUid = me.uid;
+        } else {
+          patch.deletedAt = '';
+          patch.deletedByUid = '';
+        }
       }
       if (typeof body.title === 'string' && body.title.trim()) {
         patch.title = body.title.trim().slice(0, 180);
+      }
+      if (typeof body.description === 'string') {
+        patch.description = body.description.trim().slice(0, 1200);
       }
       if (typeof body.folder === 'string' && body.folder.trim()) {
         patch.folder = body.folder.trim().slice(0, 80);
@@ -259,18 +480,39 @@ export function registerDocumentsAndPortalRoutes(app: express.Express) {
       if (typeof body.category === 'string' && body.category.trim()) {
         patch.category = body.category.trim().slice(0, 60);
       }
+      if (Array.isArray(body.tags)) {
+        patch.tags = sanitizeDocTags(body.tags);
+      }
       if (typeof body.version === 'string' && body.version.trim()) {
         patch.version = body.version.trim().slice(0, 24);
       }
       if (typeof body.commissionId === 'string') {
-        patch.commissionId = body.commissionId.trim();
+        patch.commissionId = body.commissionId.trim().slice(0, 80);
       }
+      if (VALID_LINKED_TYPES.has(body.linkedEntityType)) {
+        patch.linkedEntityType = body.linkedEntityType;
+      }
+      if (typeof body.linkedEntityId === 'string') {
+        patch.linkedEntityId = body.linkedEntityId.trim().slice(0, 80);
+      }
+      patch.searchText = buildDocSearchText([
+        String(patch.title || doc.title),
+        String(patch.description ?? doc.description),
+        String(patch.folder || doc.folder),
+        String(patch.category || doc.category),
+        doc.fileName,
+        ...(Array.isArray(patch.tags) ? (patch.tags as string[]) : doc.tags || []),
+      ]);
 
       await db.update(documents).set(patch).where(eq(documents.id, id));
-      if (requestsApproval || requestsPublicVisibility) {
+      if (requestsApproval || requestsPublicVisibility || body.status) {
         await logServerAudit(
           me,
-          `Aprobó/publicó documento (${body.visibility || doc.visibility})`,
+          body.status === 'papelera'
+            ? 'Envió documento a papelera'
+            : body.status === 'activo' && doc.status === 'papelera'
+            ? 'Restauró documento de papelera'
+            : `Actualizó documento (${String(body.status || body.visibility || doc.visibility)})`,
           'Documentos',
           doc.title
         );
@@ -282,22 +524,619 @@ export function registerDocumentsAndPortalRoutes(app: express.Express) {
     }
   });
 
-  app.delete(
-    '/api/documents/:id',
-    requireAuth,
-    requirePermission('documentos.eliminar'),
-    async (req: AuthedRequest, res) => {
-      try {
-        const id = String(req.params.id);
-        await db.delete(documents).where(eq(documents.id, id));
-        await logServerAudit(req.authUser!, 'Eliminó documento', 'Documentos', id);
+  app.delete('/api/documents/:id', requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const me = req.authUser!;
+      const id = String(req.params.id);
+      const permanent = req.query.permanent === '1' || req.query.permanent === 'true';
+      const [doc] = await db.select().from(documents).where(eq(documents.id, id)).limit(1);
+      if (!doc) {
         res.json({ ok: true });
-      } catch (error) {
-        console.error('Document delete failed:', error);
-        res.status(500).json({ error: 'No fue posible eliminar el documento.' });
+        return;
       }
+
+      const canDelete =
+        userHasPermission(me, 'documentos.eliminar') ||
+        (!permanent && doc.uploadedByUid === me.uid);
+      if (!canDelete) {
+        sendPermissionDenied(res, 'documentos.eliminar', doc.commissionId || undefined);
+        return;
+      }
+
+      if (!permanent && doc.status !== 'papelera') {
+        await db
+          .update(documents)
+          .set({
+            status: 'papelera',
+            deletedAt: new Date().toISOString(),
+            deletedByUid: me.uid,
+            visibility: 'privado',
+            updatedAt: new Date(),
+          })
+          .where(eq(documents.id, id));
+        await logServerAudit(me, 'Movió documento a papelera', 'Documentos', doc.title);
+        res.json({ ok: true, trashed: true });
+        return;
+      }
+
+      if (!userHasPermission(me, 'documentos.eliminar')) {
+        sendPermissionDenied(res, 'documentos.eliminar', doc.commissionId || undefined);
+        return;
+      }
+
+      await db.delete(documentShares).where(eq(documentShares.documentId, id));
+      await db.delete(documentAccessLogs).where(eq(documentAccessLogs.documentId, id));
+      await db.delete(documents).where(eq(documents.id, id));
+
+      // Limpiar binario huérfano solo si no está referenciado por otros documentos
+      const mediaIdsToCheck = [
+        doc.storagePath,
+        ...(Array.isArray(doc.versionHistory) ? doc.versionHistory.map((v) => v.storagePath || '') : []),
+      ]
+        .filter((sp) => sp && sp.startsWith('db-media/'))
+        .map((sp) => sp.replace(/^db-media\//, ''));
+
+      for (const mId of mediaIdsToCheck) {
+        const [stillUsed] = await db
+          .select({ id: documents.id })
+          .from(documents)
+          .where(eq(documents.storagePath, `db-media/${mId}`))
+          .limit(1);
+        if (!stillUsed) {
+          await db.delete(mediaFiles).where(eq(mediaFiles.id, mId)).catch(() => undefined);
+        }
+      }
+
+      await logServerAudit(me, 'Eliminó documento definitivamente', 'Documentos', doc.title);
+      res.json({ ok: true, deletedPermanently: true });
+    } catch (error) {
+      console.error('Document delete failed:', error);
+      res.status(500).json({ error: 'No fue posible eliminar el documento.' });
     }
-  );
+  });
+
+  // ── Enlaces temporales y auditoría de acceso documental ────────────
+  app.post('/api/documents/:id/share', requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const me = req.authUser!;
+      const docId = String(req.params.id);
+      const [doc] = await db.select().from(documents).where(eq(documents.id, docId)).limit(1);
+      if (!doc || doc.status === 'papelera') {
+        res.status(404).json({ error: 'Documento no disponible para compartir.' });
+        return;
+      }
+      if (!canAccessDocumentRow(doc, me)) {
+        res.status(403).json({ error: 'No tienes acceso a este documento.' });
+        return;
+      }
+      if (
+        !userHasPermission(me, 'documentos.editar') &&
+        !userHasPermission(me, 'documentos.aprobar') &&
+        doc.uploadedByUid !== me.uid
+      ) {
+        sendPermissionDenied(res, 'documentos.editar');
+        return;
+      }
+
+      const days = Math.max(1, Math.min(90, Number(req.body?.expiresInDays || 7)));
+      const maxViews = Math.max(0, Math.min(500, Number(req.body?.maxViews || 0)));
+      const allowDownload = req.body?.allowDownload !== false;
+      const token = crypto.randomBytes(18).toString('base64url');
+      const id = newId('dshr');
+      const expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
+
+      const [share] = await db
+        .insert(documentShares)
+        .values({
+          id,
+          documentId: docId,
+          token,
+          expiresAt,
+          allowDownload,
+          maxViews,
+          viewCount: 0,
+          createdByUid: me.uid,
+          createdByName: me.fullName,
+          revokedAt: '',
+        })
+        .returning();
+
+      await logServerAudit(me, 'Creó enlace temporal de documento', 'Documentos', doc.title);
+      res.json({ ok: true, share });
+    } catch (error) {
+      console.error('Document share create failed:', error);
+      res.status(500).json({ error: 'No fue posible crear el enlace compartido.' });
+    }
+  });
+
+  app.delete('/api/document-shares/:shareId', requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const me = req.authUser!;
+      const shareId = String(req.params.shareId);
+      const [share] = await db
+        .select()
+        .from(documentShares)
+        .where(eq(documentShares.id, shareId))
+        .limit(1);
+      if (!share) {
+        res.json({ ok: true });
+        return;
+      }
+      if (share.createdByUid !== me.uid && !isLeadershipTier(me.accessTier) && !userHasPermission(me, 'documentos.editar')) {
+        sendPermissionDenied(res, 'documentos.editar');
+        return;
+      }
+      await db
+        .update(documentShares)
+        .set({ revokedAt: new Date().toISOString() })
+        .where(eq(documentShares.id, shareId));
+      await logServerAudit(me, 'Revocó enlace compartido de documento', 'Documentos', share.documentId);
+      res.json({ ok: true });
+    } catch (error) {
+      console.error('Document share revoke failed:', error);
+      res.status(500).json({ error: 'No fue posible revocar el enlace.' });
+    }
+  });
+
+  app.get('/api/public/doc-share/:token', async (req, res) => {
+    try {
+      const token = String(req.params.token || '').trim();
+      const [share] = await db
+        .select()
+        .from(documentShares)
+        .where(eq(documentShares.token, token))
+        .limit(1);
+      if (!share || share.revokedAt) {
+        res.status(404).json({ error: 'Enlace inválido o revocado.' });
+        return;
+      }
+      if (share.expiresAt && Date.parse(share.expiresAt) < Date.now()) {
+        res.status(410).json({ error: 'Este enlace temporal ha expirado.' });
+        return;
+      }
+      if (share.maxViews > 0 && share.viewCount >= share.maxViews) {
+        res.status(410).json({ error: 'Este enlace alcanzó el límite máximo de vistas.' });
+        return;
+      }
+      const [doc] = await db
+        .select()
+        .from(documents)
+        .where(eq(documents.id, share.documentId))
+        .limit(1);
+      if (!doc || doc.status === 'papelera') {
+        res.status(404).json({ error: 'El documento ya no se encuentra disponible.' });
+        return;
+      }
+
+      await db
+        .update(documentShares)
+        .set({ viewCount: sql`${documentShares.viewCount} + 1` })
+        .where(eq(documentShares.id, share.id));
+      await db
+        .update(documents)
+        .set({ viewCount: sql`${documents.viewCount} + 1` })
+        .where(eq(documents.id, doc.id));
+      await db.insert(documentAccessLogs).values({
+        id: newId('dlog'),
+        documentId: doc.id,
+        actorUid: '',
+        actorName: 'Acceso por enlace externo',
+        action: 'enlace_publico',
+        shareToken: token.slice(0, 12),
+      });
+
+      res.json({
+        ok: true,
+        allowDownload: share.allowDownload,
+        expiresAt: share.expiresAt,
+        document: {
+          id: doc.id,
+          title: doc.title,
+          description: doc.description,
+          category: doc.category,
+          version: doc.version,
+          fileName: doc.fileName,
+          mimeType: doc.mimeType,
+          fileSize: doc.fileSize,
+          fileUrl: `/api/public/doc-share/${encodeURIComponent(token)}/file`,
+        },
+      });
+    } catch (error) {
+      console.error('Public share lookup failed:', error);
+      res.status(500).json({ error: 'No fue posible consultar el enlace.' });
+    }
+  });
+
+  app.get('/api/public/doc-share/:token/file', async (req, res) => {
+    try {
+      const token = String(req.params.token || '').trim();
+      const [share] = await db
+        .select()
+        .from(documentShares)
+        .where(eq(documentShares.token, token))
+        .limit(1);
+      if (!share || share.revokedAt || !share.allowDownload) {
+        res.status(403).send('Descarga no autorizada.');
+        return;
+      }
+      if (share.expiresAt && Date.parse(share.expiresAt) < Date.now()) {
+        res.status(410).send('Enlace expirado.');
+        return;
+      }
+      const [doc] = await db
+        .select()
+        .from(documents)
+        .where(eq(documents.id, share.documentId))
+        .limit(1);
+      if (!doc || doc.status === 'papelera') {
+        res.status(404).send('Documento no encontrado.');
+        return;
+      }
+      const mediaId = (doc.storagePath || doc.fileUrl || '').replace(/^.*\/api\/media\//, '').replace(/^db-media\//, '');
+      const [file] = await db.select().from(mediaFiles).where(eq(mediaFiles.id, mediaId)).limit(1);
+      if (!file) {
+        res.status(404).send('Archivo binario no disponible.');
+        return;
+      }
+      await db
+        .update(documents)
+        .set({ downloadCount: sql`${documents.downloadCount} + 1` })
+        .where(eq(documents.id, doc.id));
+      const buf = Buffer.from(file.contentBase64, 'base64');
+      res.setHeader('Content-Type', file.mimeType || 'application/octet-stream');
+      res.setHeader('Content-Length', String(buf.length));
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="${(file.fileName || doc.fileName || 'documento').replace(/["\r\n]/g, '')}"`
+      );
+      res.send(buf);
+    } catch (error) {
+      console.error('Public share file failed:', error);
+      res.status(500).send('Error al descargar el archivo.');
+    }
+  });
+
+  app.post('/api/documents/:id/access-log', requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const me = req.authUser!;
+      const id = String(req.params.id);
+      const action = req.body?.action === 'descarga' ? 'descarga' : 'vista';
+      await db.insert(documentAccessLogs).values({
+        id: newId('dlog'),
+        documentId: id,
+        actorUid: me.uid,
+        actorName: me.fullName,
+        action,
+      });
+      if (action === 'descarga') {
+        await db
+          .update(documents)
+          .set({ downloadCount: sql`${documents.downloadCount} + 1` })
+          .where(eq(documents.id, id));
+      } else {
+        await db
+          .update(documents)
+          .set({ viewCount: sql`${documents.viewCount} + 1` })
+          .where(eq(documents.id, id));
+      }
+      res.json({ ok: true });
+    } catch (error) {
+      console.error('Document access log failed:', error);
+      res.status(500).json({ error: 'No fue posible registrar acceso.' });
+    }
+  });
+
+  app.get('/api/documents/:id/logs', requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const me = req.authUser!;
+      const id = String(req.params.id);
+      const [doc] = await db.select().from(documents).where(eq(documents.id, id)).limit(1);
+      if (!doc || !canAccessDocumentRow(doc, me)) {
+        res.status(403).json({ error: 'No autorizado.' });
+        return;
+      }
+      const logs = await db
+        .select()
+        .from(documentAccessLogs)
+        .where(eq(documentAccessLogs.documentId, id))
+        .orderBy(desc(documentAccessLogs.createdAt))
+        .limit(80);
+      res.json({ logs });
+    } catch (error) {
+      console.error('Document logs fetch failed:', error);
+      res.status(500).json({ error: 'No fue posible consultar la trazabilidad.' });
+    }
+  });
+
+  // ── Planillas y Matrices Persistentes ──────────────────────────────
+  function sanitizeSpreadsheetColumns(raw: unknown): SpreadsheetColumn[] {
+    if (!Array.isArray(raw)) return [];
+    const validTypes = new Set(['text', 'number', 'currency', 'percent', 'date', 'select', 'formula']);
+    return raw
+      .filter((c) => c && typeof c === 'object')
+      .map((c, idx) => {
+        const col = c as SpreadsheetColumn;
+        const type = validTypes.has(col.type) ? col.type : 'text';
+        const key = String(col.key || `col_${idx + 1}`).replace(/[^a-zA-Z0-9_]/g, '_').slice(0, 48) || `col_${idx + 1}`;
+        return {
+          key,
+          label: String(col.label || `Columna ${idx + 1}`).trim().slice(0, 80),
+          type,
+          width: typeof col.width === 'number' ? Math.max(80, Math.min(480, col.width)) : undefined,
+          options:
+            type === 'select' && Array.isArray(col.options)
+              ? col.options.map((o) => String(o).trim()).filter(Boolean).slice(0, 20)
+              : undefined,
+          formula:
+            type === 'formula' && typeof col.formula === 'string'
+              ? col.formula.slice(0, 200)
+              : undefined,
+        };
+      })
+      .slice(0, 40);
+  }
+
+  function sanitizeSpreadsheetRows(raw: unknown): Array<Record<string, string | number>> {
+    if (!Array.isArray(raw)) return [];
+    return raw
+      .filter((r) => r && typeof r === 'object')
+      .slice(0, 1000)
+      .map((r) => {
+        const clean: Record<string, string | number> = {};
+        for (const [k, v] of Object.entries(r as Record<string, unknown>)) {
+          const cleanKey = String(k).slice(0, 48);
+          if (typeof v === 'number' && Number.isFinite(v)) {
+            clean[cleanKey] = v;
+          } else {
+            clean[cleanKey] = String(v ?? '').slice(0, 1000);
+          }
+        }
+        return clean;
+      });
+  }
+
+  app.post('/api/spreadsheets', requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const me = req.authUser!;
+      if (!userHasPermission(me, 'planillas.ver') && !userHasPermission(me, 'planillas.importar')) {
+        sendPermissionDenied(res, 'planillas.ver');
+        return;
+      }
+      const body = req.body || {};
+      const title = typeof body.title === 'string' ? body.title.trim().slice(0, 180) : '';
+      if (!title) {
+        res.status(400).json({ error: 'Asigna un título a la planilla.' });
+        return;
+      }
+      const cols = sanitizeSpreadsheetColumns(body.columnsJson);
+      const rows = sanitizeSpreadsheetRows(body.rowsJson);
+      const id = newId('sheet');
+
+      const [inserted] = await db
+        .insert(spreadsheets)
+        .values({
+          id,
+          title,
+          description: typeof body.description === 'string' ? body.description.trim().slice(0, 600) : '',
+          category: typeof body.category === 'string' ? body.category.trim().slice(0, 64) : 'General',
+          sourceType: typeof body.sourceType === 'string' ? body.sourceType.trim().slice(0, 40) : 'manual',
+          commissionId: typeof body.commissionId === 'string' ? body.commissionId.trim().slice(0, 80) : '',
+          columnsJson: cols,
+          rowsJson: rows,
+          locked: false,
+          lockedByUid: '',
+          lockedByName: '',
+          lockedAt: '',
+          version: 1,
+          versionHistory: [],
+          createdByUid: me.uid,
+          createdByName: me.fullName,
+          updatedByUid: me.uid,
+        })
+        .returning();
+
+      await logServerAudit(me, 'Creó planilla institucional', 'Planillas', title);
+      res.json({ ok: true, id, spreadsheet: inserted });
+    } catch (error) {
+      console.error('Spreadsheet create failed:', error);
+      res.status(500).json({ error: 'No fue posible crear la planilla.' });
+    }
+  });
+
+  app.patch('/api/spreadsheets/:id', requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const me = req.authUser!;
+      const id = String(req.params.id);
+      const [sheet] = await db.select().from(spreadsheets).where(eq(spreadsheets.id, id)).limit(1);
+      if (!sheet) {
+        res.status(404).json({ error: 'Planilla no encontrada.' });
+        return;
+      }
+      if (
+        !userHasPermission(me, 'planillas.importar') &&
+        !userHasPermission(me, 'planillas.ver')
+      ) {
+        sendPermissionDenied(res, 'planillas.ver');
+        return;
+      }
+      if (sheet.locked && sheet.lockedByUid && sheet.lockedByUid !== me.uid && !isLeadershipTier(me.accessTier)) {
+        res.status(423).json({
+          error: `Planilla bloqueada en edición por ${sheet.lockedByName || 'otro consejero'}.`,
+        });
+        return;
+      }
+
+      const body = req.body || {};
+      const patch: Record<string, unknown> = {
+        updatedByUid: me.uid,
+        updatedAt: new Date(),
+      };
+      if (typeof body.title === 'string' && body.title.trim()) {
+        patch.title = body.title.trim().slice(0, 180);
+      }
+      if (typeof body.description === 'string') {
+        patch.description = body.description.trim().slice(0, 600);
+      }
+      if (typeof body.category === 'string' && body.category.trim()) {
+        patch.category = body.category.trim().slice(0, 64);
+      }
+      if (typeof body.commissionId === 'string') {
+        patch.commissionId = body.commissionId.trim().slice(0, 80);
+      }
+      const nextCols = body.columnsJson ? sanitizeSpreadsheetColumns(body.columnsJson) : sheet.columnsJson;
+      const nextRows = body.rowsJson ? sanitizeSpreadsheetRows(body.rowsJson) : sheet.rowsJson;
+      if (body.columnsJson) patch.columnsJson = nextCols;
+      if (body.rowsJson) patch.rowsJson = nextRows;
+
+      if (body.saveVersion) {
+        const snap: SpreadsheetVersionEntry = {
+          version: sheet.version || 1,
+          savedAt: sheet.updatedAt?.toISOString() || new Date().toISOString(),
+          savedByUid: me.uid,
+          savedByName: me.fullName,
+          note: typeof body.versionNote === 'string' ? body.versionNote.trim().slice(0, 200) : undefined,
+          columns: sheet.columnsJson || [],
+          rows: sheet.rowsJson || [],
+        };
+        patch.version = (sheet.version || 1) + 1;
+        patch.versionHistory = [snap, ...(sheet.versionHistory || [])].slice(0, 15);
+      }
+
+      const [updated] = await db
+        .update(spreadsheets)
+        .set(patch)
+        .where(eq(spreadsheets.id, id))
+        .returning();
+
+      res.json({ ok: true, spreadsheet: updated });
+    } catch (error) {
+      console.error('Spreadsheet update failed:', error);
+      res.status(500).json({ error: 'No fue posible guardar la planilla.' });
+    }
+  });
+
+  app.post('/api/spreadsheets/:id/lock', requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const me = req.authUser!;
+      const id = String(req.params.id);
+      const [sheet] = await db.select().from(spreadsheets).where(eq(spreadsheets.id, id)).limit(1);
+      if (!sheet) {
+        res.status(404).json({ error: 'Planilla no encontrada.' });
+        return;
+      }
+      if (sheet.locked && sheet.lockedByUid && sheet.lockedByUid !== me.uid && !isLeadershipTier(me.accessTier)) {
+        res.status(423).json({ error: `Bloqueada por ${sheet.lockedByName}.` });
+        return;
+      }
+      const [updated] = await db
+        .update(spreadsheets)
+        .set({
+          locked: true,
+          lockedByUid: me.uid,
+          lockedByName: me.fullName,
+          lockedAt: new Date().toISOString(),
+        })
+        .where(eq(spreadsheets.id, id))
+        .returning();
+      res.json({ ok: true, spreadsheet: updated });
+    } catch (error) {
+      console.error('Spreadsheet lock failed:', error);
+      res.status(500).json({ error: 'No fue posible bloquear la planilla.' });
+    }
+  });
+
+  app.post('/api/spreadsheets/:id/unlock', requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const me = req.authUser!;
+      const id = String(req.params.id);
+      const [sheet] = await db.select().from(spreadsheets).where(eq(spreadsheets.id, id)).limit(1);
+      if (!sheet) {
+        res.status(404).json({ error: 'Planilla no encontrada.' });
+        return;
+      }
+      if (sheet.locked && sheet.lockedByUid && sheet.lockedByUid !== me.uid && !isLeadershipTier(me.accessTier)) {
+        res.status(403).json({ error: 'Solo quien bloqueó la planilla o Mesa Directiva puede liberarla.' });
+        return;
+      }
+      const [updated] = await db
+        .update(spreadsheets)
+        .set({ locked: false, lockedByUid: '', lockedByName: '', lockedAt: '' })
+        .where(eq(spreadsheets.id, id))
+        .returning();
+      res.json({ ok: true, spreadsheet: updated });
+    } catch (error) {
+      console.error('Spreadsheet unlock failed:', error);
+      res.status(500).json({ error: 'No fue posible desbloquear la planilla.' });
+    }
+  });
+
+  app.post('/api/spreadsheets/:id/restore', requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const me = req.authUser!;
+      const id = String(req.params.id);
+      const versionIndex = Number(req.body?.versionIndex);
+      const [sheet] = await db.select().from(spreadsheets).where(eq(spreadsheets.id, id)).limit(1);
+      if (!sheet) {
+        res.status(404).json({ error: 'Planilla no encontrada.' });
+        return;
+      }
+      const hist = Array.isArray(sheet.versionHistory) ? sheet.versionHistory : [];
+      if (!Number.isInteger(versionIndex) || versionIndex < 0 || versionIndex >= hist.length) {
+        res.status(400).json({ error: 'Versión inválida.' });
+        return;
+      }
+      const target = hist[versionIndex];
+      const currentSnap: SpreadsheetVersionEntry = {
+        version: sheet.version || 1,
+        savedAt: sheet.updatedAt?.toISOString() || new Date().toISOString(),
+        savedByUid: me.uid,
+        savedByName: me.fullName,
+        note: `Respaldo previo a restaurar v${target.version}`,
+        columns: sheet.columnsJson || [],
+        rows: sheet.rowsJson || [],
+      };
+      const [updated] = await db
+        .update(spreadsheets)
+        .set({
+          columnsJson: target.columns,
+          rowsJson: target.rows,
+          version: (sheet.version || 1) + 1,
+          versionHistory: [currentSnap, ...hist].slice(0, 15),
+          updatedByUid: me.uid,
+          updatedAt: new Date(),
+        })
+        .where(eq(spreadsheets.id, id))
+        .returning();
+      await logServerAudit(me, `Restauró planilla v${target.version}`, 'Planillas', sheet.title);
+      res.json({ ok: true, spreadsheet: updated });
+    } catch (error) {
+      console.error('Spreadsheet restore failed:', error);
+      res.status(500).json({ error: 'No fue posible restaurar la versión.' });
+    }
+  });
+
+  app.delete('/api/spreadsheets/:id', requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const me = req.authUser!;
+      const id = String(req.params.id);
+      const [sheet] = await db.select().from(spreadsheets).where(eq(spreadsheets.id, id)).limit(1);
+      if (!sheet) {
+        res.json({ ok: true });
+        return;
+      }
+      if (sheet.createdByUid !== me.uid && !isLeadershipTier(me.accessTier) && !userHasPermission(me, 'planillas.importar')) {
+        sendPermissionDenied(res, 'planillas.importar');
+        return;
+      }
+      await db.delete(spreadsheets).where(eq(spreadsheets.id, id));
+      await logServerAudit(me, 'Eliminó planilla institucional', 'Planillas', sheet.title);
+      res.json({ ok: true });
+    } catch (error) {
+      console.error('Spreadsheet delete failed:', error);
+      res.status(500).json({ error: 'No fue posible eliminar la planilla.' });
+    }
+  });
 
   function sanitizeSurveyQuestions(raw: unknown): SurveyQuestion[] {
     if (!Array.isArray(raw)) return [];

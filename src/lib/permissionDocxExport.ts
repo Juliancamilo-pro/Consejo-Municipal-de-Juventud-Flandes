@@ -1,22 +1,12 @@
 import {
   AlignmentType,
-  BorderStyle,
   Document,
-  Footer,
-  Header,
-  ImageRun,
   Packer,
-  PageNumber,
   Paragraph,
-  ShadingType,
   Table,
-  TableCell,
-  TableRow,
   TextRun,
-  VerticalAlign,
   WidthType,
 } from 'docx';
-import { CMJ_LOGO_SRC } from '../components/BrandLogo';
 import type {
   Commission,
   PermissionApprovalStep,
@@ -29,6 +19,15 @@ import {
   buildDocxSignatureBlock,
   CMJ_DOCX_LETTER_PAGE,
 } from './exportSignatures';
+import {
+  buildInstitutionalFooter,
+  buildInstitutionalHeader,
+  docxMetaRow,
+  docxSectionHeader,
+  triggerBlobDownload,
+} from './export/docxBase';
+import { exportRichDocumentPdf } from './export/pdfExport';
+import { formatBogotaDateTime } from './formatters';
 
 export interface PermissionDocxInput {
   request: PermissionRequest;
@@ -42,107 +41,8 @@ export interface PermissionDocxInput {
 }
 
 function formatDocDate(value: unknown): string {
-  if (!value) {
-    return new Date().toLocaleString('es-CO', {
-      dateStyle: 'long',
-      timeStyle: 'short',
-    });
-  }
-  const d = new Date(String(value));
-  if (Number.isNaN(d.getTime())) return String(value);
-  return d.toLocaleString('es-CO', {
-    dateStyle: 'long',
-    timeStyle: 'short',
-  });
-}
-
-async function fetchLogoBytes(): Promise<{ bytes: Uint8Array; type: 'jpg' | 'png' } | null> {
-  try {
-    const res = await fetch(CMJ_LOGO_SRC);
-    if (!res.ok) return null;
-    const contentType = (res.headers.get('content-type') || '').toLowerCase();
-    const buf = await res.arrayBuffer();
-    if (!buf.byteLength) return null;
-    const type: 'jpg' | 'png' = contentType.includes('png') ? 'png' : 'jpg';
-    return { bytes: new Uint8Array(buf), type };
-  } catch {
-    return null;
-  }
-}
-
-function infoRow(label: string, value: string): TableRow {
-  return new TableRow({
-    cantSplit: true,
-    children: [
-      new TableCell({
-        width: { size: 32, type: WidthType.PERCENTAGE },
-        shading: { fill: 'F1F5F9', type: ShadingType.CLEAR },
-        verticalAlign: VerticalAlign.CENTER,
-        margins: { top: 100, bottom: 100, left: 140, right: 140 },
-        borders: {
-          top: { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' },
-          bottom: { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' },
-          left: { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' },
-          right: { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' },
-        },
-        children: [
-          new Paragraph({
-            children: [
-              new TextRun({
-                text: label,
-                bold: true,
-                size: 20,
-                color: '0F172A',
-                font: 'Calibri',
-              }),
-            ],
-          }),
-        ],
-      }),
-      new TableCell({
-        width: { size: 68, type: WidthType.PERCENTAGE },
-        verticalAlign: VerticalAlign.CENTER,
-        margins: { top: 100, bottom: 100, left: 140, right: 140 },
-        borders: {
-          top: { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' },
-          bottom: { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' },
-          left: { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' },
-          right: { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' },
-        },
-        children: [
-          new Paragraph({
-            children: [
-              new TextRun({
-                text: value || '—',
-                size: 20,
-                color: '1E293B',
-                font: 'Calibri',
-              }),
-            ],
-          }),
-        ],
-      }),
-    ],
-  });
-}
-
-function sectionTitle(text: string): Paragraph {
-  return new Paragraph({
-    spacing: { before: 240, after: 100 },
-    keepNext: true,
-    border: {
-      bottom: { style: BorderStyle.SINGLE, size: 6, color: '047857' },
-    },
-    children: [
-      new TextRun({
-        text: text.toUpperCase(),
-        bold: true,
-        size: 22,
-        color: '047857',
-        font: 'Calibri',
-      }),
-    ],
-  });
+  if (!value) return formatBogotaDateTime(new Date().toISOString());
+  return formatBogotaDateTime(String(value)) || String(value);
 }
 
 export async function downloadPermissionRequestDocx(input: PermissionDocxInput): Promise<void> {
@@ -156,91 +56,16 @@ export async function downloadPermissionRequestDocx(input: PermissionDocxInput):
     publicCouncilors = [],
     commissions = [],
   } = input;
-  const logo = await fetchLogoBytes();
 
   const durationText =
     request.durationType === 'permanente'
       ? 'Permanente (sujeto a revocación)'
       : `Temporal hasta ${formatDocDate(request.expiresAt)}`;
 
-  const headerChildren: Paragraph[] = [
-    new Paragraph({
-      alignment: AlignmentType.CENTER,
-      spacing: { after: 40 },
-      children: [
-        ...(logo
-          ? [
-              new ImageRun({
-                type: logo.type,
-                data: logo.bytes,
-                transformation: { width: 46, height: 46 },
-              }),
-              new TextRun({ text: '   ' }),
-            ]
-          : []),
-        new TextRun({
-          text: 'CONSEJO MUNICIPAL DE JUVENTUDES DE FLANDES, TOLIMA',
-          bold: true,
-          size: 20,
-          color: '047857',
-          font: 'Calibri',
-        }),
-      ],
-    }),
-    new Paragraph({
-      alignment: AlignmentType.CENTER,
-      spacing: { after: 80 },
-      border: {
-        bottom: { style: BorderStyle.SINGLE, size: 6, color: 'CBD5E1' },
-      },
-      children: [
-        new TextRun({
-          text: 'Formato Institucional de Solicitud de Permiso Especial · Ley 1622 de 2013 / Ley 1885 de 2018',
-          size: 16,
-          color: '64748B',
-          font: 'Calibri',
-        }),
-      ],
-    }),
-  ];
-
-  const footerChildren: Paragraph[] = [
-    new Paragraph({
-      alignment: AlignmentType.CENTER,
-      border: {
-        top: { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' },
-      },
-      spacing: { before: 80 },
-      children: [
-        new TextRun({
-          text: 'Consejo Municipal de Juventudes de Flandes, Tolima · Documento Oficial · Página ',
-          size: 16,
-          color: '64748B',
-          font: 'Calibri',
-        }),
-        new TextRun({
-          children: [PageNumber.CURRENT],
-          size: 16,
-          bold: true,
-          color: '334155',
-          font: 'Calibri',
-        }),
-        new TextRun({
-          text: ' de ',
-          size: 16,
-          color: '64748B',
-          font: 'Calibri',
-        }),
-        new TextRun({
-          children: [PageNumber.TOTAL_PAGES],
-          size: 16,
-          bold: true,
-          color: '334155',
-          font: 'Calibri',
-        }),
-      ],
-    }),
-  ];
+  const header = await buildInstitutionalHeader(
+    'Formato Institucional de Solicitud de Permiso Especial · Ley 1622 de 2013 / Ley 1885 de 2018'
+  );
+  const footer = buildInstitutionalFooter('Consejo Municipal de Juventudes de Flandes, Tolima');
 
   const stepSummaryLines = steps
     .slice()
@@ -255,7 +80,9 @@ export async function downloadPermissionRequestDocx(input: PermissionDocxInput):
           ? 'Omitido'
           : 'Pendiente';
       const actor = s.decidedByName || s.expectedApproverName || s.approverRole;
-      return `${s.stepOrder}. ${s.approverRole} (${actor}): ${state}${s.comment ? ` — "${s.comment}"` : ''}`;
+      return `${s.stepOrder}. ${s.approverRole} (${actor}): ${state}${
+        s.comment ? ` — "${s.comment}"` : ''
+      }`;
     });
 
   const bodyChildren: Array<Paragraph | Table> = [
@@ -285,37 +112,40 @@ export async function downloadPermissionRequestDocx(input: PermissionDocxInput):
       ],
     }),
 
-    sectionTitle('1. Datos del solicitante'),
+    docxSectionHeader('1. Datos del solicitante'),
     new Table({
       width: { size: 100, type: WidthType.PERCENTAGE },
       rows: [
-        infoRow('Nombre completo', request.requesterName),
-        infoRow('Cargo / Posición declarada', applicantPosition || request.requesterRoleLabel),
-        infoRow('Rol actual en el portal', request.requesterRoleLabel),
-        infoRow(
+        docxMetaRow('Nombre completo', request.requesterName),
+        docxMetaRow(
+          'Cargo / Posición declarada',
+          applicantPosition || request.requesterRoleLabel
+        ),
+        docxMetaRow('Rol actual en el portal', request.requesterRoleLabel),
+        docxMetaRow(
           'Comisión asignada',
           applicantCommission || request.targetCommissionName || 'Sin comisión asignada'
         ),
-        infoRow('Correo electrónico', request.requesterEmail),
+        docxMetaRow('Correo electrónico', request.requesterEmail),
       ],
     }),
 
-    sectionTitle('2. Detalle del permiso solicitado'),
+    docxSectionHeader('2. Detalle del permiso solicitado'),
     new Table({
       width: { size: 100, type: WidthType.PERCENTAGE },
       rows: [
-        infoRow('Permiso solicitado', `${request.permissionLabel} (${request.permissionKey})`),
-        infoRow('Módulo del portal', request.targetModule),
-        infoRow(
+        docxMetaRow('Permiso solicitado', `${request.permissionLabel} (${request.permissionKey})`),
+        docxMetaRow('Módulo del portal', request.targetModule),
+        docxMetaRow(
           'Alcance / Comisión específica',
           request.targetCommissionName || 'Alcance general del módulo'
         ),
-        infoRow('Duración solicitada', durationText),
-        infoRow('Estado actual del trámite', effectiveStatusLabel || request.status),
+        docxMetaRow('Duración solicitada', durationText),
+        docxMetaRow('Estado actual del trámite', effectiveStatusLabel || request.status),
       ],
     }),
 
-    sectionTitle('3. Finalidad concreta'),
+    docxSectionHeader('3. Finalidad concreta'),
     new Paragraph({
       spacing: { before: 60, after: 120 },
       children: [
@@ -328,7 +158,7 @@ export async function downloadPermissionRequestDocx(input: PermissionDocxInput):
       ],
     }),
 
-    sectionTitle('4. Justificación detallada'),
+    docxSectionHeader('4. Justificación detallada'),
     new Paragraph({
       spacing: { before: 60, after: 140 },
       alignment: AlignmentType.JUSTIFIED,
@@ -344,7 +174,7 @@ export async function downloadPermissionRequestDocx(input: PermissionDocxInput):
   ];
 
   if (stepSummaryLines.length > 0) {
-    bodyChildren.push(sectionTitle('5. Trazabilidad de aprobación en plataforma'));
+    bodyChildren.push(docxSectionHeader('5. Trazabilidad de aprobación en plataforma'));
     for (const line of stepSummaryLines) {
       bodyChildren.push(
         new Paragraph({
@@ -363,7 +193,7 @@ export async function downloadPermissionRequestDocx(input: PermissionDocxInput):
   }
 
   bodyChildren.push(
-    sectionTitle(
+    docxSectionHeader(
       stepSummaryLines.length > 0
         ? '6. Concepto del solicitante y decisión'
         : '5. Concepto del solicitante y decisión'
@@ -371,9 +201,12 @@ export async function downloadPermissionRequestDocx(input: PermissionDocxInput):
     new Table({
       width: { size: 100, type: WidthType.PERCENTAGE },
       rows: [
-        infoRow('Solicitante', `${request.requesterName} · ${request.requesterRoleLabel}`),
-        infoRow('Resolución administrativa', '[  ] APROBADO     [  ] RECHAZADO'),
-        infoRow('Observaciones', '____________________________________________________________________'),
+        docxMetaRow('Solicitante', `${request.requesterName} · ${request.requesterRoleLabel}`),
+        docxMetaRow('Resolución administrativa', '[  ] APROBADO     [  ] RECHAZADO'),
+        docxMetaRow(
+          'Observaciones',
+          '____________________________________________________________________'
+        ),
       ],
     }),
     ...buildDocxSignatureBlock({
@@ -388,28 +221,110 @@ export async function downloadPermissionRequestDocx(input: PermissionDocxInput):
   const doc = new Document({
     sections: [
       {
-        properties: {
-          page: CMJ_DOCX_LETTER_PAGE,
-        },
-        headers: {
-          default: new Header({ children: headerChildren }),
-        },
-        footers: {
-          default: new Footer({ children: footerChildren }),
-        },
+        properties: { page: CMJ_DOCX_LETTER_PAGE },
+        headers: { default: header },
+        footers: { default: footer },
         children: bodyChildren,
       },
     ],
   });
 
   const blob = await Packer.toBlob(doc);
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  const safeName = buildCleanExportFileName('Permiso', 'docx', request.id.slice(-8));
-  anchor.href = url;
-  anchor.download = safeName;
-  document.body.appendChild(anchor);
-  anchor.click();
-  document.body.removeChild(anchor);
-  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+  triggerBlobDownload(blob, buildCleanExportFileName('Permiso', 'docx', request.id.slice(-8)));
+}
+
+export async function downloadPermissionRequestPdf(input: PermissionDocxInput): Promise<void> {
+  const {
+    request,
+    applicantPosition,
+    applicantCommission,
+    steps = [],
+    effectiveStatusLabel,
+    roleTerms = [],
+    publicCouncilors = [],
+    commissions = [],
+  } = input;
+
+  const durationText =
+    request.durationType === 'permanente'
+      ? 'Permanente (sujeto a revocación)'
+      : `Temporal hasta ${formatDocDate(request.expiresAt)}`;
+
+  const stepSummaryLines = steps
+    .slice()
+    .sort((a, b) => a.stepOrder - b.stepOrder)
+    .map((s) => {
+      const state =
+        s.status === 'aprobado'
+          ? 'Aprobado'
+          : s.status === 'rechazado'
+          ? 'Rechazado'
+          : s.status === 'omitido'
+          ? 'Omitido'
+          : 'Pendiente';
+      const actor = s.decidedByName || s.expectedApproverName || s.approverRole;
+      return `${s.stepOrder}. ${s.approverRole} (${actor}): ${state}${
+        s.comment ? ` — "${s.comment}"` : ''
+      }`;
+    });
+
+  await exportRichDocumentPdf({
+    fileType: 'Permiso',
+    fileDetail: request.id.slice(-8),
+    reportTitle: 'SOLICITUD DE PERMISO ESPECIAL',
+    subtitle: `Radicado N.° ${request.id} · Fecha y hora: ${formatDocDate(request.createdAt)}`,
+    moduleName: 'Permisos y Solicitudes',
+    includeQr: true,
+    qrValue: `CMJ-PERMISO:${request.id}|${request.permissionKey}|${request.status}`,
+    sections: [
+      {
+        title: '1. Datos del solicitante',
+        metaPairs: [
+          { label: 'Nombre completo', value: request.requesterName },
+          { label: 'Cargo / Posición', value: applicantPosition || request.requesterRoleLabel },
+          { label: 'Rol en el portal', value: request.requesterRoleLabel },
+          {
+            label: 'Comisión asignada',
+            value: applicantCommission || request.targetCommissionName || 'Sin comisión',
+          },
+          { label: 'Correo electrónico', value: request.requesterEmail },
+        ],
+      },
+      {
+        title: '2. Detalle del permiso solicitado',
+        metaPairs: [
+          { label: 'Permiso solicitado', value: `${request.permissionLabel} (${request.permissionKey})` },
+          { label: 'Módulo del portal', value: request.targetModule },
+          {
+            label: 'Alcance / Comisión',
+            value: request.targetCommissionName || 'Alcance general del módulo',
+          },
+          { label: 'Duración', value: durationText },
+          { label: 'Estado actual', value: effectiveStatusLabel || request.status },
+        ],
+      },
+      {
+        title: '3. Finalidad y Justificación',
+        paragraphs: [
+          `Finalidad: ${request.purpose || 'No especificada.'}`,
+          `Justificación: ${request.reason || 'Sin justificación registrada.'}`,
+        ],
+      },
+      ...(stepSummaryLines.length > 0
+        ? [
+            {
+              title: '4. Trazabilidad de aprobación',
+              paragraphs: stepSummaryLines.map((l) => `• ${l}`),
+            },
+          ]
+        : []),
+    ],
+    signatures: {
+      scope: 'cmj',
+      roleTerms,
+      publicCouncilors,
+      commissions,
+      title: 'Firmas Institucionales de Validación',
+    },
+  });
 }

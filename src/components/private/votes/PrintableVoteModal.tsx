@@ -1,8 +1,9 @@
 import React from 'react';
-import { Printer, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import type { Commission, CouncilVote, PublicCouncilor, RoleTerm } from '../../../types/cmj';
 import { BrandLogo } from '../../BrandLogo';
 import { ExportSignatureBlock } from '../../ExportSignatureBlock';
+import { ExportMenu } from '../../export/ExportMenu';
 import { MAJORITY_LABELS, MODE_LABELS, VOTE_SCOPE_LABELS, VOTE_STATUS_META } from './voteShared';
 
 export function PrintableVoteModal({
@@ -54,13 +55,64 @@ export function PrintableVoteModal({
             </div>
           </div>
           <div className="flex gap-2 no-print">
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="min-h-[44px] sm:min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white cursor-pointer whitespace-nowrap"
-            >
-              <Printer className="h-4 w-4" /> Imprimir PDF
-            </button>
+            <ExportMenu
+              compact
+              label="PDF / Imprimir"
+              formats={['pdf', 'print']}
+              allowColumnPicker={false}
+              getOptions={() => ({
+                fileType: 'Escrutinio',
+                fileDetail: vote.title.slice(0, 24),
+                reportTitle: `Acta de Escrutinio — ${vote.title}`,
+                subtitle: `${scopeLabel}${commName ? ` (${commName})` : ''} · ${statusMeta.label}`,
+                moduleName: 'Votaciones de Plenaria',
+                signatures: {
+                  scope: vote.commissionId ? 'commission' : 'cmj',
+                  commissionId: vote.commissionId,
+                  roleTerms,
+                  publicCouncilors,
+                  commissions,
+                },
+                kpis: [
+                  { label: 'Ámbito', value: scopeLabel },
+                  { label: 'Modalidad', value: MODE_LABELS[vote.voteMode || 'nominal'] },
+                  { label: 'Mayoría', value: MAJORITY_LABELS[vote.majorityType || 'simple'] },
+                  { label: 'Participantes', value: vote.voterUids.length },
+                ],
+                columns: [
+                  { key: 'opcion', header: 'Opción / Candidatura', type: 'text', minWidth: 28 },
+                  { key: 'votos', header: 'Votos', type: 'integer', minWidth: 10 },
+                  { key: 'porcentaje', header: '%', type: 'text', minWidth: 10 },
+                ],
+                rows: vote.options.map((opt) => {
+                  const cnt = vote.tallies?.[opt] || 0;
+                  const pct = vote.voterUids.length
+                    ? Math.round((cnt / vote.voterUids.length) * 100)
+                    : 0;
+                  return { opcion: opt, votos: cnt, porcentaje: `${pct}%` };
+                }),
+                sections: [
+                  ...(vote.resultSummary
+                    ? [{ heading: 'Dictamen Oficial', body: vote.resultSummary }]
+                    : []),
+                  ...(vote.voteMode !== 'secreto' &&
+                  vote.nominalBallots &&
+                  Object.keys(vote.nominalBallots).length > 0
+                    ? [
+                        {
+                          heading: 'Voto Nominal Individual',
+                          body: Object.entries(vote.nominalBallots)
+                            .map(([vUid, ch]) => {
+                              const c = publicCouncilors.find((u) => u.uid === vUid);
+                              return `• ${c?.fullName || 'Consejero'} (${c?.roleLabel || 'Consejero'}): ${ch}`;
+                            })
+                            .join('\n'),
+                        },
+                      ]
+                    : []),
+                ],
+              })}
+            />
             <button
               type="button"
               onClick={onClose}

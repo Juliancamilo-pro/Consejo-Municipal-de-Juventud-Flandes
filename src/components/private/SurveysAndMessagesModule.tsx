@@ -3,7 +3,6 @@ import {
   CheckSquare,
   Edit3,
   Eye,
-  FileSpreadsheet,
   Lock,
   Mail,
   MessageSquareShare,
@@ -11,8 +10,6 @@ import {
   Trash2,
 } from 'lucide-react';
 import { ApiRequestError, apiRequest } from '../../lib/apiClient';
-import { exportStyledWorkbook } from '../../lib/excelExport';
-import { buildCleanExportFileName } from '../../lib/exportSignatures';
 import type {
   AccessTier,
   CallOrSurvey,
@@ -23,6 +20,7 @@ import type {
   RoleLabel,
   RoleTerm,
 } from '../../types/cmj';
+import { ExportMenu } from '../export/ExportMenu';
 import { useToast } from '../ToastProvider';
 import { EmptyState } from '../ui/AnimatedPrimitives';
 import { ConfirmDialog, DataToolbar, PaginationBar } from '../ui/DataTableUI';
@@ -93,7 +91,6 @@ export function SurveysAndMessagesModule({
   const [deleteSurveyTarget, setDeleteSurveyTarget] = useState<CallOrSurvey | null>(null);
   const [deleteMsgTarget, setDeleteMsgTarget] = useState<ContactMessage | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const [exporting, setExporting] = useState(false);
 
   const pageSize = 8;
 
@@ -167,91 +164,93 @@ export function SurveysAndMessagesModule({
     safeMsgPage * pageSize
   );
 
-  const handleExportAll = async () => {
-    setExporting(true);
-    try {
-      await exportStyledWorkbook({
-        fileName: buildCleanExportFileName('Participacion-Mensajes', 'xlsx'),
-        reportTitle: 'Participación Juvenil, Avisos y Mensajes Ciudadanos',
-        moduleName: 'Encuestas, Avisos y Buzón',
-        generatedBy: actorName,
-        includeSummarySheet: true,
-        signatures: {
-          scope: 'cmj',
-          roleTerms,
-          publicCouncilors,
-          commissions,
+  const buildSurveysExportOptions = () => {
+    const surveyCols = [
+      { key: 'titulo', header: 'Título', type: 'text' as const, minWidth: 26, maxWidth: 42, wrap: true },
+      { key: 'tipo', header: 'Tipo', type: 'text' as const, minWidth: 14, maxWidth: 18, align: 'center' as const },
+      { key: 'audiencia', header: 'Audiencia', type: 'text' as const, minWidth: 16, maxWidth: 22 },
+      { key: 'estado', header: 'Estado', type: 'text' as const, minWidth: 12, maxWidth: 16, align: 'center' as const },
+      { key: 'cierre', header: 'Fecha Cierre', type: 'date' as const, minWidth: 14, maxWidth: 16 },
+      { key: 'respuestas', header: 'Respuestas', type: 'integer' as const, minWidth: 12, maxWidth: 14 },
+    ];
+    const surveyRows = filteredSurveys.map((cs) => ({
+      titulo: cs.title,
+      tipo: cs.kind === 'encuesta' ? 'Encuesta' : 'Convocatoria',
+      audiencia: AUDIENCE_TEXT[cs.audienceType || 'publico'] || 'Pública',
+      estado: cs.status === 'abierta' ? 'Abierta' : 'Cerrada',
+      cierre: cs.deadline || '',
+      respuestas: cs.responseCount,
+    }));
+
+    return {
+      fileType: 'Participacion-Mensajes',
+      reportTitle: 'Participación Juvenil, Avisos y Mensajes Ciudadanos',
+      moduleName: 'Encuestas, Avisos y Buzón',
+      generatedBy: actorName,
+      includeSummarySheet: true,
+      signatures: {
+        scope: 'cmj' as const,
+        roleTerms,
+        publicCouncilors,
+        commissions,
+      },
+      kpis: [
+        { label: 'Consultas / Encuestas', value: filteredSurveys.length },
+        { label: 'Avisos internos', value: internalAnnouncements.length },
+        { label: 'Mensajes ciudadanos', value: filteredMessages.length },
+      ],
+      columns: surveyCols,
+      rows: surveyRows,
+      sheets: [
+        {
+          name: 'Consultas y Convocatorias',
+          title: 'Listado de Encuestas y Convocatorias',
+          columns: surveyCols,
+          rows: surveyRows,
         },
-        sheets: [
-          {
-            name: 'Consultas y Convocatorias',
-            title: 'Listado de Encuestas y Convocatorias',
-            columns: [
-              { key: 'titulo', header: 'Título', type: 'text', minWidth: 26, maxWidth: 42, wrap: true },
-              { key: 'tipo', header: 'Tipo', type: 'text', minWidth: 14, maxWidth: 18, align: 'center' },
-              { key: 'audiencia', header: 'Audiencia', type: 'text', minWidth: 16, maxWidth: 22 },
-              { key: 'estado', header: 'Estado', type: 'text', minWidth: 12, maxWidth: 16, align: 'center' },
-              { key: 'cierre', header: 'Fecha Cierre', type: 'date', minWidth: 14, maxWidth: 16 },
-              { key: 'respuestas', header: 'Respuestas', type: 'integer', minWidth: 12, maxWidth: 14 },
-            ],
-            rows: filteredSurveys.map((cs) => ({
-              titulo: cs.title,
-              tipo: cs.kind === 'encuesta' ? 'Encuesta' : 'Convocatoria',
-              audiencia: AUDIENCE_TEXT[cs.audienceType || 'publico'] || 'Pública',
-              estado: cs.status === 'abierta' ? 'Abierta' : 'Cerrada',
-              cierre: cs.deadline || '',
-              respuestas: cs.responseCount,
-            })),
-          },
-          {
-            name: 'Avisos Internos',
-            title: 'Comunicados Internos CMJ',
-            columns: [
-              { key: 'titulo', header: 'Título', type: 'text', minWidth: 26, maxWidth: 40, wrap: true },
-              { key: 'prioridad', header: 'Prioridad', type: 'text', minWidth: 12, maxWidth: 16 },
-              { key: 'autor', header: 'Autor', type: 'text', minWidth: 18, maxWidth: 26 },
-              { key: 'lecturas', header: 'Confirmaron Lectura', type: 'integer', minWidth: 16, maxWidth: 20 },
-            ],
-            rows: internalAnnouncements.map((a) => ({
-              titulo: a.title,
-              prioridad: a.priority,
-              autor: a.authorName,
-              lecturas: a.readByUids.length,
-            })),
-          },
-          {
-            name: 'Mensajes Ciudadanos',
-            title: 'Buzón de Mensajes y Solicitudes Juveniles',
-            columns: [
-              { key: 'asunto', header: 'Asunto', type: 'text', minWidth: 22, maxWidth: 34, wrap: true },
-              { key: 'remitente', header: 'Remitente', type: 'text', minWidth: 18, maxWidth: 26 },
-              { key: 'correo', header: 'Correo', type: 'text', minWidth: 22, maxWidth: 32 },
-              { key: 'categoria', header: 'Categoría', type: 'text', minWidth: 14, maxWidth: 20 },
-              { key: 'estado', header: 'Estado', type: 'text', minWidth: 14, maxWidth: 16, align: 'center' },
-              { key: 'mensaje', header: 'Mensaje', type: 'text', minWidth: 32, maxWidth: 52, wrap: true },
-            ],
-            rows: filteredMessages.map((m) => ({
-              asunto: m.subject,
-              remitente: m.senderName,
-              correo: m.senderEmail,
-              categoria: m.category || 'General',
-              estado:
-                m.status === 'respondido'
-                  ? 'Respondido'
-                  : m.status === 'en_proceso'
-                    ? 'En proceso'
-                    : 'Nuevo',
-              mensaje: m.message,
-            })),
-          },
-        ],
-      });
-      showToast('Reporte de participación exportado a Excel', 'success');
-    } catch {
-      showToast('No se pudo generar el archivo Excel', 'error');
-    } finally {
-      setExporting(false);
-    }
+        {
+          name: 'Avisos Internos',
+          title: 'Comunicados Internos CMJ',
+          columns: [
+            { key: 'titulo', header: 'Título', type: 'text' as const, minWidth: 26, maxWidth: 40, wrap: true },
+            { key: 'prioridad', header: 'Prioridad', type: 'text' as const, minWidth: 12, maxWidth: 16 },
+            { key: 'autor', header: 'Autor', type: 'text' as const, minWidth: 18, maxWidth: 26 },
+            { key: 'lecturas', header: 'Confirmaron Lectura', type: 'integer' as const, minWidth: 16, maxWidth: 20 },
+          ],
+          rows: internalAnnouncements.map((a) => ({
+            titulo: a.title,
+            prioridad: a.priority,
+            autor: a.authorName,
+            lecturas: a.readByUids.length,
+          })),
+        },
+        {
+          name: 'Mensajes Ciudadanos',
+          title: 'Buzón de Mensajes y Solicitudes Juveniles',
+          columns: [
+            { key: 'asunto', header: 'Asunto', type: 'text' as const, minWidth: 22, maxWidth: 34, wrap: true },
+            { key: 'remitente', header: 'Remitente', type: 'text' as const, minWidth: 18, maxWidth: 26 },
+            { key: 'correo', header: 'Correo', type: 'text' as const, minWidth: 22, maxWidth: 32 },
+            { key: 'categoria', header: 'Categoría', type: 'text' as const, minWidth: 14, maxWidth: 20 },
+            { key: 'estado', header: 'Estado', type: 'text' as const, minWidth: 14, maxWidth: 16, align: 'center' as const },
+            { key: 'mensaje', header: 'Mensaje', type: 'text' as const, minWidth: 32, maxWidth: 52, wrap: true },
+          ],
+          rows: filteredMessages.map((m) => ({
+            asunto: m.subject,
+            remitente: m.senderName,
+            correo: m.senderEmail,
+            categoria: m.category || 'General',
+            estado:
+              m.status === 'respondido'
+                ? 'Respondido'
+                : m.status === 'en_proceso'
+                  ? 'En proceso'
+                  : 'Nuevo',
+            mensaje: m.message,
+          })),
+        },
+      ],
+    };
   };
 
   const handleConfirmDeleteSurvey = async () => {
@@ -303,15 +302,11 @@ export function SurveysAndMessagesModule({
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             {canExportSurveys && (
-              <button
-                type="button"
-                disabled={exporting}
-                onClick={handleExportAll}
-                className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 cursor-pointer whitespace-nowrap"
-              >
-                <FileSpreadsheet className="h-3.5 w-3.5" />
-                {exporting ? 'Generando...' : 'Exportar Excel'}
-              </button>
+              <ExportMenu
+                compact
+                formats={['xlsx', 'pdf']}
+                getOptions={buildSurveysExportOptions}
+              />
             )}
             {tab === 'encuestas' && canManageSurveys && (
               <button

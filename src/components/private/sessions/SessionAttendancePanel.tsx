@@ -1,8 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
   CheckCheck,
-  FileDown,
-  FileSpreadsheet,
   History,
   LayoutGrid,
   List,
@@ -11,10 +9,12 @@ import {
   Save,
   Search,
 } from 'lucide-react';
-import { downloadSessionAttendanceDocx } from '../../../lib/actaDocxExport';
+import {
+  downloadSessionAttendanceDocx,
+  downloadSessionAttendancePdf,
+} from '../../../lib/actaDocxExport';
 import { ATTENDANCE_STATUS_META, computeSessionQuorum } from '../../../lib/attendanceUtils';
-import { exportStyledWorkbook } from '../../../lib/excelExport';
-import { buildCleanExportFileName } from '../../../lib/exportSignatures';
+import { ExportMenu } from '../../export/ExportMenu';
 import type {
   AttendanceHistoryEntry,
   AttendanceRecord,
@@ -163,96 +163,58 @@ export function SessionAttendancePanel({
     }
   };
 
-  const [exportingExcel, setExportingExcel] = useState(false);
-  const [exportingDocx, setExportingDocx] = useState(false);
-
-  const handleExportSessionExcel = async () => {
-    setExportingExcel(true);
-    try {
-      const rows = activeCouncilors.map((c, idx) => {
-        const st = currentMap[c.uid];
-        const rec = recordByUid.get(c.uid);
-        const exc = session.excuses?.[c.uid];
-        return {
-          num: idx + 1,
-          consejero: c.fullName,
-          cargo: c.roleLabel,
-          comision: c.commissionName || 'Sin comisión',
-          estado: st ? ATTENDANCE_STATUS_META[st].label : 'Sin registro',
-          canal: rec?.channel || 'manual',
-          observacion: exc?.reason || rec?.reason || '—',
-        };
-      });
-
-      await exportStyledWorkbook({
-        fileName: buildCleanExportFileName('Asistencia', 'xlsx', session.dateIso),
-        reportTitle: `Asistencia — ${session.title}`,
-        moduleName: 'Sesiones y Asistencia',
-        generatedBy: actorName,
-        signatures: {
-          scope: session.commissionId ? 'commission' : 'cmj',
-          commissionId: session.commissionId,
-          roleTerms,
-          publicCouncilors: activeCouncilors,
-          commissions,
-        },
-        sheets: [
-          {
-            name: 'Listado Oficial',
-            title: `${session.title} (${session.dateIso})`,
-            kpis: [
-              { label: 'Presentes', value: quorum.presente },
-              { label: 'Tarde', value: quorum.tarde },
-              { label: 'Excusas', value: quorum.excusa },
-              { label: 'Ausentes', value: quorum.ausente },
-              { label: 'Quórum', value: `${quorum.presentForQuorum}/${quorum.quorumRequired}` },
-            ],
-            columns: [
-              { key: 'num', header: '#', type: 'integer', minWidth: 6 },
-              { key: 'consejero', header: 'Consejero(a)', type: 'text', minWidth: 24 },
-              { key: 'cargo', header: 'Cargo', type: 'text', minWidth: 16 },
-              { key: 'comision', header: 'Comisión', type: 'text', minWidth: 22 },
-              { key: 'estado', header: 'Estado', type: 'text', minWidth: 14, statusBadgeStyle: true },
-              { key: 'canal', header: 'Canal', type: 'text', minWidth: 12 },
-              { key: 'observacion', header: 'Observación / Excusa', type: 'text', minWidth: 32 },
-            ],
-            rows,
-            totalsRow: {
-              num: rows.length,
-              consejero: 'TOTAL QUÓRUM VÁLIDO',
-              estado: `${quorum.presentForQuorum}/${quorum.quorumRequired}`,
-            },
-          },
-        ],
-      });
-      showToast('Excel de la sesión descargado', 'success');
-    } catch {
-      showToast('No fue posible generar el archivo Excel', 'error');
-    } finally {
-      setExportingExcel(false);
-    }
-  };
-
-  const handleExportSessionDocx = async () => {
-    setExportingDocx(true);
-    try {
-      const commName = session.commissionId
-        ? commissions.find((c) => c.id === session.commissionId)?.name
-        : undefined;
-      await downloadSessionAttendanceDocx({
-        session: { ...session, attendance: currentMap },
-        councilors: activeCouncilors,
-        commissionName: commName,
-        attendanceRecords: sessionRecords,
+  const buildExportOptions = () => {
+    const rows = activeCouncilors.map((c, idx) => {
+      const st = currentMap[c.uid];
+      const rec = recordByUid.get(c.uid);
+      const exc = session.excuses?.[c.uid];
+      return {
+        num: idx + 1,
+        consejero: c.fullName,
+        cargo: c.roleLabel,
+        comision: c.commissionName || 'Sin comisión',
+        estado: st ? ATTENDANCE_STATUS_META[st].label : 'Sin registro',
+        canal: rec?.channel || 'manual',
+        observacion: exc?.reason || rec?.reason || '—',
+      };
+    });
+    return {
+      fileType: 'Asistencia',
+      fileDetail: session.dateIso,
+      reportTitle: `Asistencia — ${session.title}`,
+      subtitle: `${session.title} (${session.dateIso})`,
+      moduleName: 'Sesiones y Asistencia',
+      generatedBy: actorName,
+      signatures: {
+        scope: (session.commissionId ? 'commission' : 'cmj') as 'commission' | 'cmj',
+        commissionId: session.commissionId,
         roleTerms,
+        publicCouncilors: activeCouncilors,
         commissions,
-      });
-      showToast('Planilla oficial en Word (.docx) descargada', 'success');
-    } catch {
-      showToast('No fue posible generar la planilla Word (.docx)', 'error');
-    } finally {
-      setExportingDocx(false);
-    }
+      },
+      kpis: [
+        { label: 'Presentes', value: quorum.presente },
+        { label: 'Tarde', value: quorum.tarde },
+        { label: 'Excusas', value: quorum.excusa },
+        { label: 'Ausentes', value: quorum.ausente },
+        { label: 'Quórum', value: `${quorum.presentForQuorum}/${quorum.quorumRequired}` },
+      ],
+      columns: [
+        { key: 'num', header: '#', type: 'integer' as const, minWidth: 6 },
+        { key: 'consejero', header: 'Consejero(a)', type: 'text' as const, minWidth: 24 },
+        { key: 'cargo', header: 'Cargo', type: 'text' as const, minWidth: 16 },
+        { key: 'comision', header: 'Comisión', type: 'text' as const, minWidth: 22 },
+        { key: 'estado', header: 'Estado', type: 'text' as const, minWidth: 14 },
+        { key: 'canal', header: 'Canal', type: 'text' as const, minWidth: 12 },
+        { key: 'observacion', header: 'Observación / Excusa', type: 'text' as const, minWidth: 32 },
+      ],
+      rows,
+      totalsRow: {
+        num: rows.length,
+        consejero: 'TOTAL QUÓRUM VÁLIDO',
+        estado: `${quorum.presentForQuorum}/${quorum.quorumRequired}`,
+      },
+    };
   };
 
   return (
@@ -299,24 +261,40 @@ export function SessionAttendancePanel({
             </button>
           </div>
 
-          <button
-            type="button"
-            disabled={exportingExcel}
-            onClick={handleExportSessionExcel}
-            className="min-h-[38px] inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-60"
-          >
-            <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-700" />
-            {exportingExcel ? 'Generando...' : 'Excel'}
-          </button>
-          <button
-            type="button"
-            disabled={exportingDocx}
-            onClick={handleExportSessionDocx}
-            className="min-h-[38px] inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-60"
-          >
-            <FileDown className="h-3.5 w-3.5 text-blue-700" />
-            {exportingDocx ? 'Generando...' : 'Word (.docx)'}
-          </button>
+          <ExportMenu
+            compact
+            label="Exportar planilla"
+            formats={['xlsx', 'pdf', 'docx', 'csv']}
+            getOptions={buildExportOptions}
+            customHandlers={{
+              docx: async () => {
+                const commName = session.commissionId
+                  ? commissions.find((c) => c.id === session.commissionId)?.name
+                  : undefined;
+                await downloadSessionAttendanceDocx({
+                  session: { ...session, attendance: currentMap },
+                  councilors: activeCouncilors,
+                  commissionName: commName,
+                  attendanceRecords: sessionRecords,
+                  roleTerms,
+                  commissions,
+                });
+              },
+              pdf: async () => {
+                const commName = session.commissionId
+                  ? commissions.find((c) => c.id === session.commissionId)?.name
+                  : undefined;
+                await downloadSessionAttendancePdf({
+                  session: { ...session, attendance: currentMap },
+                  councilors: activeCouncilors,
+                  commissionName: commName,
+                  attendanceRecords: sessionRecords,
+                  roleTerms,
+                  commissions,
+                });
+              },
+            }}
+          />
           <button
             type="button"
             onClick={() => setShowHistory((v) => !v)}

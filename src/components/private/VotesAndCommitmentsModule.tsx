@@ -9,7 +9,6 @@ import {
   ClipboardList,
   Clock,
   Edit3,
-  FileSpreadsheet,
   FileText,
   Hand,
   History,
@@ -25,8 +24,6 @@ import {
   Vote,
 } from 'lucide-react';
 import { ApiRequestError, apiRequest, triggerPortalRefresh } from '../../lib/apiClient';
-import { exportStyledWorkbook } from '../../lib/excelExport';
-import { buildCleanExportFileName } from '../../lib/exportSignatures';
 import { formatBogotaDateTime } from '../../lib/roleTerms';
 import { useUnsavedChangesGuard } from '../../lib/unsavedChanges';
 import type {
@@ -35,6 +32,7 @@ import type {
   Commitment,
   CouncilSession,
   CouncilVote,
+  LetterComposerPrefill,
   MajorityType,
   PortalActa,
   PublicCouncilor,
@@ -45,6 +43,7 @@ import type {
   VoteStatus,
 } from '../../types/cmj';
 import { AvatarBadge } from '../public/AvatarBadge';
+import { ExportMenu } from '../export/ExportMenu';
 import { useToast } from '../ToastProvider';
 import { AnimatedCounter, ConfettiBurst, EmptyState } from '../ui/AnimatedPrimitives';
 import { ConfirmDialog, DataToolbar, PaginationBar } from '../ui/DataTableUI';
@@ -76,6 +75,7 @@ export function VotesAndCommitmentsModule({
   votes,
   commitments,
   roleTerms = [],
+  onEmitAgreementLetter,
 }: {
   uid: string;
   actorName: string;
@@ -88,6 +88,7 @@ export function VotesAndCommitmentsModule({
   votes: CouncilVote[];
   commitments: Commitment[];
   roleTerms?: RoleTerm[];
+  onEmitAgreementLetter?: (prefill: LetterComposerPrefill) => void;
 }) {
   const { showToast } = useToast();
   const { can } = usePermissions();
@@ -112,8 +113,6 @@ export function VotesAndCommitmentsModule({
   const [auditVoteTarget, setAuditVoteTarget] = useState<CouncilVote | null>(null);
   const [confettiActive, setConfettiActive] = useState(false);
   const [creatingRunoffId, setCreatingRunoffId] = useState<string | null>(null);
-  const [exportingVoteId, setExportingVoteId] = useState<string | null>(null);
-  const [exportingAll, setExportingAll] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
 
   // Buscador, filtros y paginación
@@ -337,166 +336,173 @@ export function VotesAndCommitmentsModule({
     }
   };
 
-  const handleExportVoteExcel = async (v: CouncilVote) => {
-    setExportingVoteId(v.id);
-    try {
-      const total = v.voterUids.length;
-      const scope = v.voteScope || (v.kind === 'eleccion_cargo' ? 'eleccion_cargo' : 'plenaria');
-      const escrutinioRows = v.options.map((opt) => {
-        const count = v.tallies?.[opt] || 0;
-        const pctFraction = total > 0 ? count / total : 0;
-        return {
-          mocion: v.title,
-          ambito: VOTE_SCOPE_LABELS[scope],
-          modalidad: MODE_LABELS[v.voteMode || 'nominal'],
-          mayoria: MAJORITY_LABELS[v.majorityType || 'simple'],
-          opcion: opt,
-          votos: count,
-          porcentaje: pctFraction,
-          resultado: v.resultSummary || 'En curso',
-        };
+  const buildVoteExportOptions = (v: CouncilVote) => {
+    const total = v.voterUids.length;
+    const scope = v.voteScope || (v.kind === 'eleccion_cargo' ? 'eleccion_cargo' : 'plenaria');
+    const escrutinioRows = v.options.map((opt) => {
+      const count = v.tallies?.[opt] || 0;
+      const pctFraction = total > 0 ? count / total : 0;
+      return {
+        mocion: v.title,
+        ambito: VOTE_SCOPE_LABELS[scope],
+        modalidad: MODE_LABELS[v.voteMode || 'nominal'],
+        mayoria: MAJORITY_LABELS[v.majorityType || 'simple'],
+        opcion: opt,
+        votos: count,
+        porcentaje: pctFraction,
+        resultado: v.resultSummary || 'En curso',
+      };
+    });
+
+    const columns = [
+      { key: 'mocion', header: 'Moción / Acuerdo', type: 'text' as const, minWidth: 28, wrap: true },
+      { key: 'ambito', header: 'Ámbito', type: 'text' as const, minWidth: 16 },
+      { key: 'modalidad', header: 'Modalidad', type: 'text' as const, minWidth: 20 },
+      { key: 'mayoria', header: 'Mayoría', type: 'text' as const, minWidth: 22 },
+      { key: 'opcion', header: 'Opción', type: 'text' as const, minWidth: 16 },
+      { key: 'votos', header: 'Votos', type: 'integer' as const, minWidth: 10 },
+      { key: 'porcentaje', header: 'Porcentaje', type: 'percent' as const, minWidth: 13 },
+      { key: 'resultado', header: 'Dictamen', type: 'text' as const, minWidth: 24 },
+    ];
+
+    const kpis = [
+      { label: 'Total sufragantes', value: total },
+      { label: 'Quórum requerido', value: v.quorumRequired || 1 },
+      { label: 'Estado', value: (VOTE_STATUS_META[v.status] || VOTE_STATUS_META.cerrada).label },
+    ];
+
+    const sheets: Array<{
+      name: string;
+      title: string;
+      kpis?: Array<{ label: string; value: string | number }>;
+      columns: typeof columns;
+      rows: Array<Record<string, unknown>>;
+    }> = [
+      {
+        name: 'Escrutinio',
+        title: `Escrutinio: ${v.title}`,
+        kpis,
+        columns,
+        rows: escrutinioRows,
+      },
+    ];
+
+    if (v.voteMode !== 'secreto' && v.nominalBallots && Object.keys(v.nominalBallots).length > 0) {
+      sheets.push({
+        name: 'Voto Nominal',
+        title: 'Registro Nominal por Consejero',
+        kpis: [],
+        columns: [
+          { key: 'consejero', header: 'Consejero(a)', type: 'text' as const, minWidth: 24, wrap: false },
+          { key: 'cargo', header: 'Cargo', type: 'text' as const, minWidth: 16, wrap: false },
+          { key: 'comision', header: 'Comisión', type: 'text' as const, minWidth: 22, wrap: false },
+          { key: 'voto', header: 'Decisión emitida', type: 'text' as const, minWidth: 16, wrap: false },
+        ] as never,
+        rows: Object.entries(v.nominalBallots).map(([voterUid, choice]) => {
+          const c = publicCouncilors.find((u) => u.uid === voterUid);
+          return {
+            consejero: c?.fullName || 'Consejero',
+            cargo: c?.roleLabel || 'Consejero',
+            comision: c?.commissionName || 'Sin comisión',
+            voto: choice,
+          };
+        }),
       });
-
-      const sheets = [
-        {
-          name: 'Escrutinio',
-          title: `Escrutinio: ${v.title}`,
-          kpis: [
-            { label: 'Total sufragantes', value: total },
-            { label: 'Quórum requerido', value: v.quorumRequired || 1 },
-            { label: 'Estado', value: (VOTE_STATUS_META[v.status] || VOTE_STATUS_META.cerrada).label },
-          ],
-          columns: [
-            { key: 'mocion', header: 'Moción / Acuerdo', type: 'text' as const, minWidth: 28, wrap: true },
-            { key: 'ambito', header: 'Ámbito', type: 'text' as const, minWidth: 16 },
-            { key: 'modalidad', header: 'Modalidad', type: 'text' as const, minWidth: 20 },
-            { key: 'mayoria', header: 'Mayoría', type: 'text' as const, minWidth: 22 },
-            { key: 'opcion', header: 'Opción', type: 'text' as const, minWidth: 16 },
-            { key: 'votos', header: 'Votos', type: 'integer' as const, minWidth: 10 },
-            { key: 'porcentaje', header: 'Porcentaje', type: 'percent' as const, minWidth: 13 },
-            { key: 'resultado', header: 'Dictamen', type: 'text' as const, minWidth: 24 },
-          ],
-          rows: escrutinioRows,
-        },
-      ];
-
-      if (v.voteMode !== 'secreto' && v.nominalBallots && Object.keys(v.nominalBallots).length > 0) {
-        sheets.push({
-          name: 'Voto Nominal',
-          title: 'Registro Nominal por Consejero',
-          kpis: [],
-          columns: [
-            { key: 'consejero', header: 'Consejero(a)', type: 'text' as const, minWidth: 24, wrap: false },
-            { key: 'cargo', header: 'Cargo', type: 'text' as const, minWidth: 16, wrap: false },
-            { key: 'comision', header: 'Comisión', type: 'text' as const, minWidth: 22, wrap: false },
-            { key: 'voto', header: 'Decisión emitida', type: 'text' as const, minWidth: 16, wrap: false },
-          ] as never,
-          rows: Object.entries(v.nominalBallots).map(([voterUid, choice]) => {
-            const c = publicCouncilors.find((u) => u.uid === voterUid);
-            return {
-              consejero: c?.fullName || 'Consejero',
-              cargo: c?.roleLabel || 'Consejero',
-              comision: c?.commissionName || 'Sin comisión',
-              voto: choice,
-            };
-          }) as never,
-        });
-      }
-
-      await exportStyledWorkbook({
-        fileName: buildCleanExportFileName('Escrutinio', 'xlsx', v.title.slice(0, 24)),
-        reportTitle: 'Acta de Escrutinio CMJ Flandes',
-        moduleName: 'Votaciones de Plenaria',
-        generatedBy: actorName,
-        includeSummarySheet: sheets.length > 1,
-        signatures: {
-          scope: v.commissionId ? 'commission' : 'cmj',
-          commissionId: v.commissionId,
-          roleTerms,
-          publicCouncilors,
-          commissions,
-        },
-        sheets,
-      });
-      showToast('Escrutinio exportado a Excel', 'success');
-    } catch {
-      showToast('No se pudo generar el archivo Excel del escrutinio', 'error');
-    } finally {
-      setExportingVoteId(null);
     }
+
+    return {
+      fileType: 'Escrutinio',
+      fileDetail: v.title.slice(0, 24),
+      reportTitle: 'Acta de Escrutinio CMJ Flandes',
+      subtitle: v.title,
+      moduleName: 'Votaciones de Plenaria',
+      generatedBy: actorName,
+      includeSummarySheet: sheets.length > 1,
+      signatures: {
+        scope: (v.commissionId ? 'commission' : 'cmj') as 'commission' | 'cmj',
+        commissionId: v.commissionId,
+        roleTerms,
+        publicCouncilors,
+        commissions,
+      },
+      kpis,
+      columns,
+      rows: escrutinioRows,
+      sheets: sheets as never,
+    };
   };
 
-  const handleExportAllVotesWorkbook = async () => {
-    setExportingAll(true);
-    try {
-      await exportStyledWorkbook({
-        fileName: buildCleanExportFileName('Votaciones-Compromisos', 'xlsx'),
-        reportTitle: 'Consolidado de Votaciones y Compromisos CMJ',
-        moduleName: 'Votaciones y Compromisos',
-        generatedBy: actorName,
-        includeSummarySheet: true,
-        signatures: {
-          scope: 'cmj',
-          roleTerms,
-          publicCouncilors,
-          commissions,
+  const buildAllVotesExportOptions = () => {
+    const voteRows = votes.map((v) => {
+      const scope = v.voteScope || (v.kind === 'eleccion_cargo' ? 'eleccion_cargo' : 'plenaria');
+      return {
+        titulo: v.title,
+        ambito: VOTE_SCOPE_LABELS[scope],
+        modalidad: MODE_LABELS[v.voteMode || 'nominal'],
+        mayoria: MAJORITY_LABELS[v.majorityType || 'simple'],
+        estado: (VOTE_STATUS_META[v.status] || VOTE_STATUS_META.cerrada).label.toUpperCase(),
+        votos: v.voterUids.length,
+        quorum: v.quorumRequired || 1,
+        resultado: v.resultSummary || 'En curso',
+      };
+    });
+    const voteCols = [
+      { key: 'titulo', header: 'Moción / Proposición', type: 'text' as const, minWidth: 30, wrap: true },
+      { key: 'ambito', header: 'Ámbito', type: 'text' as const, minWidth: 16 },
+      { key: 'modalidad', header: 'Modalidad', type: 'text' as const, minWidth: 18 },
+      { key: 'mayoria', header: 'Mayoría', type: 'text' as const, minWidth: 20 },
+      { key: 'estado', header: 'Estado', type: 'text' as const, minWidth: 14 },
+      { key: 'votos', header: 'Participantes', type: 'integer' as const, minWidth: 13 },
+      { key: 'quorum', header: 'Quórum req.', type: 'integer' as const, minWidth: 12 },
+      { key: 'resultado', header: 'Dictamen', type: 'text' as const, minWidth: 26, wrap: true },
+    ];
+    return {
+      fileType: 'Votaciones-Compromisos',
+      reportTitle: 'Consolidado de Votaciones y Compromisos CMJ',
+      moduleName: 'Votaciones y Compromisos',
+      generatedBy: actorName,
+      includeSummarySheet: true,
+      signatures: {
+        scope: 'cmj' as const,
+        roleTerms,
+        publicCouncilors,
+        commissions,
+      },
+      kpis: [
+        { label: 'Votaciones registradas', value: votes.length },
+        { label: 'Compromisos', value: commitments.length },
+      ],
+      columns: voteCols,
+      rows: voteRows,
+      sheets: [
+        {
+          name: 'Votaciones',
+          title: 'Historial de Votaciones Plenarias y Comisiones',
+          columns: voteCols,
+          rows: voteRows,
         },
-        sheets: [
-          {
-            name: 'Votaciones',
-            title: 'Historial de Votaciones Plenarias y Comisiones',
-            columns: [
-              { key: 'titulo', header: 'Moción / Proposición', type: 'text', minWidth: 30, wrap: true },
-              { key: 'ambito', header: 'Ámbito', type: 'text', minWidth: 16 },
-              { key: 'modalidad', header: 'Modalidad', type: 'text', minWidth: 18 },
-              { key: 'mayoria', header: 'Mayoría', type: 'text', minWidth: 20 },
-              { key: 'estado', header: 'Estado', type: 'text', minWidth: 14 },
-              { key: 'votos', header: 'Participantes', type: 'integer', minWidth: 13 },
-              { key: 'quorum', header: 'Quórum req.', type: 'integer', minWidth: 12 },
-              { key: 'resultado', header: 'Dictamen', type: 'text', minWidth: 26, wrap: true },
-            ],
-            rows: votes.map((v) => {
-              const scope = v.voteScope || (v.kind === 'eleccion_cargo' ? 'eleccion_cargo' : 'plenaria');
-              return {
-                titulo: v.title,
-                ambito: VOTE_SCOPE_LABELS[scope],
-                modalidad: MODE_LABELS[v.voteMode || 'nominal'],
-                mayoria: MAJORITY_LABELS[v.majorityType || 'simple'],
-                estado: (VOTE_STATUS_META[v.status] || VOTE_STATUS_META.cerrada).label.toUpperCase(),
-                votos: v.voterUids.length,
-                quorum: v.quorumRequired || 1,
-                resultado: v.resultSummary || 'En curso',
-              };
-            }),
-          },
-          {
-            name: 'Compromisos',
-            title: 'Matriz de Compromisos Institucionales',
-            columns: [
-              { key: 'titulo', header: 'Compromiso', type: 'text', minWidth: 32, wrap: true },
-              { key: 'origen', header: 'Origen', type: 'text', minWidth: 16 },
-              { key: 'responsable', header: 'Responsable', type: 'text', minWidth: 22 },
-              { key: 'estado', header: 'Estado', type: 'text', minWidth: 14 },
-              { key: 'avance', header: 'Avance', type: 'percent', minWidth: 12 },
-              { key: 'limite', header: 'Fecha límite', type: 'date', minWidth: 13 },
-            ],
-            rows: commitments.map((c) => ({
-              titulo: c.title,
-              origen: c.origin === 'comision' ? 'Comisión' : c.origin === 'mesa_directiva' ? 'Mesa Directiva' : 'Plenaria',
-              responsable: c.responsibleName,
-              estado: c.status.replace('_', ' ').toUpperCase(),
-              avance: (c.progress ?? 0) / 100,
-              limite: c.dueDate || '',
-            })),
-          },
-        ],
-      });
-      showToast('Libro de Votaciones y Compromisos exportado', 'success');
-    } catch {
-      showToast('No se pudo exportar el consolidado a Excel', 'error');
-    } finally {
-      setExportingAll(false);
-    }
+        {
+          name: 'Compromisos',
+          title: 'Matriz de Compromisos Institucionales',
+          columns: [
+            { key: 'titulo', header: 'Compromiso', type: 'text' as const, minWidth: 32, wrap: true },
+            { key: 'origen', header: 'Origen', type: 'text' as const, minWidth: 16 },
+            { key: 'responsable', header: 'Responsable', type: 'text' as const, minWidth: 22 },
+            { key: 'estado', header: 'Estado', type: 'text' as const, minWidth: 14 },
+            { key: 'avance', header: 'Avance', type: 'percent' as const, minWidth: 12 },
+            { key: 'limite', header: 'Fecha límite', type: 'date' as const, minWidth: 13 },
+          ],
+          rows: commitments.map((c) => ({
+            titulo: c.title,
+            origen: c.origin === 'comision' ? 'Comisión' : c.origin === 'mesa_directiva' ? 'Mesa Directiva' : 'Plenaria',
+            responsable: c.responsibleName,
+            estado: c.status.replace('_', ' ').toUpperCase(),
+            avance: (c.progress ?? 0) / 100,
+            limite: c.dueDate || '',
+          })),
+        },
+      ],
+    };
   };
 
   const formatCountdown = (targetIso?: string) => {
@@ -552,15 +558,12 @@ export function VotesAndCommitmentsModule({
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                disabled={exportingAll}
-                onClick={handleExportAllVotesWorkbook}
-                className="min-h-[44px] sm:min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-3.5 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 disabled:opacity-60 cursor-pointer whitespace-nowrap"
-              >
-                <FileSpreadsheet className="h-3.5 w-3.5" />
-                {exportingAll ? 'Generando...' : 'Consolidado Excel'}
-              </button>
+              <ExportMenu
+                compact
+                label="Exportar consolidado"
+                formats={['xlsx', 'pdf', 'csv']}
+                getOptions={buildAllVotesExportOptions}
+              />
               {canCreateVote ? (
                 <button
                   type="button"
@@ -773,16 +776,13 @@ export function VotesAndCommitmentsModule({
                         >
                           <History className="h-4 w-4" />
                         </button>
-                        <button
-                          type="button"
-                          disabled={exportingVoteId === v.id}
-                          onClick={() => handleExportVoteExcel(v)}
-                          title="Exportar escrutinio a Excel"
-                          aria-label="Exportar escrutinio a Excel"
-                          className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg p-1.5 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 disabled:opacity-50 cursor-pointer"
-                        >
-                          <FileSpreadsheet className="h-4 w-4" />
-                        </button>
+                        <ExportMenu
+                          compact
+                          label="Escrutinio"
+                          formats={['xlsx', 'pdf', 'csv']}
+                          allowColumnPicker={false}
+                          getOptions={() => buildVoteExportOptions(v)}
+                        />
                         <button
                           type="button"
                           onClick={() => setPrintableVote(v)}
@@ -792,6 +792,29 @@ export function VotesAndCommitmentsModule({
                         >
                           <Printer className="h-4 w-4" />
                         </button>
+                        {onEmitAgreementLetter && (v.status === 'cerrada' || v.status === 'en_escrutinio') && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onEmitAgreementLetter({
+                                templateCategory: 'Comunicado',
+                                subject: `Comunicación de decisión CMJ: ${v.title}`,
+                                commissionId: v.commissionId || undefined,
+                                linkedEntityType: 'votacion',
+                                linkedEntityId: v.id,
+                                variables: {
+                                  asunto: `Acuerdo de votación: ${v.title}`,
+                                  contenido: `El Consejo Municipal de Juventudes de Flandes informa el resultado de la votación "${v.title}" (${VOTE_SCOPE_LABELS[resolvedScope]}): ${v.resultSummary || 'Escrutinio registrado'} con ${totalVotes} voto(s) válidos emitidos.`,
+                                },
+                              })
+                            }
+                            title="Notificar acuerdo por oficio"
+                            aria-label="Notificar acuerdo por oficio"
+                            className="min-h-[38px] rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:border-emerald-500 cursor-pointer whitespace-nowrap"
+                          >
+                            Oficio
+                          </button>
+                        )}
                         {canEditVote && !isLockedClosed && (
                           <button
                             type="button"

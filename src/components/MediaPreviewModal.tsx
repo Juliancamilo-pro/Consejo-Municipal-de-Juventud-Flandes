@@ -49,6 +49,9 @@ export function MediaPreviewModal({
   const [imageZoom, setImageZoom] = useState(1);
   const [textContent, setTextContent] = useState<string | null>(null);
   const [sheetRows, setSheetRows] = useState<string[][] | null>(null);
+  const [docxBlocks, setDocxBlocks] = useState<
+    Array<{ kind: 'heading' | 'paragraph'; text: string } | { kind: 'table'; rows: string[][] }> | null
+  >(null);
   const [loadingDoc, setLoadingDoc] = useState(false);
 
   const touchStartX = useRef<number | null>(null);
@@ -64,6 +67,7 @@ export function MediaPreviewModal({
     setPlaybackRate(1);
     setTextContent(null);
     setSheetRows(null);
+    setDocxBlocks(null);
 
     if (!item || item.mediaType !== 'document') return;
 
@@ -81,15 +85,63 @@ export function MediaPreviewModal({
       lowerName.endsWith('.csv') ||
       lowerMime.includes('spreadsheet') ||
       lowerMime.includes('excel');
+    const isDocx =
+      lowerName.endsWith('.docx') ||
+      lowerMime.includes('wordprocessingml.document');
 
-    if (!isText && !isSheet) return;
+    if (!isText && !isSheet && !isDocx) return;
 
     let cancelled = false;
     setLoadingDoc(true);
     fetch(item.url)
       .then(async (res) => {
         if (!res.ok) return;
-        if (isSheet) {
+        if (isDocx) {
+          const [buf, { unzipSync, strFromU8 }] = await Promise.all([
+            res.arrayBuffer(),
+            import('fflate'),
+          ]);
+          const files = unzipSync(new Uint8Array(buf));
+          const xmlBytes = files['word/document.xml'];
+          if (!xmlBytes || cancelled) return;
+          const xmlStr = strFromU8(xmlBytes);
+          const parser = new DOMParser();
+          const xmlDoc = parser.parseFromString(xmlStr, 'application/xml');
+          const body = xmlDoc.getElementsByTagName('w:body')[0] || xmlDoc.documentElement;
+          const blocks: Array<
+            { kind: 'heading' | 'paragraph'; text: string } | { kind: 'table'; rows: string[][] }
+          > = [];
+
+          const getParagraphText = (pEl: Element) => {
+            const runs = Array.from(pEl.getElementsByTagName('w:t'));
+            return runs.map((r) => r.textContent || '').join('').trim();
+          };
+
+          for (const child of Array.from(body.children)) {
+            if (child.tagName === 'w:p') {
+              const txt = getParagraphText(child);
+              if (!txt) continue;
+              const pStyle = child.getElementsByTagName('w:pStyle')[0]?.getAttribute('w:val') || '';
+              const isHeading = /heading|titulo|t[ií]tulo/i.test(pStyle);
+              blocks.push({ kind: isHeading ? 'heading' : 'paragraph', text: txt });
+            } else if (child.tagName === 'w:tbl') {
+              const rows: string[][] = [];
+              for (const tr of Array.from(child.children).filter((n) => n.tagName === 'w:tr')) {
+                const cells = Array.from(tr.children)
+                  .filter((n) => n.tagName === 'w:tc')
+                  .map((tc) =>
+                    Array.from(tc.getElementsByTagName('w:p'))
+                      .map((p) => getParagraphText(p))
+                      .filter(Boolean)
+                      .join(' ')
+                  );
+                if (cells.length > 0) rows.push(cells);
+              }
+              if (rows.length > 0) blocks.push({ kind: 'table', rows });
+            }
+          }
+          if (!cancelled && blocks.length > 0) setDocxBlocks(blocks.slice(0, 200));
+        } else if (isSheet) {
           const [buf, XLSX] = await Promise.all([res.arrayBuffer(), import('xlsx')]);
           const wb = XLSX.read(buf, { type: 'array' });
           const firstSheet = wb.SheetNames[0];
@@ -420,6 +472,63 @@ export function MediaPreviewModal({
                   {loadingDoc ? (
                     <div className="py-12 text-center text-xs text-slate-500">
                       Cargando vista previa del documento...
+                    </div>
+                  ) : docxBlocks && docxBlocks.length > 0 ? (
+                    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8 max-h-[65vh] overflow-auto space-y-3">
+                      <div className="pb-2.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 text-xs font-semibold text-blue-700 dark:text-cyan-400">
+                        <span className="inline-flex items-center gap-1.5">
+                          <FileText className="h-4 w-4" /> Vista previa de documento Word (.docx)
+                        </span>
+                        <span className="font-mono-num text-[11px] text-slate-500">
+                          {docxBlocks.length} bloques
+                        </span>
+                      </div>
+                      {docxBlocks.map((block, bi) => {
+                        if (block.kind === 'table') {
+                          return (
+                            <div key={bi} className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-700 my-2">
+                              <table className="w-full text-left text-xs border-collapse">
+                                <tbody>
+                                  {block.rows.map((row, ri) => (
+                                    <tr
+                                      key={ri}
+                                      className={
+                                        ri === 0
+                                          ? 'bg-slate-100 dark:bg-slate-800 font-semibold'
+                                          : 'border-t border-slate-100 dark:border-slate-800'
+                                      }
+                                    >
+                                      {row.map((cell, ci) => (
+                                        <td key={ci} className="px-2.5 py-1.5 align-top">
+                                          {cell}
+                                        </td>
+                                      ))}
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          );
+                        }
+                        if (block.kind === 'heading') {
+                          return (
+                            <h4
+                              key={bi}
+                              className="text-sm font-bold text-slate-900 dark:text-white pt-2"
+                            >
+                              {block.text}
+                            </h4>
+                          );
+                        }
+                        return (
+                          <p
+                            key={bi}
+                            className="text-xs sm:text-sm leading-relaxed text-slate-700 dark:text-slate-200"
+                          >
+                            {block.text}
+                          </p>
+                        );
+                      })}
                     </div>
                   ) : sheetRows && sheetRows.length > 0 ? (
                     <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-auto max-h-[60vh]">

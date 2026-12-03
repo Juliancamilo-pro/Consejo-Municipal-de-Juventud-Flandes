@@ -8,7 +8,6 @@ import {
   commissions,
   commitments,
   ideasInbox,
-  letterTemplates,
   publicCouncilors,
   roleTerms,
   sessionAgendaProposals,
@@ -1420,75 +1419,6 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
       res.json({ ok: true });
     } catch (error) {
       console.error('Idea delete failed:', error);
-      res.status(500).json({ error: 'No fue posible eliminar.' });
-    }
-  });
-
-  app.post('/api/templates', requireAuth, requirePermission('plantillas.gestionar'), async (req: AuthedRequest, res) => {
-    try {
-      const { title, category, headerText, bodyTemplate, signatoryRole } = req.body || {};
-      if (!title || !bodyTemplate) {
-        res.status(400).json({ error: 'Completa título y cuerpo de la plantilla.' });
-        return;
-      }
-      const id = newId('tpl');
-      await db.insert(letterTemplates).values({
-        id,
-        title: String(title).trim().slice(0, 160),
-        category: String(category || 'Oficio').slice(0, 64),
-        headerText: String(headerText || '').slice(0, 500),
-        bodyTemplate: String(bodyTemplate).slice(0, 5000),
-        signatoryRole: String(signatoryRole || 'Secretario').slice(0, 64),
-        updatedByUid: req.authUser!.uid,
-      });
-      await logServerAudit(req.authUser!, 'Creó plantilla oficial', 'Plantillas', String(title).trim().slice(0, 160));
-      res.json({ id, ok: true });
-    } catch (error) {
-      console.error('Template create failed:', error);
-      res.status(500).json({ error: 'No fue posible guardar la plantilla.' });
-    }
-  });
-
-  app.patch('/api/templates/:id', requireAuth, requirePermission('plantillas.gestionar'), async (req: AuthedRequest, res) => {
-    try {
-      const id = String(req.params.id);
-      const body = req.body || {};
-      const patch: Record<string, unknown> = {
-        updatedByUid: req.authUser!.uid,
-        updatedAt: new Date(),
-      };
-      if (typeof body.title === 'string' && body.title.trim()) {
-        patch.title = body.title.trim().slice(0, 160);
-      }
-      if (typeof body.category === 'string' && body.category.trim()) {
-        patch.category = body.category.trim().slice(0, 64);
-      }
-      if (typeof body.headerText === 'string') {
-        patch.headerText = body.headerText.slice(0, 500);
-      }
-      if (typeof body.bodyTemplate === 'string' && body.bodyTemplate.trim()) {
-        patch.bodyTemplate = body.bodyTemplate.slice(0, 5000);
-      }
-      if (typeof body.signatoryRole === 'string' && body.signatoryRole.trim()) {
-        patch.signatoryRole = body.signatoryRole.trim().slice(0, 64);
-      }
-      await db.update(letterTemplates).set(patch).where(eq(letterTemplates.id, id));
-      await logServerAudit(req.authUser!, 'Actualizó plantilla oficial', 'Plantillas', String(patch.title || id));
-      res.json({ ok: true });
-    } catch (error) {
-      console.error('Template update failed:', error);
-      res.status(500).json({ error: 'No fue posible actualizar la plantilla.' });
-    }
-  });
-
-  app.delete('/api/templates/:id', requireAuth, requirePermission('plantillas.gestionar'), async (req: AuthedRequest, res) => {
-    try {
-      const id = String(req.params.id);
-      await db.delete(letterTemplates).where(eq(letterTemplates.id, id));
-      await logServerAudit(req.authUser!, 'Eliminó plantilla oficial', 'Plantillas', id);
-      res.json({ ok: true });
-    } catch (error) {
-      console.error('Template delete failed:', error);
       res.status(500).json({ error: 'No fue posible eliminar.' });
     }
   });

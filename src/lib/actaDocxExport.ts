@@ -1,22 +1,15 @@
 import {
   AlignmentType,
-  BorderStyle,
   Document,
-  Footer,
-  Header,
-  ImageRun,
   Packer,
-  PageNumber,
   Paragraph,
   ShadingType,
   Table,
   TableCell,
   TableRow,
   TextRun,
-  VerticalAlign,
   WidthType,
 } from 'docx';
-import { CMJ_LOGO_SRC } from '../components/BrandLogo';
 import {
   ATTENDANCE_STATUS_META,
   computeSessionQuorum,
@@ -36,257 +29,31 @@ import {
   buildDocxSignatureBlock,
   CMJ_DOCX_LETTER_PAGE,
 } from './exportSignatures';
+import {
+  buildDocxQrBlock,
+  buildInstitutionalFooter,
+  buildInstitutionalHeader,
+  DOCX_CELL_BORDERS,
+  docxBodyParagraphs,
+  docxMetaRow,
+  docxSectionHeader,
+  triggerBlobDownload,
+} from './export/docxBase';
+import { buildRichDocumentPdfBlob, exportRichDocumentPdf } from './export/pdfExport';
+import type { UnifiedRichSection } from './export/types';
+import { formatBogotaDateTime } from './formatters';
 
-async function fetchLogoBytes(): Promise<{ bytes: Uint8Array; type: 'jpg' | 'png' } | null> {
-  try {
-    const res = await fetch(CMJ_LOGO_SRC);
-    if (!res.ok) return null;
-    const contentType = (res.headers.get('content-type') || '').toLowerCase();
-    const buf = await res.arrayBuffer();
-    if (!buf.byteLength) return null;
-    const type: 'jpg' | 'png' = contentType.includes('png') ? 'png' : 'jpg';
-    return { bytes: new Uint8Array(buf), type };
-  } catch {
-    return null;
-  }
-}
-
-function triggerDocxDownload(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
-}
-
-const CELL_BORDERS = {
-  top: { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' },
-  bottom: { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' },
-  left: { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' },
-  right: { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' },
-};
-
-function metaRow(label: string, value: string): TableRow {
-  return new TableRow({
-    cantSplit: true,
-    children: [
-      new TableCell({
-        width: { size: 30, type: WidthType.PERCENTAGE },
-        shading: { fill: 'F1F5F9', type: ShadingType.CLEAR },
-        verticalAlign: VerticalAlign.CENTER,
-        margins: { top: 90, bottom: 90, left: 130, right: 130 },
-        borders: CELL_BORDERS,
-        children: [
-          new Paragraph({
-            children: [
-              new TextRun({
-                text: label,
-                bold: true,
-                size: 20,
-                color: '0F172A',
-                font: 'Calibri',
-              }),
-            ],
-          }),
-        ],
-      }),
-      new TableCell({
-        width: { size: 70, type: WidthType.PERCENTAGE },
-        verticalAlign: VerticalAlign.CENTER,
-        margins: { top: 90, bottom: 90, left: 130, right: 130 },
-        borders: CELL_BORDERS,
-        children: [
-          new Paragraph({
-            children: [
-              new TextRun({
-                text: value || '—',
-                size: 20,
-                color: '1E293B',
-                font: 'Calibri',
-              }),
-            ],
-          }),
-        ],
-      }),
-    ],
-  });
-}
-
-function sectionHeader(title: string): Paragraph {
-  return new Paragraph({
-    spacing: { before: 240, after: 100 },
-    keepNext: true,
-    border: {
-      bottom: { style: BorderStyle.SINGLE, size: 6, color: '047857' },
-    },
-    children: [
-      new TextRun({
-        text: title.toUpperCase(),
-        bold: true,
-        size: 22,
-        color: '065F46',
-        font: 'Calibri',
-      }),
-    ],
-  });
-}
-
-function bodyParagraphs(text: string): Paragraph[] {
-  const clean = (text || '').trim();
-  if (!clean) {
-    return [
-      new Paragraph({
-        spacing: { after: 120 },
-        children: [
-          new TextRun({
-            text: 'Sin observaciones adicionales registradas.',
-            italics: true,
-            size: 21,
-            color: '64748B',
-            font: 'Calibri',
-          }),
-        ],
-      }),
-    ];
-  }
-  return clean.split(/\n/).map(
-    (line) =>
-      new Paragraph({
-        spacing: { after: 80, line: 276 },
-        children: [
-          new TextRun({
-            text: line,
-            size: 21,
-            color: '0F172A',
-            font: 'Calibri',
-          }),
-        ],
-      })
-  );
-}
-
-async function buildInstitutionalHeader(subtitle: string): Promise<Header> {
-  const logo = await fetchLogoBytes();
-  const headerCells: TableCell[] = [];
-
-  if (logo) {
-    headerCells.push(
-      new TableCell({
-        width: { size: 14, type: WidthType.PERCENTAGE },
-        verticalAlign: VerticalAlign.CENTER,
-        borders: {
-          top: { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' },
-          bottom: { style: BorderStyle.SINGLE, size: 8, color: '047857' },
-          left: { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' },
-          right: { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' },
-        },
-        margins: { bottom: 80, right: 120 },
-        children: [
-          new Paragraph({
-            alignment: AlignmentType.LEFT,
-            children: [
-              new ImageRun({
-                data: logo.bytes,
-                type: logo.type,
-                transformation: { width: 52, height: 52 },
-              }),
-            ],
-          }),
-        ],
-      })
-    );
-  }
-
-  headerCells.push(
-    new TableCell({
-      width: { size: logo ? 86 : 100, type: WidthType.PERCENTAGE },
-      verticalAlign: VerticalAlign.CENTER,
-      borders: {
-        top: { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' },
-        bottom: { style: BorderStyle.SINGLE, size: 8, color: '047857' },
-        left: { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' },
-        right: { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' },
-      },
-      margins: { bottom: 80 },
-      children: [
-        new Paragraph({
-          children: [
-            new TextRun({
-              text: 'CONSEJO MUNICIPAL DE JUVENTUDES DE FLANDES, TOLIMA',
-              bold: true,
-              size: 23,
-              color: '065F46',
-              font: 'Calibri',
-            }),
-          ],
-        }),
-        new Paragraph({
-          children: [
-            new TextRun({
-              text: subtitle,
-              size: 18,
-              color: '475569',
-              font: 'Calibri',
-            }),
-          ],
-        }),
-      ],
-    })
-  );
-
-  return new Header({
-    children: [
-      new Table({
-        width: { size: 100, type: WidthType.PERCENTAGE },
-        rows: [new TableRow({ children: headerCells })],
-      }),
-    ],
-  });
-}
-
-function buildInstitutionalFooter(hashText?: string): Footer {
-  return new Footer({
-    children: [
-      new Paragraph({
-        alignment: AlignmentType.CENTER,
-        border: {
-          top: { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' },
-        },
-        spacing: { before: 80 },
-        children: [
-          new TextRun({
-            text: hashText
-              ? `Portal Oficial CMJ Flandes · Integridad: ${hashText} · Página `
-              : 'Portal Oficial CMJ Flandes, Tolima · Documento Institucional · Página ',
-            size: 16,
-            color: '64748B',
-            font: 'Calibri',
-          }),
-          new TextRun({
-            children: [PageNumber.CURRENT],
-            size: 16,
-            color: '64748B',
-            font: 'Calibri',
-          }),
-          new TextRun({
-            text: ' de ',
-            size: 16,
-            color: '64748B',
-            font: 'Calibri',
-          }),
-          new TextRun({
-            children: [PageNumber.TOTAL_PAGES],
-            size: 16,
-            color: '64748B',
-            font: 'Calibri',
-          }),
-        ],
-      }),
-    ],
-  });
+export interface ActaExportInput {
+  acta: PortalActa;
+  linkedSession?: CouncilSession | null;
+  commissionName?: string;
+  attendanceList: Array<{ councilor: PublicCouncilor; status: string }>;
+  votes: CouncilVote[];
+  roleTerms?: RoleTerm[];
+  publicCouncilors?: PublicCouncilor[];
+  commissions?: Commission[];
+  watermark?: string;
+  includeQr?: boolean;
 }
 
 export async function downloadActaDocx({
@@ -298,20 +65,18 @@ export async function downloadActaDocx({
   roleTerms = [],
   publicCouncilors = [],
   commissions = [],
-}: {
-  acta: PortalActa;
-  linkedSession?: CouncilSession | null;
-  commissionName?: string;
-  attendanceList: Array<{ councilor: PublicCouncilor; status: string }>;
-  votes: CouncilVote[];
-  roleTerms?: RoleTerm[];
-  publicCouncilors?: PublicCouncilor[];
-  commissions?: Commission[];
-}): Promise<void> {
+  watermark,
+  includeQr = true,
+}: ActaExportInput): Promise<void> {
+  const effectiveWatermark =
+    watermark ?? (acta.status === 'borrador' ? 'BORRADOR' : undefined);
   const header = await buildInstitutionalHeader(
-    'Ley Estatutaria 1622 de 2013 y Ley 1885 de 2018 · Documento Oficial de Actas'
+    'Ley Estatutaria 1622 de 2013 y Ley 1885 de 2018 · Documento Oficial de Actas',
+    { watermark: effectiveWatermark }
   );
-  const footer = buildInstitutionalFooter(acta.verificationHash);
+  const footer = buildInstitutionalFooter(
+    acta.verificationHash ? `Integridad: ${acta.verificationHash}` : undefined
+  );
 
   const children: Array<Paragraph | Table> = [
     new Paragraph({
@@ -332,7 +97,9 @@ export async function downloadActaDocx({
       spacing: { after: 180 },
       children: [
         new TextRun({
-          text: `Estado: ${acta.status.toUpperCase()}${acta.isCorrection ? ' (ACTA DE CORRECCIÓN / ADENDA)' : ''}`,
+          text: `Estado: ${acta.status.toUpperCase()}${
+            acta.isCorrection ? ' (ACTA DE CORRECCIÓN / ADENDA)' : ''
+          }`,
           bold: true,
           size: 20,
           color: '047857',
@@ -343,33 +110,36 @@ export async function downloadActaDocx({
     new Table({
       width: { size: 100, type: WidthType.PERCENTAGE },
       rows: [
-        metaRow('Consecutivo y Vigencia', `${acta.consecutive} · Año ${acta.year}`),
-        metaRow('Fecha y Horario', `${acta.meetingDate || 'Por definir'}${acta.timeRange ? ` (${acta.timeRange})` : ''}`),
-        metaRow('Lugar / Recinto', acta.location || 'Recinto CMJ Flandes, Tolima'),
-        metaRow('Ámbito / Comisión', commissionName || 'Plenaria General CMJ'),
-        metaRow(
+        docxMetaRow('Consecutivo y Vigencia', `${acta.consecutive} · Año ${acta.year}`),
+        docxMetaRow(
+          'Fecha y Horario',
+          `${acta.meetingDate || 'Por definir'}${acta.timeRange ? ` (${acta.timeRange})` : ''}`
+        ),
+        docxMetaRow('Lugar / Recinto', acta.location || 'Recinto CMJ Flandes, Tolima'),
+        docxMetaRow('Ámbito / Comisión', commissionName || 'Plenaria General CMJ'),
+        docxMetaRow(
           'Quórum Verificado',
           `${acta.quorumCount} asistentes de ${acta.quorumRequired} requeridos (${
             acta.quorumCount >= acta.quorumRequired ? 'Quórum válido' : 'Sin quórum'
           })`
         ),
         ...(linkedSession
-          ? [metaRow('Sesión Vinculada', `${linkedSession.title} (${linkedSession.dateIso})`)]
+          ? [docxMetaRow('Sesión Vinculada', `${linkedSession.title} (${linkedSession.dateIso})`)]
           : []),
-        metaRow('Elaboró / Secretaría', acta.authorName),
+        docxMetaRow('Elaboró / Secretaría', acta.authorName),
       ],
     }),
   ];
 
   if (attendanceList.length > 0) {
-    children.push(sectionHeader('Verificación Nominal de Asistencia'));
+    children.push(docxSectionHeader('Verificación Nominal de Asistencia'));
     const headerRow = new TableRow({
       children: ['Consejero(a)', 'Cargo', 'Estado'].map(
         (h) =>
           new TableCell({
             shading: { fill: '047857', type: ShadingType.CLEAR },
             margins: { top: 80, bottom: 80, left: 100, right: 100 },
-            borders: CELL_BORDERS,
+            borders: DOCX_CELL_BORDERS,
             children: [
               new Paragraph({
                 children: [
@@ -393,7 +163,7 @@ export async function downloadActaDocx({
             (val) =>
               new TableCell({
                 margins: { top: 70, bottom: 70, left: 100, right: 100 },
-                borders: CELL_BORDERS,
+                borders: DOCX_CELL_BORDERS,
                 children: [
                   new Paragraph({
                     children: [
@@ -414,18 +184,18 @@ export async function downloadActaDocx({
     );
   }
 
-  children.push(sectionHeader('1. Orden del Día'));
-  children.push(...bodyParagraphs(acta.agenda));
+  children.push(docxSectionHeader('1. Orden del Día'));
+  children.push(...docxBodyParagraphs(acta.agenda));
 
-  children.push(sectionHeader('2. Desarrollo de la Sesión'));
-  children.push(...bodyParagraphs(acta.development));
+  children.push(docxSectionHeader('2. Desarrollo de la Sesión'));
+  children.push(...docxBodyParagraphs(acta.development));
 
-  children.push(sectionHeader('3. Proposiciones y Decisiones'));
-  children.push(...bodyParagraphs(acta.propositions));
+  children.push(docxSectionHeader('3. Proposiciones y Decisiones'));
+  children.push(...docxBodyParagraphs(acta.propositions));
 
   const linkedVotes = votes.filter((v) => (acta.linkedVoteIds || []).includes(v.id));
   if (linkedVotes.length > 0) {
-    children.push(sectionHeader('4. Votaciones Vinculadas'));
+    children.push(docxSectionHeader('4. Votaciones Vinculadas'));
     for (const v of linkedVotes) {
       children.push(
         new Paragraph({
@@ -448,20 +218,28 @@ export async function downloadActaDocx({
     }
   }
 
-  children.push(sectionHeader(linkedVotes.length > 0 ? '5. Compromisos y Responsables' : '4. Compromisos y Responsables'));
-  children.push(...bodyParagraphs(acta.commitmentsSummary));
+  children.push(
+    docxSectionHeader(
+      linkedVotes.length > 0 ? '5. Compromisos y Responsables' : '4. Compromisos y Responsables'
+    )
+  );
+  children.push(...docxBodyParagraphs(acta.commitmentsSummary));
 
   if (acta.closingNotes?.trim()) {
-    children.push(sectionHeader(linkedVotes.length > 0 ? '6. Constancias y Cierre' : '5. Constancias y Cierre'));
-    children.push(...bodyParagraphs(acta.closingNotes));
+    children.push(
+      docxSectionHeader(
+        linkedVotes.length > 0 ? '6. Constancias y Cierre' : '5. Constancias y Cierre'
+      )
+    );
+    children.push(...docxBodyParagraphs(acta.closingNotes));
   }
 
-  children.push(sectionHeader('Firmas Digitales y Verificación Documental'));
+  children.push(docxSectionHeader('Firmas Digitales y Verificación Documental'));
   if (acta.signatures.length > 0) {
     const sigRows = acta.signatures.map((sig) =>
-      metaRow(
+      docxMetaRow(
         `${sig.roleLabel} — ${sig.name}`,
-        `Firmado el ${new Date(sig.signedAt).toLocaleString('es-CO')} · Sello: ${sig.hash}`
+        `Firmado el ${formatBogotaDateTime(sig.signedAt)} · Sello: ${sig.hash}`
       )
     );
     children.push(
@@ -487,21 +265,15 @@ export async function downloadActaDocx({
     );
   }
 
-  if (acta.verificationHash) {
-    children.push(
-      new Paragraph({
-        spacing: { before: 120 },
-        children: [
-          new TextRun({
-            text: `Código de verificación pública: ${acta.verificationHash}`,
-            bold: true,
-            size: 19,
-            color: '065F46',
-            font: 'Calibri',
-          }),
-        ],
-      })
+  if (includeQr && acta.verificationHash) {
+    const qrTbl = buildDocxQrBlock(
+      `CMJ-ACTA:${acta.consecutive}|HASH:${acta.verificationHash}`,
+      'Código de integridad pública del acta'
     );
+    if (qrTbl) {
+      children.push(new Paragraph({ spacing: { before: 120 }, children: [] }));
+      children.push(qrTbl);
+    }
   }
 
   const resolvedCouncilors =
@@ -523,9 +295,7 @@ export async function downloadActaDocx({
   const doc = new Document({
     sections: [
       {
-        properties: {
-          page: CMJ_DOCX_LETTER_PAGE,
-        },
+        properties: { page: CMJ_DOCX_LETTER_PAGE },
         headers: { default: header },
         footers: { default: footer },
         children,
@@ -535,7 +305,139 @@ export async function downloadActaDocx({
 
   const blob = await Packer.toBlob(doc);
   const safeName = buildCleanExportFileName('Acta', 'docx', acta.consecutive);
-  triggerDocxDownload(blob, safeName);
+  triggerBlobDownload(blob, safeName);
+}
+
+export async function downloadActaPdf({
+  acta,
+  linkedSession,
+  commissionName,
+  attendanceList,
+  votes,
+  roleTerms = [],
+  publicCouncilors = [],
+  commissions = [],
+  watermark,
+  includeQr = true,
+}: ActaExportInput): Promise<void> {
+  const effectiveWatermark =
+    watermark ?? (acta.status === 'borrador' ? 'BORRADOR' : undefined);
+  const linkedVotes = votes.filter((v) => (acta.linkedVoteIds || []).includes(v.id));
+
+  const sections: UnifiedRichSection[] = [
+    {
+      title: 'Datos Generales del Acta',
+      metaPairs: [
+        { label: 'Consecutivo y Vigencia', value: `${acta.consecutive} · Año ${acta.year}` },
+        {
+          label: 'Fecha y Horario',
+          value: `${acta.meetingDate || 'Por definir'}${acta.timeRange ? ` (${acta.timeRange})` : ''}`,
+        },
+        { label: 'Lugar / Recinto', value: acta.location || 'Recinto CMJ Flandes, Tolima' },
+        { label: 'Ámbito / Comisión', value: commissionName || 'Plenaria General CMJ' },
+        {
+          label: 'Quórum Verificado',
+          value: `${acta.quorumCount} asistentes de ${acta.quorumRequired} requeridos (${
+            acta.quorumCount >= acta.quorumRequired ? 'Quórum válido' : 'Sin quórum'
+          })`,
+        },
+        ...(linkedSession
+          ? [{ label: 'Sesión Vinculada', value: `${linkedSession.title} (${linkedSession.dateIso})` }]
+          : []),
+        { label: 'Elaboró / Secretaría', value: acta.authorName },
+      ],
+    },
+  ];
+
+  if (attendanceList.length > 0) {
+    sections.push({
+      title: 'Verificación Nominal de Asistencia',
+      table: {
+        headers: ['Consejero(a)', 'Cargo', 'Estado'],
+        rows: attendanceList.map((i) => [
+          i.councilor.fullName,
+          i.councilor.roleLabel,
+          i.status.replace('_', ' ').toUpperCase(),
+        ]),
+      },
+    });
+  }
+
+  sections.push(
+    {
+      title: '1. Orden del Día',
+      paragraphs: (acta.agenda || 'Sin registrar.').split('\n'),
+    },
+    {
+      title: '2. Desarrollo de la Sesión',
+      paragraphs: (acta.development || 'Sin registrar.').split('\n'),
+    },
+    {
+      title: '3. Proposiciones y Decisiones',
+      paragraphs: (acta.propositions || 'Sin registrar.').split('\n'),
+    }
+  );
+
+  if (linkedVotes.length > 0) {
+    sections.push({
+      title: '4. Votaciones Vinculadas',
+      paragraphs: linkedVotes.map(
+        (v) =>
+          `• ${v.title} (${v.voteMode || 'nominal'}, mayoría ${v.majorityType || 'simple'}): ${
+            v.resultSummary || `${v.voterUids.length} votos registrados`
+          }`
+      ),
+    });
+  }
+
+  sections.push({
+    title: linkedVotes.length > 0 ? '5. Compromisos y Responsables' : '4. Compromisos y Responsables',
+    paragraphs: (acta.commitmentsSummary || 'Sin registrar.').split('\n'),
+  });
+
+  if (acta.closingNotes?.trim()) {
+    sections.push({
+      title: linkedVotes.length > 0 ? '6. Constancias y Cierre' : '5. Constancias y Cierre',
+      paragraphs: acta.closingNotes.split('\n'),
+    });
+  }
+
+  if (acta.signatures.length > 0) {
+    sections.push({
+      title: 'Firmas Digitales Registradas',
+      metaPairs: acta.signatures.map((sig) => ({
+        label: `${sig.roleLabel} — ${sig.name}`,
+        value: `Firmado el ${formatBogotaDateTime(sig.signedAt)} · Sello: ${sig.hash}`,
+      })),
+    });
+  }
+
+  const resolvedCouncilors =
+    publicCouncilors.length > 0 ? publicCouncilors : attendanceList.map((a) => a.councilor);
+
+  await exportRichDocumentPdf({
+    fileType: 'Acta',
+    fileDetail: acta.consecutive,
+    reportTitle: `${acta.consecutive} — ${acta.title}`,
+    subtitle: `Estado: ${acta.status.toUpperCase()}${
+      acta.isCorrection ? ' · ACTA DE CORRECCIÓN' : ''
+    }`,
+    moduleName: 'Actas Oficiales',
+    generatedBy: acta.authorName,
+    watermark: effectiveWatermark,
+    includeQr: Boolean(includeQr && acta.verificationHash),
+    qrValue: acta.verificationHash ? `CMJ-ACTA:${acta.consecutive}|HASH:${acta.verificationHash}` : '',
+    qrLabel: 'Verificación de integridad del Acta',
+    sections,
+    signatures: {
+      scope: acta.commissionId ? 'commission' : 'cmj',
+      commissionId: acta.commissionId,
+      roleTerms,
+      publicCouncilors: resolvedCouncilors,
+      commissions,
+      title: 'Firmas Institucionales Autógrafas',
+    },
+  });
 }
 
 export async function downloadSessionAttendanceDocx({
@@ -570,7 +472,7 @@ export async function downloadSessionAttendanceDocx({
         new TableCell({
           shading: { fill: '047857', type: ShadingType.CLEAR },
           margins: { top: 80, bottom: 80, left: 100, right: 100 },
-          borders: CELL_BORDERS,
+          borders: DOCX_CELL_BORDERS,
           children: [
             new Paragraph({
               children: [
@@ -593,7 +495,7 @@ export async function downloadSessionAttendanceDocx({
         (val) =>
           new TableCell({
             margins: { top: 75, bottom: 75, left: 100, right: 100 },
-            borders: CELL_BORDERS,
+            borders: DOCX_CELL_BORDERS,
             children: [
               new Paragraph({
                 children: [
@@ -623,17 +525,25 @@ export async function downloadSessionAttendanceDocx({
     new Table({
       width: { size: 100, type: WidthType.PERCENTAGE },
       rows: [
-        metaRow('Tipo de Sesión', `${session.sessionType} · Estado: ${session.status.replace('_', ' ')}`),
-        metaRow('Fecha y Horario', `${session.dateIso}${session.timeRange ? ` (${session.timeRange})` : ''}`),
-        metaRow('Lugar', session.location),
-        metaRow('Comisión / Ámbito', commissionName || 'Plenaria General CMJ'),
-        metaRow(
+        docxMetaRow(
+          'Tipo de Sesión',
+          `${session.sessionType} · Estado: ${session.status.replace('_', ' ')}`
+        ),
+        docxMetaRow(
+          'Fecha y Horario',
+          `${session.dateIso}${session.timeRange ? ` (${session.timeRange})` : ''}`
+        ),
+        docxMetaRow('Lugar', session.location),
+        docxMetaRow('Comisión / Ámbito', commissionName || 'Plenaria General CMJ'),
+        docxMetaRow(
           'Quórum Registrado',
-          `${quorum.presentForQuorum} de ${quorum.quorumRequired} requeridos (${quorum.hasQuorum ? 'ALCANZADO' : 'PENDIENTE'})`
+          `${quorum.presentForQuorum} de ${quorum.quorumRequired} requeridos (${
+            quorum.hasQuorum ? 'ALCANZADO' : 'PENDIENTE'
+          })`
         ),
       ],
     }),
-    sectionHeader('Registro Nominal de Consejeros'),
+    docxSectionHeader('Registro Nominal de Consejeros'),
     new Table({
       width: { size: 100, type: WidthType.PERCENTAGE },
       rows: [tableHeader, ...rows],
@@ -651,9 +561,7 @@ export async function downloadSessionAttendanceDocx({
   const doc = new Document({
     sections: [
       {
-        properties: {
-          page: CMJ_DOCX_LETTER_PAGE,
-        },
+        properties: { page: CMJ_DOCX_LETTER_PAGE },
         headers: { default: header },
         footers: { default: footer },
         children,
@@ -667,37 +575,143 @@ export async function downloadSessionAttendanceDocx({
     'docx',
     `${session.dateIso}_${session.title.slice(0, 22)}`
   );
-  triggerDocxDownload(blob, safeName);
+  triggerBlobDownload(blob, safeName);
 }
 
-export async function downloadLetterDocx({
-  title,
-  category,
-  headerText,
-  bodyText,
-  commissionId,
+export async function downloadSessionAttendancePdf({
+  session,
+  councilors,
+  commissionName,
+  attendanceRecords,
   roleTerms = [],
-  publicCouncilors = [],
   commissions = [],
 }: {
+  session: CouncilSession;
+  councilors: PublicCouncilor[];
+  commissionName?: string;
+  attendanceRecords?: AttendanceRecord[];
+  roleTerms?: RoleTerm[];
+  commissions?: Commission[];
+}): Promise<void> {
+  const active = councilors
+    .filter((c) => c.active)
+    .slice()
+    .sort((a, b) => (a.displayOrder ?? 50) - (b.displayOrder ?? 50));
+  const attMap = getEffectiveAttendanceMap(session, attendanceRecords);
+  const quorum = computeSessionQuorum(session, active, attendanceRecords);
+
+  await exportRichDocumentPdf({
+    fileType: 'Asistencia',
+    fileDetail: `${session.dateIso}_${session.title.slice(0, 22)}`,
+    reportTitle: `LISTA DE ASISTENCIA — ${session.title}`,
+    subtitle: `${session.sessionType} · ${session.dateIso}${
+      session.timeRange ? ` (${session.timeRange})` : ''
+    } · ${session.location}`,
+    moduleName: 'Sesiones y Asistencia',
+    includeQr: Boolean(session.checkInCode),
+    qrValue: session.checkInCode ? `CMJ-SESION:${session.id}|CODE:${session.checkInCode}` : '',
+    qrLabel: 'Código de sesión CMJ',
+    sections: [
+      {
+        title: 'Información de la Sesión',
+        metaPairs: [
+          { label: 'Estado', value: session.status.replace('_', ' ').toUpperCase() },
+          { label: 'Comisión / Ámbito', value: commissionName || 'Plenaria General CMJ' },
+          {
+            label: 'Quórum Registrado',
+            value: `${quorum.presentForQuorum} de ${quorum.quorumRequired} requeridos (${
+              quorum.hasQuorum ? 'ALCANZADO' : 'PENDIENTE'
+            })`,
+          },
+        ],
+      },
+      {
+        title: 'Registro Nominal de Consejeros',
+        table: {
+          headers: ['Consejero(a)', 'Cargo', 'Estado', 'Observación / Firma'],
+          rows: active.map((c) => {
+            const st = attMap[c.uid];
+            const stLabel = st ? ATTENDANCE_STATUS_META[st].label.toUpperCase() : 'SIN MARCAR';
+            const exc = session.excuses?.[c.uid];
+            const obs = exc ? `Excusa (${exc.status || 'pendiente'}): ${exc.reason}` : '__________________';
+            return [c.fullName, c.roleLabel, stLabel, obs];
+          }),
+        },
+      },
+    ],
+    signatures: {
+      scope: session.commissionId ? 'commission' : 'cmj',
+      commissionId: session.commissionId,
+      roleTerms,
+      publicCouncilors: councilors,
+      commissions,
+      title: 'Firmas Institucionales',
+    },
+  });
+}
+
+export interface LetterExportInput {
   title: string;
+  consecutive?: string;
   category?: string;
   headerText?: string;
+  footerText?: string;
+  stampText?: string;
   bodyText: string;
   commissionId?: string;
   roleTerms?: RoleTerm[];
   publicCouncilors?: PublicCouncilor[];
   commissions?: Commission[];
-}): Promise<void> {
-  const header = await buildInstitutionalHeader(
-    headerText || `Ley Estatutaria 1622 de 2013 y Ley 1885 de 2018 · ${category || 'Oficio Oficial'}`
-  );
-  const footer = buildInstitutionalFooter();
+  watermark?: string;
+  includeQr?: boolean;
+  qrValue?: string;
+}
 
-  const children: Array<Paragraph | Table> = [
+export async function buildLetterDocxBlob({
+  title,
+  consecutive,
+  category,
+  headerText,
+  footerText,
+  stampText,
+  bodyText,
+  commissionId,
+  roleTerms = [],
+  publicCouncilors = [],
+  commissions = [],
+  watermark,
+  includeQr,
+  qrValue,
+}: LetterExportInput): Promise<Blob> {
+  const header = await buildInstitutionalHeader(
+    headerText || `Ley Estatutaria 1622 de 2013 y Ley 1885 de 2018 · ${category || 'Oficio Oficial'}`,
+    { watermark }
+  );
+  const footer = buildInstitutionalFooter(footerText);
+
+  const children: Array<Paragraph | Table> = [];
+  if (consecutive) {
+    children.push(
+      new Paragraph({
+        alignment: AlignmentType.RIGHT,
+        spacing: { before: 40, after: 60 },
+        children: [
+          new TextRun({
+            text: `Radicado / Consecutivo: ${consecutive}`,
+            bold: true,
+            size: 19,
+            color: '065F46',
+            font: 'Calibri',
+          }),
+        ],
+      })
+    );
+  }
+
+  children.push(
     new Paragraph({
       alignment: AlignmentType.CENTER,
-      spacing: { before: 120, after: 180 },
+      spacing: { before: 100, after: 160 },
       children: [
         new TextRun({
           text: (title || 'OFICIO INSTITUCIONAL CMJ FLANDES').toUpperCase(),
@@ -708,7 +722,39 @@ export async function downloadLetterDocx({
         }),
       ],
     }),
-    ...bodyParagraphs(bodyText),
+    ...docxBodyParagraphs(bodyText)
+  );
+
+  if (stampText?.trim()) {
+    children.push(
+      new Paragraph({
+        alignment: AlignmentType.RIGHT,
+        spacing: { before: 140, after: 80 },
+        children: [
+          new TextRun({
+            text: `[SELLO INSTITUCIONAL: ${stampText.trim()}]`,
+            bold: true,
+            size: 18,
+            color: '065F46',
+            font: 'Calibri',
+          }),
+        ],
+      })
+    );
+  }
+
+  if (includeQr && (qrValue || consecutive || title)) {
+    const qrTbl = buildDocxQrBlock(
+      qrValue || `CMJ-OFICIO:${consecutive || 'BORRADOR'}|${title}`,
+      'Verificación de oficio CMJ Flandes'
+    );
+    if (qrTbl) {
+      children.push(new Paragraph({ spacing: { before: 100 }, children: [] }));
+      children.push(qrTbl);
+    }
+  }
+
+  children.push(
     ...buildDocxSignatureBlock({
       scope: commissionId ? 'commission' : 'cmj',
       commissionId,
@@ -716,15 +762,13 @@ export async function downloadLetterDocx({
       publicCouncilors,
       commissions,
       title: 'Firmas Institucionales',
-    }),
-  ];
+    })
+  );
 
   const doc = new Document({
     sections: [
       {
-        properties: {
-          page: CMJ_DOCX_LETTER_PAGE,
-        },
+        properties: { page: CMJ_DOCX_LETTER_PAGE },
         headers: { default: header },
         footers: { default: footer },
         children,
@@ -732,7 +776,58 @@ export async function downloadLetterDocx({
     ],
   });
 
-  const blob = await Packer.toBlob(doc);
-  const safeName = buildCleanExportFileName('Oficio', 'docx', title.slice(0, 24));
-  triggerDocxDownload(blob, safeName);
+  return Packer.toBlob(doc);
+}
+
+export async function downloadLetterDocx(input: LetterExportInput): Promise<void> {
+  const blob = await buildLetterDocxBlob(input);
+  const safeName = buildCleanExportFileName(
+    'Oficio',
+    'docx',
+    input.consecutive ? `${input.consecutive}_${input.title.slice(0, 18)}` : input.title.slice(0, 24)
+  );
+  triggerBlobDownload(blob, safeName);
+}
+
+export async function buildLetterPdfBlob(input: LetterExportInput): Promise<Blob> {
+  return buildRichDocumentPdfBlob({
+    reportTitle: input.title || 'OFICIO INSTITUCIONAL CMJ FLANDES',
+    subtitle: input.consecutive
+      ? `Consecutivo: ${input.consecutive}${input.category ? ` · ${input.category}` : ''}`
+      : input.category,
+    moduleName: 'Plantillas de Oficios',
+    headerSubtitle:
+      input.headerText ||
+      `Ley Estatutaria 1622 de 2013 y Ley 1885 de 2018 · ${input.category || 'Oficio Oficial'}`,
+    footerLabel: input.footerText || 'Consejo Municipal de Juventudes de Flandes, Tolima',
+    stampText: input.stampText,
+    watermark: input.watermark,
+    includeQr: input.includeQr,
+    qrValue: input.qrValue || `CMJ-OFICIO:${input.consecutive || 'BORRADOR'}|${input.title}`,
+    qrLabel: 'Verificación de correspondencia oficial CMJ',
+    sections: [
+      {
+        title: '',
+        paragraphs: (input.bodyText || '').split('\n'),
+      },
+    ],
+    signatures: {
+      scope: input.commissionId ? 'commission' : 'cmj',
+      commissionId: input.commissionId,
+      roleTerms: input.roleTerms,
+      publicCouncilors: input.publicCouncilors,
+      commissions: input.commissions,
+      title: 'Firmas Institucionales',
+    },
+  });
+}
+
+export async function downloadLetterPdf(input: LetterExportInput): Promise<void> {
+  const blob = await buildLetterPdfBlob(input);
+  const safeName = buildCleanExportFileName(
+    'Oficio',
+    'pdf',
+    input.consecutive ? `${input.consecutive}_${input.title.slice(0, 18)}` : input.title.slice(0, 24)
+  );
+  triggerBlobDownload(blob, safeName);
 }

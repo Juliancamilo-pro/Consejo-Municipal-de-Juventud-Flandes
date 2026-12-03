@@ -1,4 +1,8 @@
 import React from 'react';
+import {
+  downloadSessionAttendanceDocx,
+  downloadSessionAttendancePdf,
+} from '../../../lib/actaDocxExport';
 import type {
   AttendanceStatus,
   Commission,
@@ -6,6 +10,7 @@ import type {
   PublicCouncilor,
   RoleTerm,
 } from '../../../types/cmj';
+import { ExportMenu } from '../../export/ExportMenu';
 import { ExportSignatureBlock } from '../../ExportSignatureBlock';
 import { MediaUploader } from '../../MediaUploader';
 import { ResponsiveModal } from '../../ui/DataTableUI';
@@ -145,13 +150,36 @@ export function SessionPrintableModal({
             </div>
           </div>
           <div className="flex gap-2 no-print">
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="min-h-[44px] sm:min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white cursor-pointer whitespace-nowrap"
-            >
-              Imprimir / PDF
-            </button>
+            <ExportMenu
+              compact
+              label="PDF / Word / Imprimir"
+              formats={['pdf', 'docx', 'print']}
+              allowColumnPicker={false}
+              options={{
+                fileType: 'Asistencia',
+                fileDetail: session.dateIso,
+                reportTitle: `Lista de Asistencia — ${session.title}`,
+                moduleName: 'Sesiones y Asistencia',
+              }}
+              customHandlers={{
+                pdf: async () => {
+                  await downloadSessionAttendancePdf({
+                    session: { ...session, attendance: effectiveMap },
+                    councilors: activeCouncilors,
+                    roleTerms,
+                    commissions,
+                  });
+                },
+                docx: async () => {
+                  await downloadSessionAttendanceDocx({
+                    session: { ...session, attendance: effectiveMap },
+                    councilors: activeCouncilors,
+                    roleTerms,
+                    commissions,
+                  });
+                },
+              }}
+            />
             <button
               type="button"
               onClick={onClose}

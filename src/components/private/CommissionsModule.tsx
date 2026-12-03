@@ -5,7 +5,6 @@ import {
   Circle,
   Clock,
   Edit3,
-  FileSpreadsheet,
   FileText,
   FolderKanban,
   Plus,
@@ -17,8 +16,6 @@ import {
 } from 'lucide-react';
 import { ApiRequestError, apiRequest } from '../../lib/apiClient';
 import { computeCommissionAttendanceRate } from '../../lib/attendanceUtils';
-import { exportStyledWorkbook } from '../../lib/excelExport';
-import { buildCleanExportFileName } from '../../lib/exportSignatures';
 import { deleteStorageFile } from '../../lib/storageUtils';
 import type {
   AccessTier,
@@ -26,7 +23,9 @@ import type {
   Commission,
   CommissionTask,
   CouncilSession,
+  DocumentsFilterPrefill,
   GalleryItem,
+  LetterComposerPrefill,
   PortalActa,
   PortalDocument,
   PublicCouncilor,
@@ -36,6 +35,7 @@ import type {
 } from '../../types/cmj';
 import { MediaPreviewModal, type PreviewMediaPayload } from '../MediaPreviewModal';
 import { MediaUploader, type UploadedFileInfo } from '../MediaUploader';
+import { ExportMenu } from '../export/ExportMenu';
 import { useToast } from '../ToastProvider';
 import { ConfirmDialog, DataToolbar, PaginationBar } from '../ui/DataTableUI';
 import { recordAudit } from './auditHelper';
@@ -56,6 +56,8 @@ export function CommissionsModule({
   attendanceRecords = [],
   actas = [],
   roleTerms = [],
+  onOpenDocuments,
+  onEmitLetter,
 }: {
   uid: string;
   actorName: string;
@@ -71,6 +73,8 @@ export function CommissionsModule({
   attendanceRecords?: AttendanceRecord[];
   actas?: PortalActa[];
   roleTerms?: RoleTerm[];
+  onOpenDocuments?: (prefill: DocumentsFilterPrefill) => void;
+  onEmitLetter?: (prefill: LetterComposerPrefill) => void;
 }) {
   const { showToast } = useToast();
   const { can, isCoordinatorOf } = usePermissions();
@@ -107,7 +111,6 @@ export function CommissionsModule({
   const [taskStatusFilter, setTaskStatusFilter] = useState<'all' | TaskStatus>('all');
   const [taskPage, setTaskPage] = useState(1);
   const [taskPageSize, setTaskPageSize] = useState(8);
-  const [exporting, setExporting] = useState(false);
 
   // Edición de tarea
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
@@ -196,89 +199,99 @@ export function CommissionsModule({
       )
     : 0;
 
-  const handleExportTasks = async () => {
-    setExporting(true);
-    try {
-      await exportStyledWorkbook({
-        fileName: buildCleanExportFileName('Comisiones-Tareas', 'xlsx', currentComm.name.slice(0, 22)),
-        reportTitle: `Plan y Tareas de ${currentComm.name}`,
-        moduleName: 'Comisiones',
-        generatedBy: actorName,
-        includeSummarySheet: true,
-        sheets: [
-          {
-            name: `Tareas Com. ${currentComm.number}`,
-            title: `Tareas de ${currentComm.name}`,
-            signatures: {
-              scope: 'commission',
-              commissionId: currentComm.id,
-              roleTerms,
-              publicCouncilors,
-              commissions,
-            },
-            kpis: [
-              { label: 'Total tareas', value: allTasks.length },
-              { label: 'Hechas', value: allTasks.filter((t) => t.status === 'hecha').length },
-              { label: 'En curso', value: allTasks.filter((t) => t.status === 'en_curso').length },
-              { label: 'Avance %', value: `${progressPct}%` },
-            ],
-            columns: [
-              { key: 'titulo', header: 'Tarea / Entregable', type: 'text', minWidth: 28, maxWidth: 48, wrap: true },
-              { key: 'responsable', header: 'Responsable', type: 'text', minWidth: 18, maxWidth: 28 },
-              { key: 'estado', header: 'Estado', type: 'text', minWidth: 14, maxWidth: 18, align: 'center' },
-              { key: 'limite', header: 'Fecha Límite', type: 'date', minWidth: 14, maxWidth: 16 },
-            ],
-            rows: allTasks.map((t) => ({
-              titulo: t.title,
-              responsable: t.assignedName || 'Sin asignar',
-              estado:
-                t.status === 'hecha' ? 'Hecha' : t.status === 'en_curso' ? 'En curso' : 'Pendiente',
-              limite: t.dueDate || '',
-            })),
+  const buildCommissionExportOptions = () => {
+    const taskColumns = [
+      { key: 'titulo', header: 'Tarea / Entregable', type: 'text' as const, minWidth: 28, maxWidth: 48, wrap: true },
+      { key: 'responsable', header: 'Responsable', type: 'text' as const, minWidth: 18, maxWidth: 28 },
+      { key: 'estado', header: 'Estado', type: 'text' as const, minWidth: 14, maxWidth: 18, align: 'center' as const },
+      { key: 'limite', header: 'Fecha Límite', type: 'date' as const, minWidth: 14, maxWidth: 16 },
+    ];
+    const taskRows = allTasks.map((t) => ({
+      titulo: t.title,
+      responsable: t.assignedName || 'Sin asignar',
+      estado: t.status === 'hecha' ? 'Hecha' : t.status === 'en_curso' ? 'En curso' : 'Pendiente',
+      limite: t.dueDate || '',
+    }));
+    const kpis = [
+      { label: 'Total tareas', value: allTasks.length },
+      { label: 'Hechas', value: allTasks.filter((t) => t.status === 'hecha').length },
+      { label: 'En curso', value: allTasks.filter((t) => t.status === 'en_curso').length },
+      { label: 'Avance %', value: `${progressPct}%` },
+    ];
+
+    return {
+      fileType: 'Comisiones-Tareas',
+      fileDetail: currentComm.name.slice(0, 22),
+      reportTitle: `Plan y Tareas de ${currentComm.name}`,
+      subtitle: `Coordinación: ${currentComm.coordinatorName || 'Por asignar'}`,
+      moduleName: 'Comisiones',
+      generatedBy: actorName,
+      includeSummarySheet: true,
+      signatures: {
+        scope: 'commission' as const,
+        commissionId: currentComm.id,
+        roleTerms,
+        publicCouncilors,
+        commissions,
+      },
+      kpis,
+      columns: taskColumns,
+      rows: taskRows,
+      sections: currentComm.workPlanSummary
+        ? [{ heading: 'Plan de Trabajo de la Comisión', body: currentComm.workPlanSummary }]
+        : undefined,
+      sheets: [
+        {
+          name: `Tareas Com. ${currentComm.number}`,
+          title: `Tareas de ${currentComm.name}`,
+          signatures: {
+            scope: 'commission' as const,
+            commissionId: currentComm.id,
+            roleTerms,
+            publicCouncilors,
+            commissions,
           },
-          {
-            name: 'Todas las Comisiones',
-            title: 'Consolidado General de las Comisiones CMJ',
-            signatures: {
-              scope: 'cmj',
-              roleTerms,
-              publicCouncilors,
-              commissions,
-            },
-            columns: [
-              { key: 'numero', header: 'N.º', type: 'integer', minWidth: 8, maxWidth: 10 },
-              { key: 'nombre', header: 'Comisión', type: 'text', minWidth: 24, maxWidth: 36 },
-              { key: 'coordinador', header: 'Coordinador(a)', type: 'text', minWidth: 20, maxWidth: 30 },
-              { key: 'integrantes', header: 'Integrantes', type: 'integer', minWidth: 13, maxWidth: 16 },
-              { key: 'tareasTotal', header: 'Tareas', type: 'integer', minWidth: 11, maxWidth: 14 },
-              { key: 'avance', header: 'Avance %', type: 'percent', minWidth: 12, maxWidth: 16 },
-            ],
-            rows: sortedCommissions.map((c) => {
-              const cTasks = commissionTasks.filter((t) => t.commissionId === c.id);
-              const cPct = cTasks.length
-                ? cTasks.reduce(
-                    (acc, t) => acc + (t.status === 'hecha' ? 1 : t.status === 'en_curso' ? 0.5 : 0),
-                    0
-                  ) / cTasks.length
-                : 0;
-              return {
-                numero: c.number,
-                nombre: c.name,
-                coordinador: c.coordinatorName || 'Por asignar',
-                integrantes: publicCouncilors.filter((m) => m.active && m.commissionId === c.id).length,
-                tareasTotal: cTasks.length,
-                avance: cPct,
-              };
-            }),
+          kpis,
+          columns: taskColumns,
+          rows: taskRows,
+        },
+        {
+          name: 'Todas las Comisiones',
+          title: 'Consolidado General de las Comisiones CMJ',
+          signatures: {
+            scope: 'cmj' as const,
+            roleTerms,
+            publicCouncilors,
+            commissions,
           },
-        ],
-      });
-      showToast('Reporte de comisiones exportado a Excel', 'success');
-    } catch {
-      showToast('No se pudo generar el archivo Excel', 'error');
-    } finally {
-      setExporting(false);
-    }
+          columns: [
+            { key: 'numero', header: 'N.º', type: 'integer' as const, minWidth: 8, maxWidth: 10 },
+            { key: 'nombre', header: 'Comisión', type: 'text' as const, minWidth: 24, maxWidth: 36 },
+            { key: 'coordinador', header: 'Coordinador(a)', type: 'text' as const, minWidth: 20, maxWidth: 30 },
+            { key: 'integrantes', header: 'Integrantes', type: 'integer' as const, minWidth: 13, maxWidth: 16 },
+            { key: 'tareasTotal', header: 'Tareas', type: 'integer' as const, minWidth: 11, maxWidth: 14 },
+            { key: 'avance', header: 'Avance %', type: 'percent' as const, minWidth: 12, maxWidth: 16 },
+          ],
+          rows: sortedCommissions.map((c) => {
+            const cTasks = commissionTasks.filter((t) => t.commissionId === c.id);
+            const cPct = cTasks.length
+              ? cTasks.reduce(
+                  (acc, t) => acc + (t.status === 'hecha' ? 1 : t.status === 'en_curso' ? 0.5 : 0),
+                  0
+                ) / cTasks.length
+              : 0;
+            return {
+              numero: c.number,
+              nombre: c.name,
+              coordinador: c.coordinatorName || 'Por asignar',
+              integrantes: publicCouncilors.filter((m) => m.active && m.commissionId === c.id).length,
+              tareasTotal: cTasks.length,
+              avance: cPct,
+            };
+          }),
+        },
+      ],
+    };
   };
 
   const openEditComm = () => {
@@ -564,17 +577,36 @@ export function CommissionsModule({
           ))}
         </div>
 
-        {canExportComm && (
-          <button
-            type="button"
-            disabled={exporting}
-            onClick={handleExportTasks}
-            className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 px-3.5 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 cursor-pointer whitespace-nowrap"
-          >
-            <FileSpreadsheet className="h-3.5 w-3.5" />
-            {exporting ? 'Generando...' : 'Exportar Excel (.xlsx)'}
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {onEmitLetter && (
+            <button
+              type="button"
+              onClick={() =>
+                onEmitLetter({
+                  templateCategory: 'Oficio',
+                  subject: `Gestión de ${currentComm.name}`,
+                  commissionId: currentComm.id,
+                  linkedEntityType: 'comision',
+                  linkedEntityId: currentComm.id,
+                  variables: {
+                    asunto: `Gestión de ${currentComm.name}`,
+                    contenido: `Desde la ${currentComm.name} del Consejo Municipal de Juventudes de Flandes, nos dirigimos respetuosamente para articular acciones frente a ${currentComm.description}.`,
+                  },
+                })
+              }
+              className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-emerald-500 cursor-pointer whitespace-nowrap"
+            >
+              Oficio de comisión
+            </button>
+          )}
+          {canExportComm && (
+            <ExportMenu
+              compact
+              formats={['xlsx', 'pdf', 'csv', 'docx']}
+              getOptions={buildCommissionExportOptions}
+            />
+          )}
+        </div>
       </div>
 
       {/* Tarjeta principal de la comisión */}
@@ -1097,9 +1129,26 @@ export function CommissionsModule({
           </div>
 
           <div className="cmj-card p-5 space-y-3">
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <FileText className="h-4 w-4 text-emerald-600" /> Documentos ({commDocs.length})
-            </h3>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <FileText className="h-4 w-4 text-emerald-600" /> Documentos ({commDocs.length})
+              </h3>
+              {onOpenDocuments && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenDocuments({
+                      folder: 'Comisiones',
+                      linkedEntityType: 'commission',
+                      linkedEntityId: currentComm.id,
+                    })
+                  }
+                  className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
+                >
+                  Abrir archivo
+                </button>
+              )}
+            </div>
             {commDocs.length === 0 ? (
               <p className="text-xs text-slate-500">No hay actas o informes asociados.</p>
             ) : (

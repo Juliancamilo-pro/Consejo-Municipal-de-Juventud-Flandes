@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowRight,
-  Download,
   Eye,
   EyeOff,
   FolderKanban,
@@ -13,8 +12,6 @@ import {
 } from 'lucide-react';
 import { ApiRequestError, apiRequest } from '../../lib/apiClient';
 import { computeCouncilorAttendanceStats } from '../../lib/attendanceUtils';
-import { exportStyledWorkbook } from '../../lib/excelExport';
-import { buildCleanExportFileName } from '../../lib/exportSignatures';
 import type {
   AffiliationType,
   AttendanceRecord,
@@ -41,6 +38,7 @@ import type {
   RoleTerm,
   WorkPlanItem,
 } from '../../types/cmj';
+import { ExportMenu } from '../export/ExportMenu';
 import { useToast } from '../ToastProvider';
 import { AnimatedCounter } from '../ui/AnimatedPrimitives';
 import { usePermissions } from './PermissionGate';
@@ -171,7 +169,6 @@ export function CustomizableDashboard({
   });
 
   const [customizing, setCustomizing] = useState(false);
-  const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
     try {
@@ -495,113 +492,116 @@ export function CustomizableDashboard({
     }
   };
 
-  const handleExportExecutiveSummary = async () => {
-    setExporting(true);
-    try {
-      await exportStyledWorkbook({
-        fileName: buildCleanExportFileName('Resumen-Ejecutivo', 'xlsx'),
-        reportTitle: 'Resumen Ejecutivo de Gestión CMJ',
-        moduleName: 'Tablero Principal',
-        generatedBy: `${fullName} (${roleLabel})`,
-        includeSummarySheet: true,
-        signatures: {
-          scope: 'cmj',
-          roleTerms,
-          publicCouncilors,
-          commissions,
+  const buildExecutiveExportOptions = () => {
+    const commCols = [
+      { key: 'numero', header: 'No.', type: 'integer' as const, minWidth: 8 },
+      { key: 'nombre', header: 'Comisión', type: 'text' as const, minWidth: 28, maxWidth: 42, wrap: true },
+      { key: 'coordinador', header: 'Coordinador(a)', type: 'text' as const, minWidth: 20 },
+      { key: 'tareas', header: 'Tareas', type: 'integer' as const, minWidth: 11 },
+      { key: 'completadas', header: 'Completadas', type: 'integer' as const, minWidth: 13 },
+      { key: 'evidencias', header: 'Evidencias', type: 'integer' as const, minWidth: 12 },
+      { key: 'avance', header: 'Avance %', type: 'percent' as const, minWidth: 12 },
+    ];
+    const commRows = commissionMetrics.map((m) => ({
+      numero: m.comm.number,
+      nombre: m.comm.name,
+      coordinador: m.comm.coordinatorName || 'Por asignar',
+      tareas: m.tasksCount,
+      completadas: m.doneCount,
+      evidencias: m.evidCount,
+      avance: m.avgProgress / 100,
+    }));
+
+    return {
+      fileType: 'Resumen-Ejecutivo',
+      reportTitle: 'Resumen Ejecutivo de Gestión CMJ',
+      moduleName: 'Tablero Principal',
+      generatedBy: `${fullName} (${roleLabel})`,
+      includeSummarySheet: true,
+      signatures: {
+        scope: 'cmj' as const,
+        roleTerms,
+        publicCouncilors,
+        commissions,
+      },
+      kpis: [
+        { label: 'Comisiones', value: commissions.length },
+        { label: 'Compromisos', value: commitments.length },
+        { label: 'Sesiones', value: sessions.length },
+        { label: 'Votaciones', value: votes.length },
+      ],
+      columns: commCols,
+      rows: commRows,
+      sheets: [
+        {
+          name: 'Avance Comisiones',
+          title: 'Avance de Comisiones 1 a 5',
+          columns: commCols,
+          rows: commRows,
         },
-        sheets: [
-          {
-            name: 'Avance Comisiones',
-            title: 'Avance de Comisiones 1 a 5',
-            columns: [
-              { key: 'numero', header: 'No.', type: 'integer', minWidth: 8 },
-              { key: 'nombre', header: 'Comisión', type: 'text', minWidth: 28, maxWidth: 42, wrap: true },
-              { key: 'coordinador', header: 'Coordinador(a)', type: 'text', minWidth: 20 },
-              { key: 'tareas', header: 'Tareas', type: 'integer', minWidth: 11 },
-              { key: 'completadas', header: 'Completadas', type: 'integer', minWidth: 13 },
-              { key: 'evidencias', header: 'Evidencias', type: 'integer', minWidth: 12 },
-              { key: 'avance', header: 'Avance %', type: 'percent', minWidth: 12 },
-            ],
-            rows: commissionMetrics.map((m) => ({
-              numero: m.comm.number,
-              nombre: m.comm.name,
-              coordinador: m.comm.coordinatorName || 'Por asignar',
-              tareas: m.tasksCount,
-              completadas: m.doneCount,
-              evidencias: m.evidCount,
-              avance: m.avgProgress / 100,
-            })),
-          },
-          {
-            name: 'Compromisos',
-            title: 'Seguimiento de Compromisos Plenaria',
-            columns: [
-              { key: 'titulo', header: 'Compromiso', type: 'text', minWidth: 28, maxWidth: 44, wrap: true },
-              { key: 'responsable', header: 'Responsable', type: 'text', minWidth: 20 },
-              { key: 'comision', header: 'Comisión', type: 'text', minWidth: 22 },
-              { key: 'fechaLimite', header: 'Fecha Límite', type: 'date', minWidth: 14 },
-              { key: 'estado', header: 'Estado', type: 'text', minWidth: 14 },
-              { key: 'avance', header: 'Avance %', type: 'percent', minWidth: 12 },
-            ],
-            rows: commitments.map((c) => ({
-              titulo: c.title,
-              responsable: c.responsibleName,
-              comision:
-                commissions.find((cm) => cm.id === c.commissionId)?.name || 'Plenaria / General',
-              fechaLimite: c.dueDate || '',
-              estado: c.status.replace('_', ' '),
-              avance: (c.progress || 0) / 100,
-            })),
-          },
-          {
-            name: 'Sesiones',
-            title: 'Historial y Programación de Sesiones',
-            columns: [
-              { key: 'fecha', header: 'Fecha', type: 'date', minWidth: 13 },
-              { key: 'titulo', header: 'Sesión', type: 'text', minWidth: 26, maxWidth: 40, wrap: true },
-              { key: 'tipo', header: 'Tipo', type: 'text', minWidth: 14 },
-              { key: 'lugar', header: 'Lugar', type: 'text', minWidth: 20 },
-              { key: 'estado', header: 'Estado', type: 'text', minWidth: 13 },
-              { key: 'asistentes', header: 'Presentes', type: 'integer', minWidth: 12 },
-            ],
-            rows: sessions.map((s) => ({
-              fecha: s.dateIso,
-              titulo: s.title,
-              tipo: s.sessionType,
-              lugar: s.location,
-              estado: s.status.replace('_', ' '),
-              asistentes: Object.values(s.attendance || {}).filter(
-                (st) => st === 'presente' || st === 'tarde'
-              ).length,
-            })),
-          },
-          {
-            name: 'Votaciones',
-            title: 'Mociones y Decisiones',
-            columns: [
-              { key: 'titulo', header: 'Moción / Votación', type: 'text', minWidth: 28, maxWidth: 42, wrap: true },
-              { key: 'modalidad', header: 'Modalidad', type: 'text', minWidth: 13 },
-              { key: 'estado', header: 'Estado', type: 'text', minWidth: 12 },
-              { key: 'votos', header: 'Votantes', type: 'integer', minWidth: 11 },
-              { key: 'resultado', header: 'Resultado', type: 'text', minWidth: 26, wrap: true },
-            ],
-            rows: votes.map((v) => ({
-              titulo: v.title,
-              modalidad: v.voteMode || 'nominal',
-              estado: v.status,
-              votos: v.voterUids.length,
-              resultado: v.resultSummary || 'En curso',
-            })),
-          },
-        ],
-      });
-      showToast('Resumen Ejecutivo exportado en Excel (.xlsx)', 'success');
-    } catch {
-      showToast('No se pudo exportar el resumen ejecutivo', 'error');
-    } finally {
-      setExporting(false);
-    }
+        {
+          name: 'Compromisos',
+          title: 'Seguimiento de Compromisos Plenaria',
+          columns: [
+            { key: 'titulo', header: 'Compromiso', type: 'text' as const, minWidth: 28, maxWidth: 44, wrap: true },
+            { key: 'responsable', header: 'Responsable', type: 'text' as const, minWidth: 20 },
+            { key: 'comision', header: 'Comisión', type: 'text' as const, minWidth: 22 },
+            { key: 'fechaLimite', header: 'Fecha Límite', type: 'date' as const, minWidth: 14 },
+            { key: 'estado', header: 'Estado', type: 'text' as const, minWidth: 14 },
+            { key: 'avance', header: 'Avance %', type: 'percent' as const, minWidth: 12 },
+          ],
+          rows: commitments.map((c) => ({
+            titulo: c.title,
+            responsable: c.responsibleName,
+            comision:
+              commissions.find((cm) => cm.id === c.commissionId)?.name || 'Plenaria / General',
+            fechaLimite: c.dueDate || '',
+            estado: c.status.replace('_', ' '),
+            avance: (c.progress || 0) / 100,
+          })),
+        },
+        {
+          name: 'Sesiones',
+          title: 'Historial y Programación de Sesiones',
+          columns: [
+            { key: 'fecha', header: 'Fecha', type: 'date' as const, minWidth: 13 },
+            { key: 'titulo', header: 'Sesión', type: 'text' as const, minWidth: 26, maxWidth: 40, wrap: true },
+            { key: 'tipo', header: 'Tipo', type: 'text' as const, minWidth: 14 },
+            { key: 'lugar', header: 'Lugar', type: 'text' as const, minWidth: 20 },
+            { key: 'estado', header: 'Estado', type: 'text' as const, minWidth: 13 },
+            { key: 'asistentes', header: 'Presentes', type: 'integer' as const, minWidth: 12 },
+          ],
+          rows: sessions.map((s) => ({
+            fecha: s.dateIso,
+            titulo: s.title,
+            tipo: s.sessionType,
+            lugar: s.location,
+            estado: s.status.replace('_', ' '),
+            asistentes: Object.values(s.attendance || {}).filter(
+              (st) => st === 'presente' || st === 'tarde'
+            ).length,
+          })),
+        },
+        {
+          name: 'Votaciones',
+          title: 'Mociones y Decisiones',
+          columns: [
+            { key: 'titulo', header: 'Moción / Votación', type: 'text' as const, minWidth: 28, maxWidth: 42, wrap: true },
+            { key: 'modalidad', header: 'Modalidad', type: 'text' as const, minWidth: 13 },
+            { key: 'estado', header: 'Estado', type: 'text' as const, minWidth: 12 },
+            { key: 'votos', header: 'Votantes', type: 'integer' as const, minWidth: 11 },
+            { key: 'resultado', header: 'Resultado', type: 'text' as const, minWidth: 26, wrap: true },
+          ],
+          rows: votes.map((v) => ({
+            titulo: v.title,
+            modalidad: v.voteMode || 'nominal',
+            estado: v.status,
+            votos: v.voterUids.length,
+            resultado: v.resultSummary || 'En curso',
+          })),
+        },
+      ],
+    };
   };
 
   return (
@@ -650,15 +650,11 @@ export function CustomizableDashboard({
             </button>
           )}
           {canExportSummary && (
-            <button
-              type="button"
-              disabled={exporting}
-              onClick={handleExportExecutiveSummary}
-              className="min-h-[40px] inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-60 cursor-pointer whitespace-nowrap"
-            >
-              <Download className="h-4 w-4" />
-              <span>{exporting ? 'Generando...' : 'Resumen Excel'}</span>
-            </button>
+            <ExportMenu
+              label="Resumen Ejecutivo"
+              formats={['xlsx', 'pdf']}
+              getOptions={buildExecutiveExportOptions}
+            />
           )}
           <button
             type="button"

@@ -59,12 +59,19 @@ function buildInstitutionalEmailHtml(title: string, bodyParagraphs: string[], hi
   </div>`;
 }
 
+export interface EmailAttachmentInput {
+  filename: string;
+  contentBase64: string;
+  contentType: string;
+}
+
 async function dispatchEmail(input: {
   to: string;
   subject: string;
   text: string;
   html: string;
   previewCode?: string;
+  attachments?: EmailAttachmentInput[];
 }): Promise<MailSendResult> {
   const from =
     process.env.SMTP_FROM?.trim() || 'CMJ Flandes <no-reply@cmjflandes.gov.co>';
@@ -91,6 +98,11 @@ async function dispatchEmail(input: {
       subject: input.subject,
       text: input.text,
       html: input.html,
+      attachments: input.attachments?.map((att) => ({
+        filename: att.filename,
+        content: Buffer.from(att.contentBase64, 'base64'),
+        contentType: att.contentType,
+      })),
     });
 
     return { sent: true, provider: 'smtp' };
@@ -109,6 +121,14 @@ async function dispatchEmail(input: {
         subject: input.subject,
         text: input.text,
         html: input.html,
+        ...(input.attachments?.length
+          ? {
+              attachments: input.attachments.map((att) => ({
+                filename: att.filename,
+                content: att.contentBase64,
+              })),
+            }
+          : {}),
       }),
     });
     if (!resp.ok) {
@@ -123,14 +143,14 @@ async function dispatchEmail(input: {
     console.info(
       `[CMJ Mail Preview] Para: ${input.to} | Asunto: ${input.subject}${
         input.previewCode ? ` | Código: ${input.previewCode}` : ''
-      }`
+      }${input.attachments?.length ? ` | Adjuntos: ${input.attachments.map((a) => a.filename).join(', ')}` : ''}`
     );
     return {
       sent: false,
       provider: 'preview',
       previewCode: input.previewCode,
       previewNote:
-        'El servidor SMTP aún no está configurado; se habilitó el código en modo prueba.',
+        'El servidor SMTP aún no está configurado; se simuló el envío en modo vista previa.',
     };
   }
 
@@ -275,5 +295,36 @@ export async function sendCouncilorPasswordResetEmail(input: {
     text: `${paragraphs.join('\n\n')}\n\nCódigo: ${input.code}`,
     html: buildInstitutionalEmailHtml('Restablecer contraseña CMJ', paragraphs, input.code),
     previewCode: input.code,
+  });
+}
+
+export async function sendInstitutionalDocumentEmail(input: {
+  to: string;
+  recipientName?: string;
+  consecutive: string;
+  subject: string;
+  bodyText: string;
+  senderName: string;
+  attachment?: EmailAttachmentInput;
+}): Promise<MailSendResult> {
+  const emailSubject = `[${input.consecutive}] ${input.subject} — CMJ Flandes`;
+  const greeting = input.recipientName ? `Estimado(a) ${input.recipientName},` : 'Cordial saludo,';
+  const paragraphs = [
+    greeting,
+    `El Consejo Municipal de Juventudes de Flandes, Tolima remite el oficio institucional ${input.consecutive}: "${input.subject}".`,
+    ...input.bodyText
+      .split(/\n{2,}/)
+      .map((p) => p.trim())
+      .filter(Boolean)
+      .slice(0, 12),
+    `Remitente: ${input.senderName} · Consejo Municipal de Juventudes de Flandes.`,
+  ];
+
+  return dispatchEmail({
+    to: input.to,
+    subject: emailSubject,
+    text: paragraphs.join('\n\n'),
+    html: buildInstitutionalEmailHtml(`${input.consecutive} · ${input.subject}`, paragraphs),
+    attachments: input.attachment ? [input.attachment] : undefined,
   });
 }

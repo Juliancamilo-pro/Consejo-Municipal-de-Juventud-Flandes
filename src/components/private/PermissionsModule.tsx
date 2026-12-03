@@ -4,7 +4,6 @@ import {
   Ban,
   CheckCircle2,
   Clock,
-  Download,
   FileCheck2,
   FileText,
   History,
@@ -20,9 +19,10 @@ import {
   XCircle,
 } from 'lucide-react';
 import { ApiRequestError, apiRequest, triggerPortalRefresh } from '../../lib/apiClient';
-import { exportStyledWorkbook } from '../../lib/excelExport';
-import { buildCleanExportFileName } from '../../lib/exportSignatures';
-import { downloadPermissionRequestDocx } from '../../lib/permissionDocxExport';
+import {
+  downloadPermissionRequestDocx,
+  downloadPermissionRequestPdf,
+} from '../../lib/permissionDocxExport';
 import {
   BASE_ROLE_PERMISSIONS,
   PERMISSIONS_CATALOG,
@@ -47,6 +47,7 @@ import type {
   RoleTerm,
 } from '../../types/cmj';
 import { MediaUploader } from '../MediaUploader';
+import { ExportMenu } from '../export/ExportMenu';
 import { useToast } from '../ToastProvider';
 import { ConfirmDialog, PaginationBar, ResponsiveModal } from '../ui/DataTableUI';
 import { EmptyState } from '../ui/AnimatedPrimitives';
@@ -261,8 +262,6 @@ export function PermissionsModule({
   const [attachmentName, setAttachmentName] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [lastSubmittedRequest, setLastSubmittedRequest] = useState<PermissionRequest | null>(null);
-  const [downloadingDocxId, setDownloadingDocxId] = useState<string | null>(null);
-  const [exporting, setExporting] = useState(false);
 
   // Filtros en bandeja de aprobaciones / historial
   const [search, setSearch] = useState('');
@@ -394,33 +393,47 @@ export function PermissionsModule({
     return publicCouncilors.filter((c) => c.active && (activeUids.size === 0 || activeUids.has(c.uid)));
   }, [publicCouncilors, privateCouncilors]);
 
-  const handleDownloadWord = async (req: PermissionRequest) => {
-    setDownloadingDocxId(req.id);
-    try {
-      const applicantPub = publicCouncilors.find((p) => p.uid === req.requesterUid);
-      const applicantPriv = privateCouncilors.find((p) => p.uid === req.requesterUid);
-      const eff = getEffectiveRequestBadge(req, grantedPermissions);
-      await downloadPermissionRequestDocx({
-        request: req,
-        applicantPosition:
-          applicantPub?.cargoDeclarado || applicantPriv?.cargoDeclarado || req.requesterRoleLabel,
-        applicantCommission:
-          applicantPub?.commissionName ||
-          req.targetCommissionName ||
-          'Sin comisión asignada',
-        steps: stepsByReq.get(req.id) || [],
-        effectiveStatusLabel: eff.label,
-        roleTerms,
-        publicCouncilors,
-        commissions,
-      });
-      showToast('Plantilla Word (.docx) descargada correctamente.', 'success');
-    } catch {
-      showToast('No fue posible generar el documento Word.', 'error');
-    } finally {
-      setDownloadingDocxId(null);
-    }
+  const buildRequestDocPayload = (req: PermissionRequest) => {
+    const applicantPub = publicCouncilors.find((p) => p.uid === req.requesterUid);
+    const applicantPriv = privateCouncilors.find((p) => p.uid === req.requesterUid);
+    const eff = getEffectiveRequestBadge(req, grantedPermissions);
+    return {
+      request: req,
+      applicantPosition:
+        applicantPub?.cargoDeclarado || applicantPriv?.cargoDeclarado || req.requesterRoleLabel,
+      applicantCommission:
+        applicantPub?.commissionName || req.targetCommissionName || 'Sin comisión asignada',
+      steps: stepsByReq.get(req.id) || [],
+      effectiveStatusLabel: eff.label,
+      roleTerms,
+      publicCouncilors,
+      commissions,
+    };
   };
+
+  const renderRequestExportMenu = (req: PermissionRequest, label = 'Formato oficial') => (
+    <ExportMenu
+      compact
+      label={label}
+      formats={['pdf', 'docx']}
+      allowColumnPicker={false}
+      getOptions={() => ({
+        fileType: 'Solicitud-Permiso',
+        fileDetail: req.id.slice(0, 16),
+        reportTitle: `Solicitud de Permiso Especial · ${req.permissionLabel}`,
+        moduleName: 'Solicitudes de Permisos',
+        generatedBy: req.requesterName,
+      })}
+      customHandlers={{
+        pdf: async () => {
+          await downloadPermissionRequestPdf(buildRequestDocPayload(req));
+        },
+        docx: async () => {
+          await downloadPermissionRequestDocx(buildRequestDocPayload(req));
+        },
+      }}
+    />
+  );
 
   const handleSubmitRequest = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -563,78 +576,79 @@ export function PermissionsModule({
     }
   };
 
-  const handleExportExcel = async () => {
-    setExporting(true);
-    try {
-      await exportStyledWorkbook({
-        fileName: buildCleanExportFileName('Permisos-Especiales', 'xlsx'),
-        reportTitle: 'HISTORIAL DE SOLICITUDES Y PERMISOS ESPECIALES',
-        moduleName: 'Solicitudes de Permisos',
-        signatures: {
-          scope: 'cmj',
-          roleTerms,
-          publicCouncilors,
-          commissions,
+  const buildPermissionsHistoryOptions = () => {
+    const reqCols = [
+      { key: 'fecha', header: 'Fecha', type: 'text' as const, minWidth: 20 },
+      { key: 'solicitante', header: 'Solicitante', type: 'text' as const, minWidth: 24 },
+      { key: 'cargo', header: 'Cargo', type: 'text' as const, minWidth: 16 },
+      { key: 'permiso', header: 'Permiso', type: 'text' as const, minWidth: 32 },
+      { key: 'alcance', header: 'Módulo / Alcance', type: 'text' as const, minWidth: 24 },
+      { key: 'duracion', header: 'Duración', type: 'text' as const, minWidth: 14 },
+      { key: 'expira', header: 'Expira', type: 'text' as const, minWidth: 20 },
+      { key: 'estado', header: 'Estado', type: 'text' as const, minWidth: 22 },
+      { key: 'justificacion', header: 'Justificación', type: 'text' as const, minWidth: 45, wrap: true },
+    ];
+    const reqRows = permissionRequests.map((r) => ({
+      fecha: formatDateTime(r.createdAt),
+      solicitante: r.requesterName,
+      cargo: r.requesterRoleLabel,
+      permiso: r.permissionLabel,
+      alcance: r.targetCommissionName ? `${r.targetModule} (${r.targetCommissionName})` : r.targetModule,
+      duracion: r.durationType === 'permanente' ? 'Permanente' : 'Temporal',
+      expira: r.expiresAt ? formatDateTime(r.expiresAt) : 'N/A',
+      estado: STATUS_META[r.status]?.label || r.status,
+      justificacion: r.reason,
+    }));
+
+    return {
+      fileType: 'Permisos-Especiales',
+      reportTitle: 'HISTORIAL DE SOLICITUDES Y PERMISOS ESPECIALES',
+      moduleName: 'Solicitudes de Permisos',
+      signatures: {
+        scope: 'cmj' as const,
+        roleTerms,
+        publicCouncilors,
+        commissions,
+      },
+      kpis: [
+        { label: 'Solicitudes', value: permissionRequests.length },
+        { label: 'Otorgamientos', value: grantedPermissions.length },
+      ],
+      columns: reqCols,
+      rows: reqRows,
+      sheets: [
+        {
+          name: 'Solicitudes',
+          title: 'HISTORIAL DE SOLICITUDES DE PERMISOS ESPECIALES — CMJ FLANDES',
+          subtitle: `Total: ${permissionRequests.length}`,
+          columns: reqCols,
+          rows: reqRows,
         },
-        sheets: [
-          {
-            name: 'Solicitudes',
-            title: 'HISTORIAL DE SOLICITUDES DE PERMISOS ESPECIALES — CMJ FLANDES',
-            subtitle: `Generado: ${new Date().toLocaleString('es-CO')} · Total: ${permissionRequests.length}`,
-            columns: [
-              { key: 'fecha', header: 'Fecha', minWidth: 20 },
-              { key: 'solicitante', header: 'Solicitante', minWidth: 24 },
-              { key: 'cargo', header: 'Cargo', minWidth: 16 },
-              { key: 'permiso', header: 'Permiso', minWidth: 32 },
-              { key: 'alcance', header: 'Módulo / Alcance', minWidth: 24 },
-              { key: 'duracion', header: 'Duración', minWidth: 14 },
-              { key: 'expira', header: 'Expira', minWidth: 20 },
-              { key: 'estado', header: 'Estado', minWidth: 22 },
-              { key: 'justificacion', header: 'Justificación', minWidth: 45, wrap: true },
-            ],
-            rows: permissionRequests.map((r) => ({
-              fecha: formatDateTime(r.createdAt),
-              solicitante: r.requesterName,
-              cargo: r.requesterRoleLabel,
-              permiso: r.permissionLabel,
-              alcance: r.targetCommissionName ? `${r.targetModule} (${r.targetCommissionName})` : r.targetModule,
-              duracion: r.durationType === 'permanente' ? 'Permanente' : 'Temporal',
-              expira: r.expiresAt ? formatDateTime(r.expiresAt) : 'N/A',
-              estado: STATUS_META[r.status]?.label || r.status,
-              justificacion: r.reason,
-            })),
-          },
-          {
-            name: 'Permisos Otorgados',
-            title: 'PERMISOS ESPECIALES OTORGADOS Y REVOCADOS — CMJ FLANDES',
-            subtitle: `Registros: ${grantedPermissions.length}`,
-            columns: [
-              { key: 'usuario', header: 'Usuario', minWidth: 24 },
-              { key: 'permiso', header: 'Permiso', minWidth: 32 },
-              { key: 'estado', header: 'Estado Actual', minWidth: 16 },
-              { key: 'vigencia', header: 'Vigencia', minWidth: 14 },
-              { key: 'expira', header: 'Expira', minWidth: 20 },
-              { key: 'revocadoPor', header: 'Revocado Por', minWidth: 22 },
-              { key: 'motivoRevocacion', header: 'Motivo Revocación', minWidth: 36, wrap: true },
-            ],
-            rows: grantedPermissions.map((g) => ({
-              usuario: g.userName,
-              permiso: g.permissionLabel,
-              estado: isGrantActive(g) ? 'Activo' : g.revokedAt ? 'Revocado' : 'Expirado',
-              vigencia: g.durationType === 'permanente' ? 'Permanente' : 'Temporal',
-              expira: g.expiresAt ? formatDateTime(g.expiresAt) : 'N/A',
-              revocadoPor: g.revokedByName || '—',
-              motivoRevocacion: g.revocationReason || '—',
-            })),
-          },
-        ],
-      });
-      showToast('Reporte de permisos exportado a Excel.', 'success');
-    } catch {
-      showToast('No se pudo exportar el archivo Excel', 'error');
-    } finally {
-      setExporting(false);
-    }
+        {
+          name: 'Permisos Otorgados',
+          title: 'PERMISOS ESPECIALES OTORGADOS Y REVOCADOS — CMJ FLANDES',
+          subtitle: `Registros: ${grantedPermissions.length}`,
+          columns: [
+            { key: 'usuario', header: 'Usuario', type: 'text' as const, minWidth: 24 },
+            { key: 'permiso', header: 'Permiso', type: 'text' as const, minWidth: 32 },
+            { key: 'estado', header: 'Estado Actual', type: 'text' as const, minWidth: 16 },
+            { key: 'vigencia', header: 'Vigencia', type: 'text' as const, minWidth: 14 },
+            { key: 'expira', header: 'Expira', type: 'text' as const, minWidth: 20 },
+            { key: 'revocadoPor', header: 'Revocado Por', type: 'text' as const, minWidth: 22 },
+            { key: 'motivoRevocacion', header: 'Motivo Revocación', type: 'text' as const, minWidth: 36, wrap: true },
+          ],
+          rows: grantedPermissions.map((g) => ({
+            usuario: g.userName,
+            permiso: g.permissionLabel,
+            estado: isGrantActive(g) ? 'Activo' : g.revokedAt ? 'Revocado' : 'Expirado',
+            vigencia: g.durationType === 'permanente' ? 'Permanente' : 'Temporal',
+            expira: g.expiresAt ? formatDateTime(g.expiresAt) : 'N/A',
+            revocadoPor: g.revokedByName || '—',
+            motivoRevocacion: g.revocationReason || '—',
+          })),
+        },
+      ],
+    };
   };
 
   const renderTimeline = (req: PermissionRequest) => {
@@ -703,14 +717,12 @@ export function PermissionsModule({
 
         <div className="flex flex-wrap items-center gap-2">
           {can('permisos.exportar') && permissionRequests.length > 0 && (
-            <button
-              type="button"
-              disabled={exporting}
-              onClick={handleExportExcel}
-              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-bold hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap disabled:opacity-60"
-            >
-              <Download className="h-3.5 w-3.5" /> {exporting ? 'Generando...' : 'Exportar historial'}
-            </button>
+            <ExportMenu
+              compact
+              label="Exportar historial"
+              formats={['xlsx', 'pdf', 'csv']}
+              getOptions={buildPermissionsHistoryOptions}
+            />
           )}
         </div>
       </div>
@@ -997,17 +1009,7 @@ export function PermissionsModule({
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  disabled={downloadingDocxId === lastSubmittedRequest.id}
-                  onClick={() => handleDownloadWord(lastSubmittedRequest)}
-                  className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-4 py-2 text-xs font-bold text-white cursor-pointer whitespace-nowrap disabled:opacity-60"
-                >
-                  <FileText className="h-4 w-4" />
-                  {downloadingDocxId === lastSubmittedRequest.id
-                    ? 'Generando...'
-                    : 'Descargar plantilla Word'}
-                </button>
+                {renderRequestExportMenu(lastSubmittedRequest, 'Descargar plantilla')}
                 <button
                   type="button"
                   onClick={() => setLastSubmittedRequest(null)}
@@ -1091,15 +1093,7 @@ export function PermissionsModule({
                         </p>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          disabled={downloadingDocxId === req.id}
-                          onClick={() => handleDownloadWord(req)}
-                          className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 px-3 py-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 cursor-pointer whitespace-nowrap disabled:opacity-60"
-                        >
-                          <FileText className="h-3.5 w-3.5" />
-                          {downloadingDocxId === req.id ? 'Generando...' : 'Descargar plantilla Word'}
-                        </button>
+                        {renderRequestExportMenu(req, 'Descargar plantilla')}
                         {req.status.startsWith('pendiente_') && (
                           <button
                             type="button"
@@ -1218,15 +1212,7 @@ export function PermissionsModule({
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2 shrink-0">
-                        <button
-                          type="button"
-                          disabled={downloadingDocxId === req.id}
-                          onClick={() => handleDownloadWord(req)}
-                          className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 px-3 py-2 text-xs font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 cursor-pointer whitespace-nowrap disabled:opacity-60"
-                        >
-                          <FileText className="h-3.5 w-3.5" />
-                          {downloadingDocxId === req.id ? 'Generando...' : 'Descargar plantilla Word'}
-                        </button>
+                        {renderRequestExportMenu(req, 'Descargar plantilla')}
                         {myTurn && (
                           <>
                             <button

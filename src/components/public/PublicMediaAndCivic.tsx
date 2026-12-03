@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   Download,
   ExternalLink,
-  FileDown,
   FileText,
   Film,
   FolderOpen,
@@ -19,7 +18,6 @@ import {
   MessageSquare,
   Newspaper,
   Play,
-  Printer,
   Scale,
   Search,
   Send,
@@ -55,6 +53,7 @@ import type {
 import { BrandLogo } from '../BrandLogo';
 import { ExportSignatureBlock } from '../ExportSignatureBlock';
 import { MediaPreviewModal, type PreviewMediaPayload } from '../MediaPreviewModal';
+import { ExportMenu } from '../export/ExportMenu';
 import { usePortalTheme } from '../theme/ThemeProvider';
 import { useToast } from '../ToastProvider';
 import { EmptyState, SectionReveal } from '../ui/AnimatedPrimitives';
@@ -137,7 +136,6 @@ export function PublicMediaAndCivic({
     };
     error?: string;
   } | null>(null);
-  const [downloadingDocx, setDownloadingDocx] = useState(false);
 
   // Respuesta a encuesta/convocatoria
   const [activeSurvey, setActiveSurvey] = useState<CallOrSurvey | null>(null);
@@ -332,27 +330,6 @@ export function PublicMediaAndCivic({
     }
   };
 
-  const handleDownloadPublicDocx = async (acta: PortalActa) => {
-    setDownloadingDocx(true);
-    try {
-      const { downloadActaDocx } = await import('../../lib/actaDocxExport');
-      await downloadActaDocx({
-        acta,
-        commissionName: acta.commissionId
-          ? commissions.find((c) => c.id === acta.commissionId)?.name
-          : undefined,
-        attendanceList: [],
-        votes: [],
-        publicCouncilors: councilors,
-        commissions,
-      });
-      showToast('Documento Word oficial (.docx) descargado', 'success');
-    } catch {
-      showToast('No se pudo generar el documento Word', 'error');
-    } finally {
-      setDownloadingDocx(false);
-    }
-  };
 
   const handleSubmitSurvey = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1617,15 +1594,47 @@ export function PublicMediaAndCivic({
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  disabled={downloadingDocx}
-                  onClick={() => void handleDownloadPublicDocx(selectedPublicActa)}
-                  className="no-print min-h-[40px] inline-flex items-center gap-1 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 px-3 py-1.5 text-xs font-semibold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 cursor-pointer disabled:opacity-60"
-                >
-                  <FileDown className="h-3.5 w-3.5" />
-                  {downloadingDocx ? 'Generando...' : 'Descargar Word (.docx)'}
-                </button>
+                <ExportMenu
+                  compact
+                  label="PDF / Word / Imprimir"
+                  formats={['pdf', 'docx', 'print']}
+                  allowWatermarkToggle={false}
+                  allowColumnPicker={false}
+                  getOptions={() => ({
+                    fileType: 'Acta-Publica',
+                    fileDetail: selectedPublicActa.consecutive,
+                    reportTitle: `${selectedPublicActa.consecutive} — ${selectedPublicActa.title}`,
+                    moduleName: 'Portal Público · Actas',
+                  })}
+                  customHandlers={{
+                    pdf: async () => {
+                      const { downloadActaPdf } = await import('../../lib/actaDocxExport');
+                      await downloadActaPdf({
+                        acta: selectedPublicActa,
+                        commissionName: selectedPublicActa.commissionId
+                          ? commissions.find((c) => c.id === selectedPublicActa.commissionId)?.name
+                          : undefined,
+                        attendanceList: [],
+                        votes: [],
+                        publicCouncilors: councilors,
+                        commissions,
+                      });
+                    },
+                    docx: async () => {
+                      const { downloadActaDocx } = await import('../../lib/actaDocxExport');
+                      await downloadActaDocx({
+                        acta: selectedPublicActa,
+                        commissionName: selectedPublicActa.commissionId
+                          ? commissions.find((c) => c.id === selectedPublicActa.commissionId)?.name
+                          : undefined,
+                        attendanceList: [],
+                        votes: [],
+                        publicCouncilors: councilors,
+                        commissions,
+                      });
+                    },
+                  }}
+                />
                 {selectedPublicActa.scannedPdfUrl && (
                   <a
                     href={selectedPublicActa.scannedPdfUrl}
@@ -1636,13 +1645,6 @@ export function PublicMediaAndCivic({
                     <ExternalLink className="h-3.5 w-3.5" /> PDF escaneado
                   </a>
                 )}
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="no-print min-h-[40px] inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-semibold cursor-pointer"
-                >
-                  <Printer className="h-3.5 w-3.5" /> Imprimir
-                </button>
                 <button
                   type="button"
                   onClick={() => setSelectedPublicActa(null)}

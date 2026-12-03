@@ -1,7 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { BellRing, Calendar, CalendarDays, FileSpreadsheet, List } from 'lucide-react';
-import { exportStyledWorkbook } from '../../lib/excelExport';
-import { buildCleanExportFileName } from '../../lib/exportSignatures';
+import { BellRing, Calendar, CalendarDays, List } from 'lucide-react';
 import type {
   Commitment,
   CouncilSession,
@@ -9,7 +7,7 @@ import type {
   PublicCouncilor,
   RoleTerm,
 } from '../../types/cmj';
-import { useToast } from '../ToastProvider';
+import { ExportMenu } from '../export/ExportMenu';
 
 interface AgendaEntry {
   id: string;
@@ -34,10 +32,8 @@ export function AgendaCalendarModule({
   publicCouncilors?: PublicCouncilor[];
   roleTerms?: RoleTerm[];
 }) {
-  const { showToast } = useToast();
   const [viewMode, setViewMode] = useState<'month' | 'week' | 'list'>('month');
   const [categoryFilter, setCategoryFilter] = useState<'all' | 'session' | 'event' | 'commitment'>('all');
-  const [exporting, setExporting] = useState(false);
 
   const today = new Date();
   const todayIso = today.toISOString().slice(0, 10);
@@ -121,52 +117,34 @@ export function AgendaCalendarModule({
     return 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-cyan-300';
   };
 
-  const handleExportAgenda = async () => {
-    if (items.length === 0) {
-      showToast('No hay actividades en la agenda para exportar', 'info');
-      return;
-    }
-    setExporting(true);
-    try {
-      await exportStyledWorkbook({
-        fileName: buildCleanExportFileName('Agenda', 'xlsx', yearMonth),
-        reportTitle: 'Agenda y Cronograma Oficial CMJ',
-        moduleName: 'Agenda y Calendario',
-        signatures: {
-          scope: 'cmj',
-          roleTerms,
-          publicCouncilors,
-        },
-        sheets: [
-          {
-            name: 'Cronograma',
-            title: 'Actividades, Sesiones y Compromisos Programados',
-            kpis: [
-              { label: 'Total actividades', value: items.length },
-              { label: 'Próximos 7 días', value: upcoming7Days.length },
-            ],
-            columns: [
-              { key: 'fecha', header: 'Fecha', type: 'date', minWidth: 14, maxWidth: 16 },
-              { key: 'tipo', header: 'Tipo', type: 'text', minWidth: 18, maxWidth: 24 },
-              { key: 'titulo', header: 'Actividad / Sesión', type: 'text', minWidth: 28, maxWidth: 46, wrap: true },
-              { key: 'detalle', header: 'Horario / Lugar / Responsable', type: 'text', minWidth: 26, maxWidth: 44, wrap: true },
-            ],
-            rows: items.map((it) => ({
-              fecha: it.dateIso,
-              tipo: it.kind,
-              titulo: it.title,
-              detalle: it.sub,
-            })),
-          },
-        ],
-      });
-      showToast('Agenda exportada a Excel', 'success');
-    } catch {
-      showToast('No se pudo exportar la agenda', 'error');
-    } finally {
-      setExporting(false);
-    }
-  };
+  const buildAgendaExportOptions = () => ({
+    fileType: 'Agenda',
+    fileDetail: yearMonth,
+    reportTitle: 'Agenda y Cronograma Oficial CMJ',
+    moduleName: 'Agenda y Calendario',
+    filtersSummary: `Categoría: ${categoryFilter === 'all' ? 'Todas' : categoryFilter} · Mes ref.: ${yearMonth}`,
+    signatures: {
+      scope: 'cmj' as const,
+      roleTerms,
+      publicCouncilors,
+    },
+    kpis: [
+      { label: 'Total actividades', value: items.length },
+      { label: 'Próximos 7 días', value: upcoming7Days.length },
+    ],
+    columns: [
+      { key: 'fecha', header: 'Fecha', type: 'date' as const, minWidth: 14, maxWidth: 16 },
+      { key: 'tipo', header: 'Tipo', type: 'text' as const, minWidth: 18, maxWidth: 24 },
+      { key: 'titulo', header: 'Actividad / Sesión', type: 'text' as const, minWidth: 28, maxWidth: 46, wrap: true },
+      { key: 'detalle', header: 'Horario / Lugar / Responsable', type: 'text' as const, minWidth: 26, maxWidth: 44, wrap: true },
+    ],
+    rows: items.map((it) => ({
+      fecha: it.dateIso,
+      tipo: it.kind,
+      titulo: it.title,
+      detalle: it.sub,
+    })),
+  });
 
   return (
     <div className="space-y-4">
@@ -251,15 +229,12 @@ export function AgendaCalendarModule({
               </button>
             </div>
 
-            <button
-              type="button"
-              disabled={exporting}
-              onClick={handleExportAgenda}
-              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 cursor-pointer whitespace-nowrap"
-            >
-              <FileSpreadsheet className="h-3.5 w-3.5" />
-              {exporting ? 'Generando...' : 'Excel (.xlsx)'}
-            </button>
+            <ExportMenu
+              compact
+              disabled={items.length === 0}
+              formats={['xlsx', 'pdf', 'csv']}
+              getOptions={buildAgendaExportOptions}
+            />
           </div>
         </div>
 

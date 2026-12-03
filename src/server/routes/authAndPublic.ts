@@ -1300,7 +1300,13 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
         db
           .select()
           .from(documents)
-          .where(eq(documents.visibility, 'publico'))
+          .where(
+            and(
+              eq(documents.visibility, 'publico'),
+              eq(documents.status, 'activo'),
+              eq(documents.accessScope, 'publico')
+            )
+          )
           .orderBy(desc(documents.createdAt)),
         db
           .select()

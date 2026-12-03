@@ -1207,6 +1207,110 @@ export async function ensureDatabaseTables(): Promise<void> {
           issued_at TIMESTAMP NOT NULL DEFAULT NOW()
         )`,
       ],
+      [
+        'media_upload_sessions',
+        `CREATE TABLE IF NOT EXISTS media_upload_sessions (
+          id TEXT PRIMARY KEY,
+          uploaded_by_uid TEXT NOT NULL,
+          file_name TEXT NOT NULL,
+          mime_type TEXT NOT NULL,
+          total_size INTEGER NOT NULL DEFAULT 0,
+          total_chunks INTEGER NOT NULL DEFAULT 1,
+          chunks_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+          expires_at TEXT NOT NULL,
+          created_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )`,
+      ],
+      [
+        'document_shares',
+        `CREATE TABLE IF NOT EXISTS document_shares (
+          id TEXT PRIMARY KEY,
+          document_id TEXT NOT NULL,
+          token TEXT NOT NULL UNIQUE,
+          expires_at TEXT NOT NULL DEFAULT '',
+          allow_download BOOLEAN NOT NULL DEFAULT true,
+          max_views INTEGER NOT NULL DEFAULT 0,
+          view_count INTEGER NOT NULL DEFAULT 0,
+          created_by_uid TEXT NOT NULL,
+          created_by_name TEXT NOT NULL DEFAULT '',
+          revoked_at TEXT NOT NULL DEFAULT '',
+          created_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )`,
+      ],
+      [
+        'document_access_logs',
+        `CREATE TABLE IF NOT EXISTS document_access_logs (
+          id TEXT PRIMARY KEY,
+          document_id TEXT NOT NULL,
+          actor_uid TEXT NOT NULL DEFAULT '',
+          actor_name TEXT NOT NULL DEFAULT '',
+          action TEXT NOT NULL DEFAULT 'vista',
+          share_token TEXT NOT NULL DEFAULT '',
+          created_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )`,
+      ],
+      [
+        'spreadsheets',
+        `CREATE TABLE IF NOT EXISTS spreadsheets (
+          id TEXT PRIMARY KEY,
+          title TEXT NOT NULL,
+          description TEXT NOT NULL DEFAULT '',
+          category TEXT NOT NULL DEFAULT 'General',
+          source_type TEXT NOT NULL DEFAULT 'manual',
+          commission_id TEXT NOT NULL DEFAULT '',
+          columns_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+          rows_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+          locked BOOLEAN NOT NULL DEFAULT false,
+          locked_by_uid TEXT NOT NULL DEFAULT '',
+          locked_by_name TEXT NOT NULL DEFAULT '',
+          locked_at TEXT NOT NULL DEFAULT '',
+          version INTEGER NOT NULL DEFAULT 1,
+          version_history JSONB NOT NULL DEFAULT '[]'::jsonb,
+          created_by_uid TEXT NOT NULL,
+          created_by_name TEXT NOT NULL DEFAULT '',
+          updated_by_uid TEXT NOT NULL DEFAULT '',
+          created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )`,
+      ],
+      [
+        'letter_counters',
+        `CREATE TABLE IF NOT EXISTS letter_counters (
+          year INTEGER PRIMARY KEY,
+          last_seq INTEGER NOT NULL DEFAULT 0,
+          updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )`,
+      ],
+      [
+        'issued_letters',
+        `CREATE TABLE IF NOT EXISTS issued_letters (
+          id TEXT PRIMARY KEY,
+          consecutive TEXT NOT NULL UNIQUE,
+          year INTEGER NOT NULL,
+          template_id TEXT NOT NULL DEFAULT '',
+          template_title TEXT NOT NULL DEFAULT '',
+          subject TEXT NOT NULL,
+          category TEXT NOT NULL DEFAULT 'Oficio',
+          recipient_name TEXT NOT NULL DEFAULT '',
+          recipient_role TEXT NOT NULL DEFAULT '',
+          recipient_entity TEXT NOT NULL DEFAULT '',
+          recipient_email TEXT NOT NULL DEFAULT '',
+          commission_id TEXT NOT NULL DEFAULT '',
+          linked_entity_type TEXT NOT NULL DEFAULT '',
+          linked_entity_id TEXT NOT NULL DEFAULT '',
+          sender_uid TEXT NOT NULL,
+          sender_name TEXT NOT NULL DEFAULT '',
+          sender_role TEXT NOT NULL DEFAULT '',
+          body_rendered TEXT NOT NULL,
+          variables_used JSONB NOT NULL DEFAULT '{}'::jsonb,
+          status TEXT NOT NULL DEFAULT 'emitido',
+          document_id TEXT NOT NULL DEFAULT '',
+          sent_at TEXT NOT NULL DEFAULT '',
+          sent_by_email TEXT NOT NULL DEFAULT '',
+          created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )`,
+      ],
     ];
 
     try {
@@ -1316,6 +1420,30 @@ export async function ensureDatabaseTables(): Promise<void> {
         [
           'certificates_recipient_idx',
           `CREATE INDEX IF NOT EXISTS certificates_recipient_idx ON certificates (recipient_uid)`,
+        ],
+        [
+          'media_upload_sessions_expires_idx',
+          `CREATE INDEX IF NOT EXISTS media_upload_sessions_expires_idx ON media_upload_sessions (expires_at)`,
+        ],
+        [
+          'documents_status_scope_idx',
+          `CREATE INDEX IF NOT EXISTS documents_status_scope_idx ON documents (status, access_scope)`,
+        ],
+        [
+          'document_shares_doc_idx',
+          `CREATE INDEX IF NOT EXISTS document_shares_doc_idx ON document_shares (document_id)`,
+        ],
+        [
+          'document_access_logs_doc_idx',
+          `CREATE INDEX IF NOT EXISTS document_access_logs_doc_idx ON document_access_logs (document_id, created_at)`,
+        ],
+        [
+          'spreadsheets_commission_idx',
+          `CREATE INDEX IF NOT EXISTS spreadsheets_commission_idx ON spreadsheets (commission_id, updated_at)`,
+        ],
+        [
+          'issued_letters_year_idx',
+          `CREATE INDEX IF NOT EXISTS issued_letters_year_idx ON issued_letters (year, created_at)`,
         ],
       ];
       for (const [idxName, idxSql] of chatIndexes) {
@@ -1474,6 +1602,27 @@ export async function ensureDatabaseTables(): Promise<void> {
         ['work_plans.linked_session_id', `ALTER TABLE work_plans ADD COLUMN IF NOT EXISTS linked_session_id TEXT NOT NULL DEFAULT ''`],
         ['work_plans.created_by_uid', `ALTER TABLE work_plans ADD COLUMN IF NOT EXISTS created_by_uid TEXT NOT NULL DEFAULT ''`],
         ['work_plans.created_at', `ALTER TABLE work_plans ADD COLUMN IF NOT EXISTS created_at TIMESTAMP NOT NULL DEFAULT NOW()`],
+        ['documents.description', `ALTER TABLE documents ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT ''`],
+        ['documents.tags', `ALTER TABLE documents ADD COLUMN IF NOT EXISTS tags JSONB NOT NULL DEFAULT '[]'::jsonb`],
+        ['documents.status', `ALTER TABLE documents ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'activo'`],
+        ['documents.deleted_at', `ALTER TABLE documents ADD COLUMN IF NOT EXISTS deleted_at TEXT NOT NULL DEFAULT ''`],
+        ['documents.deleted_by_uid', `ALTER TABLE documents ADD COLUMN IF NOT EXISTS deleted_by_uid TEXT NOT NULL DEFAULT ''`],
+        ['documents.retention_days', `ALTER TABLE documents ADD COLUMN IF NOT EXISTS retention_days INTEGER NOT NULL DEFAULT 30`],
+        ['documents.access_scope', `ALTER TABLE documents ADD COLUMN IF NOT EXISTS access_scope TEXT NOT NULL DEFAULT 'todos_consejeros'`],
+        ['documents.allowed_commission_ids', `ALTER TABLE documents ADD COLUMN IF NOT EXISTS allowed_commission_ids JSONB NOT NULL DEFAULT '[]'::jsonb`],
+        ['documents.linked_entity_type', `ALTER TABLE documents ADD COLUMN IF NOT EXISTS linked_entity_type TEXT NOT NULL DEFAULT ''`],
+        ['documents.linked_entity_id', `ALTER TABLE documents ADD COLUMN IF NOT EXISTS linked_entity_id TEXT NOT NULL DEFAULT ''`],
+        ['documents.checksum', `ALTER TABLE documents ADD COLUMN IF NOT EXISTS checksum TEXT NOT NULL DEFAULT ''`],
+        ['documents.search_text', `ALTER TABLE documents ADD COLUMN IF NOT EXISTS search_text TEXT NOT NULL DEFAULT ''`],
+        ['documents.download_count', `ALTER TABLE documents ADD COLUMN IF NOT EXISTS download_count INTEGER NOT NULL DEFAULT 0`],
+        ['documents.view_count', `ALTER TABLE documents ADD COLUMN IF NOT EXISTS view_count INTEGER NOT NULL DEFAULT 0`],
+        ['letter_templates.description', `ALTER TABLE letter_templates ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT ''`],
+        ['letter_templates.variables', `ALTER TABLE letter_templates ADD COLUMN IF NOT EXISTS variables JSONB NOT NULL DEFAULT '[]'::jsonb`],
+        ['letter_templates.footer_text', `ALTER TABLE letter_templates ADD COLUMN IF NOT EXISTS footer_text TEXT NOT NULL DEFAULT ''`],
+        ['letter_templates.stamp_text', `ALTER TABLE letter_templates ADD COLUMN IF NOT EXISTS stamp_text TEXT NOT NULL DEFAULT ''`],
+        ['letter_templates.letterhead_config', `ALTER TABLE letter_templates ADD COLUMN IF NOT EXISTS letterhead_config JSONB NOT NULL DEFAULT '{}'::jsonb`],
+        ['letter_templates.signature_image_url', `ALTER TABLE letter_templates ADD COLUMN IF NOT EXISTS signature_image_url TEXT NOT NULL DEFAULT ''`],
+        ['letter_templates.is_system_default', `ALTER TABLE letter_templates ADD COLUMN IF NOT EXISTS is_system_default BOOLEAN NOT NULL DEFAULT false`],
       ];
 
       for (const [key, alterSql] of columnPatches) {

@@ -3,8 +3,6 @@ import {
   Award,
   CheckCircle2,
   Copy,
-  FileSpreadsheet,
-  FileText,
   MessageSquareShare,
   Printer,
   ShieldAlert,
@@ -12,9 +10,7 @@ import {
   Users,
 } from 'lucide-react';
 import { ApiRequestError, apiRequest } from '../../../lib/apiClient';
-import { downloadCertificateDocx } from '../../../lib/certificateDocxExport';
-import { exportStyledWorkbook } from '../../../lib/excelExport';
-import { buildCleanExportFileName } from '../../../lib/exportSignatures';
+import { downloadCertificateDocx, downloadCertificatePdf } from '../../../lib/certificateDocxExport';
 import { formatBogotaDate } from '../../../lib/formatters';
 import type {
   CertificateEligibilityItem,
@@ -24,6 +20,7 @@ import type {
   PublicCouncilor,
   RoleTerm,
 } from '../../../types/cmj';
+import { ExportMenu } from '../../export/ExportMenu';
 import { useToast } from '../../ToastProvider';
 import { EmptyState } from '../../ui/AnimatedPrimitives';
 import { DataToolbar, ResponsiveModal } from '../../ui/DataTableUI';
@@ -76,7 +73,6 @@ export function CertificatesSection({
   const [revokeTarget, setRevokeTarget] = useState<CertificateRecord | null>(null);
   const [revokeReason, setRevokeReason] = useState('');
   const [revoking, setRevoking] = useState(false);
-  const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
     setItems(certificates);
@@ -236,47 +232,35 @@ export function CertificatesSection({
     }
   };
 
-  const handleExportExcel = async () => {
-    setExporting(true);
-    try {
-      await exportStyledWorkbook({
-        fileName: buildCleanExportFileName('Certificados-CMJ', 'xlsx'),
-        reportTitle: 'Registro Oficial de Certificados Emitidos CMJ Flandes',
-        moduleName: 'Certificaciones CMJ',
-        generatedBy: actorName,
-        signatures: { scope: 'cmj', roleTerms, publicCouncilors, commissions },
-        sheets: [
-          {
-            name: 'Certificados',
-            title: 'Certificados Oficiales con Código de Verificación',
-            columns: [
-              { key: 'codigo', header: 'Código', type: 'text', minWidth: 20, maxWidth: 26 },
-              { key: 'beneficiario', header: 'Consejero(a)', type: 'text', minWidth: 24, maxWidth: 34 },
-              { key: 'cargo', header: 'Cargo', type: 'text', minWidth: 18, maxWidth: 24 },
-              { key: 'tipo', header: 'Tipo', type: 'text', minWidth: 20, maxWidth: 26 },
-              { key: 'periodo', header: 'Período', type: 'text', minWidth: 12, maxWidth: 16 },
-              { key: 'asistencia', header: 'Asistencia %', type: 'integer', minWidth: 14, maxWidth: 16 },
-              { key: 'estado', header: 'Estado', type: 'text', minWidth: 14, maxWidth: 18 },
-            ],
-            rows: filteredCerts.map((c) => ({
-              codigo: c.verificationCode,
-              beneficiario: c.recipientName,
-              cargo: c.recipientRole,
-              tipo: CERT_TYPE_LABELS[c.certType] || c.certType,
-              periodo: c.periodLabel,
-              asistencia: c.metrics.attendanceRate,
-              estado: c.revoked ? 'Revocado' : 'Vigente',
-            })),
-          },
-        ],
-      });
-      showToast('Registro de certificados exportado a Excel', 'success');
-    } catch {
-      showToast('No fue posible exportar el Excel', 'error');
-    } finally {
-      setExporting(false);
-    }
-  };
+  const buildCertRegistryExportOptions = () => ({
+    fileType: 'Certificados-CMJ',
+    reportTitle: 'Registro Oficial de Certificados Emitidos CMJ Flandes',
+    moduleName: 'Certificaciones CMJ',
+    generatedBy: actorName,
+    signatures: { scope: 'cmj' as const, roleTerms, publicCouncilors, commissions },
+    kpis: [
+      { label: 'Emitidos listados', value: filteredCerts.length },
+      { label: 'Vigentes', value: filteredCerts.filter((c) => !c.revoked).length },
+    ],
+    columns: [
+      { key: 'codigo', header: 'Código', type: 'text' as const, minWidth: 20, maxWidth: 26 },
+      { key: 'beneficiario', header: 'Consejero(a)', type: 'text' as const, minWidth: 24, maxWidth: 34 },
+      { key: 'cargo', header: 'Cargo', type: 'text' as const, minWidth: 18, maxWidth: 24 },
+      { key: 'tipo', header: 'Tipo', type: 'text' as const, minWidth: 20, maxWidth: 26 },
+      { key: 'periodo', header: 'Período', type: 'text' as const, minWidth: 12, maxWidth: 16 },
+      { key: 'asistencia', header: 'Asistencia %', type: 'integer' as const, minWidth: 14, maxWidth: 16 },
+      { key: 'estado', header: 'Estado', type: 'text' as const, minWidth: 14, maxWidth: 18 },
+    ],
+    rows: filteredCerts.map((c) => ({
+      codigo: c.verificationCode,
+      beneficiario: c.recipientName,
+      cargo: c.recipientRole,
+      tipo: CERT_TYPE_LABELS[c.certType] || c.certType,
+      periodo: c.periodLabel,
+      asistencia: c.metrics.attendanceRate,
+      estado: c.revoked ? 'Revocado' : 'Vigente',
+    })),
+  });
 
   const toggleSelectAllEligible = () => {
     const eligibleIds = eligibility.filter((e) => e.eligible).map((e) => e.uid);
@@ -319,15 +303,14 @@ export function CertificatesSection({
           </div>
 
           {items.length > 0 && (
-            <button
-              type="button"
-              disabled={exporting}
-              onClick={handleExportExcel}
-              className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 cursor-pointer self-start sm:self-auto"
-            >
-              <FileSpreadsheet className="h-3.5 w-3.5" />
-              {exporting ? 'Generando...' : 'Exportar registro (.xlsx)'}
-            </button>
+            <ExportMenu
+              compact
+              label="Exportar registro"
+              disabled={filteredCerts.length === 0}
+              formats={['xlsx', 'pdf', 'csv']}
+              getOptions={buildCertRegistryExportOptions}
+              className="self-start sm:self-auto"
+            />
           )}
         </div>
 
@@ -453,21 +436,37 @@ export function CertificatesSection({
                         onClick={() => onOpenPrint(cert)}
                         className="min-h-[32px] inline-flex items-center gap-1 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 px-2.5 py-1 text-[11px] font-semibold cursor-pointer"
                       >
-                        <Printer className="h-3 w-3" /> Imprimir / QR
+                        <Printer className="h-3 w-3" /> Vista / QR
                       </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          downloadCertificateDocx(cert, {
-                            roleTerms,
-                            publicCouncilors,
-                            commissions,
-                          }).catch(() => showToast('Error al generar .docx', 'error'))
-                        }
-                        className="min-h-[32px] inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-[11px] font-semibold cursor-pointer"
-                      >
-                        <FileText className="h-3 w-3" /> Word
-                      </button>
+                      <ExportMenu
+                        compact
+                        label="Descargar"
+                        formats={['pdf', 'docx']}
+                        allowColumnPicker={false}
+                        allowWatermarkToggle={false}
+                        getOptions={() => ({
+                          fileType: 'Certificado',
+                          fileDetail: cert.verificationCode,
+                          reportTitle: `${cert.title} — ${cert.recipientName}`,
+                          moduleName: 'Certificaciones CMJ',
+                        })}
+                        customHandlers={{
+                          pdf: async () => {
+                            await downloadCertificatePdf(cert, {
+                              roleTerms,
+                              publicCouncilors,
+                              commissions,
+                            });
+                          },
+                          docx: async () => {
+                            await downloadCertificateDocx(cert, {
+                              roleTerms,
+                              publicCouncilors,
+                              commissions,
+                            });
+                          },
+                        }}
+                      />
                       <button
                         type="button"
                         onClick={() => {

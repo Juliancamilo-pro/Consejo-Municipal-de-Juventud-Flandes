@@ -18,6 +18,7 @@ import { registerCouncilorPublicProfileRoutes } from './routes/councilorPublicPr
 import { registerRoleTermRoutes } from './routes/roleTerms.ts';
 import { registerChatRoutes } from './routes/chat.ts';
 import { registerCitizenRoutes } from './routes/citizenAuthAndPortal.ts';
+import { registerLetterRoutes } from './routes/letters.ts';
 
 export { ensureMinimalStructure, ensureServerlessPath, STRUCTURAL_COMMISSIONS_BASE };
 
@@ -128,6 +129,7 @@ export function getApiApp(): express.Express {
   registerRoleTermRoutes(app);
   registerChatRoutes(app);
   registerCitizenRoutes(app);
+  registerLetterRoutes(app);
 
   // Fallback JSON 404 para cualquier ruta /api/* inexistente
   app.use('/api', (req: Request, res: Response) => {

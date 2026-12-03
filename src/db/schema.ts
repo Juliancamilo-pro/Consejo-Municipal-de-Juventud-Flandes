@@ -26,10 +26,13 @@ import type {
   ChatQuickReply,
   ChatSystemMeta,
   IdeaComment,
+  LetterheadConfig,
   PermissionKey,
   PortalAttachment,
   RoleLabel,
   SessionExcuseStatus,
+  SpreadsheetColumn,
+  SpreadsheetVersionEntry,
   SurveyQuestion,
   VoteAttachment,
   VoteAuditEntry,
@@ -225,42 +228,60 @@ export const galleryItems = pgTable('gallery_items', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
-export const documents = pgTable('documents', {
-  id: text('id').primaryKey(),
-  title: text('title').notNull(),
-  folder: text('folder').notNull().default('General'),
-  category: text('category').notNull(),
-  version: text('version').notNull().default('1.0'),
-  versionHistory: jsonb('version_history')
-    .$type<
-      Array<{
-        version: string;
-        fileUrl: string;
-        storagePath?: string;
-        fileName: string;
-        mimeType: string;
-        fileSize?: number;
-        uploadedByUid: string;
-        uploadedByName: string;
-        uploadedAt: string;
-        notes?: string;
-      }>
-    >()
-    .notNull()
-    .default([]),
-  fileUrl: text('file_url').notNull(),
-  storagePath: text('storage_path').notNull().default(''),
-  fileName: text('file_name').notNull(),
-  mimeType: text('mime_type').notNull(),
-  fileSize: integer('file_size').notNull().default(0),
-  visibility: text('visibility').notNull().default('privado'),
-  commissionId: text('commission_id').notNull().default(''),
-  uploadedByUid: text('uploaded_by_uid').notNull(),
-  uploadedByName: text('uploaded_by_name').notNull(),
-  approvedByPresidente: boolean('approved_by_presidente').notNull().default(false),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-  updatedAt: timestamp('updated_at').defaultNow().notNull(),
-});
+export const documents = pgTable(
+  'documents',
+  {
+    id: text('id').primaryKey(),
+    title: text('title').notNull(),
+    description: text('description').notNull().default(''),
+    folder: text('folder').notNull().default('General'),
+    category: text('category').notNull(),
+    tags: jsonb('tags').$type<string[]>().notNull().default([]),
+    version: text('version').notNull().default('1.0'),
+    versionHistory: jsonb('version_history')
+      .$type<
+        Array<{
+          version: string;
+          fileUrl: string;
+          storagePath?: string;
+          fileName: string;
+          mimeType: string;
+          fileSize?: number;
+          uploadedByUid: string;
+          uploadedByName: string;
+          uploadedAt: string;
+          notes?: string;
+        }>
+      >()
+      .notNull()
+      .default([]),
+    fileUrl: text('file_url').notNull(),
+    storagePath: text('storage_path').notNull().default(''),
+    fileName: text('file_name').notNull(),
+    mimeType: text('mime_type').notNull(),
+    fileSize: integer('file_size').notNull().default(0),
+    visibility: text('visibility').notNull().default('privado'),
+    status: text('status').notNull().default('activo'),
+    deletedAt: text('deleted_at').notNull().default(''),
+    deletedByUid: text('deleted_by_uid').notNull().default(''),
+    retentionDays: integer('retention_days').notNull().default(30),
+    accessScope: text('access_scope').notNull().default('todos_consejeros'),
+    allowedCommissionIds: jsonb('allowed_commission_ids').$type<string[]>().notNull().default([]),
+    linkedEntityType: text('linked_entity_type').notNull().default(''),
+    linkedEntityId: text('linked_entity_id').notNull().default(''),
+    checksum: text('checksum').notNull().default(''),
+    searchText: text('search_text').notNull().default(''),
+    downloadCount: integer('download_count').notNull().default(0),
+    viewCount: integer('view_count').notNull().default(0),
+    commissionId: text('commission_id').notNull().default(''),
+    uploadedByUid: text('uploaded_by_uid').notNull(),
+    uploadedByName: text('uploaded_by_name').notNull(),
+    approvedByPresidente: boolean('approved_by_presidente').notNull().default(false),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [index('documents_status_scope_idx').on(table.status, table.accessScope)]
+);
 
 export const callsSurveys = pgTable('calls_surveys', {
   id: text('id').primaryKey(),
@@ -556,8 +577,15 @@ export const ideasInbox = pgTable('ideas_inbox', {
 export const letterTemplates = pgTable('letter_templates', {
   id: text('id').primaryKey(),
   title: text('title').notNull(),
+  description: text('description').notNull().default(''),
   category: text('category').notNull(),
   headerText: text('header_text').notNull().default(''),
+  footerText: text('footer_text').notNull().default(''),
+  stampText: text('stamp_text').notNull().default(''),
+  variables: jsonb('variables').$type<string[]>().notNull().default([]),
+  letterheadConfig: jsonb('letterhead_config').$type<LetterheadConfig>().notNull().default({}),
+  signatureImageUrl: text('signature_image_url').notNull().default(''),
+  isSystemDefault: boolean('is_system_default').notNull().default(false),
   bodyTemplate: text('body_template').notNull(),
   signatoryRole: text('signatory_role').notNull(),
   updatedByUid: text('updated_by_uid').notNull(),
@@ -1311,3 +1339,122 @@ export const certificates = pgTable(
     index('certificates_recipient_idx').on(table.recipientUid),
   ]
 );
+
+// Sesiones de carga fragmentada (>2.4 MB sin exceder límite serverless)
+export const mediaUploadSessions = pgTable(
+  'media_upload_sessions',
+  {
+    id: text('id').primaryKey(),
+    uploadedByUid: text('uploaded_by_uid').notNull(),
+    fileName: text('file_name').notNull(),
+    mimeType: text('mime_type').notNull(),
+    totalSize: integer('total_size').notNull().default(0),
+    totalChunks: integer('total_chunks').notNull().default(1),
+    chunksJson: jsonb('chunks_json').$type<Record<string, string>>().notNull().default({}),
+    expiresAt: text('expires_at').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [index('media_upload_sessions_expires_idx').on(table.expiresAt)]
+);
+
+// Enlaces temporales de compartición segura para documentos
+export const documentShares = pgTable(
+  'document_shares',
+  {
+    id: text('id').primaryKey(),
+    documentId: text('document_id').notNull(),
+    token: text('token').notNull().unique(),
+    expiresAt: text('expires_at').notNull().default(''),
+    allowDownload: boolean('allow_download').notNull().default(true),
+    maxViews: integer('max_views').notNull().default(0),
+    viewCount: integer('view_count').notNull().default(0),
+    createdByUid: text('created_by_uid').notNull(),
+    createdByName: text('created_by_name').notNull().default(''),
+    revokedAt: text('revoked_at').notNull().default(''),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [index('document_shares_doc_idx').on(table.documentId)]
+);
+
+// Trazabilidad de vistas y descargas sobre documentos
+export const documentAccessLogs = pgTable(
+  'document_access_logs',
+  {
+    id: text('id').primaryKey(),
+    documentId: text('document_id').notNull(),
+    actorUid: text('actor_uid').notNull().default(''),
+    actorName: text('actor_name').notNull().default(''),
+    action: text('action').notNull().default('vista'),
+    shareToken: text('share_token').notNull().default(''),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [index('document_access_logs_doc_idx').on(table.documentId, table.createdAt)]
+);
+
+// Planillas y matrices personalizadas persistentes con bloqueo e historial
+export const spreadsheets = pgTable(
+  'spreadsheets',
+  {
+    id: text('id').primaryKey(),
+    title: text('title').notNull(),
+    description: text('description').notNull().default(''),
+    category: text('category').notNull().default('General'),
+    sourceType: text('source_type').notNull().default('manual'),
+    commissionId: text('commission_id').notNull().default(''),
+    columnsJson: jsonb('columns_json').$type<SpreadsheetColumn[]>().notNull().default([]),
+    rowsJson: jsonb('rows_json').$type<Array<Record<string, string | number>>>().notNull().default([]),
+    locked: boolean('locked').notNull().default(false),
+    lockedByUid: text('locked_by_uid').notNull().default(''),
+    lockedByName: text('locked_by_name').notNull().default(''),
+    lockedAt: text('locked_at').notNull().default(''),
+    version: integer('version').notNull().default(1),
+    versionHistory: jsonb('version_history').$type<SpreadsheetVersionEntry[]>().notNull().default([]),
+    createdByUid: text('created_by_uid').notNull(),
+    createdByName: text('created_by_name').notNull().default(''),
+    updatedByUid: text('updated_by_uid').notNull().default(''),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [index('spreadsheets_commission_idx').on(table.commissionId, table.updatedAt)]
+);
+
+// Contadores atómicos anuales para consecutivos de oficios (OF-YYYY-NNN)
+export const letterCounters = pgTable('letter_counters', {
+  year: integer('year').primaryKey(),
+  lastSeq: integer('last_seq').notNull().default(0),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// Registro histórico oficial de oficios emitidos, enviados y radicados
+export const issuedLetters = pgTable(
+  'issued_letters',
+  {
+    id: text('id').primaryKey(),
+    consecutive: text('consecutive').notNull().unique(),
+    year: integer('year').notNull(),
+    templateId: text('template_id').notNull().default(''),
+    templateTitle: text('template_title').notNull().default(''),
+    subject: text('subject').notNull(),
+    category: text('category').notNull().default('Oficio'),
+    recipientName: text('recipient_name').notNull().default(''),
+    recipientRole: text('recipient_role').notNull().default(''),
+    recipientEntity: text('recipient_entity').notNull().default(''),
+    recipientEmail: text('recipient_email').notNull().default(''),
+    commissionId: text('commission_id').notNull().default(''),
+    linkedEntityType: text('linked_entity_type').notNull().default(''),
+    linkedEntityId: text('linked_entity_id').notNull().default(''),
+    senderUid: text('sender_uid').notNull(),
+    senderName: text('sender_name').notNull().default(''),
+    senderRole: text('sender_role').notNull().default(''),
+    bodyRendered: text('body_rendered').notNull(),
+    variablesUsed: jsonb('variables_used').$type<Record<string, string>>().notNull().default({}),
+    status: text('status').notNull().default('emitido'),
+    documentId: text('document_id').notNull().default(''),
+    sentAt: text('sent_at').notNull().default(''),
+    sentByEmail: text('sent_by_email').notNull().default(''),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [index('issued_letters_year_idx').on(table.year, table.createdAt)]
+);
+

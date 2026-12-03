@@ -5,16 +5,14 @@ import {
   ClipboardCheck,
   Columns3,
   Edit3,
-  FileSpreadsheet,
   List,
   Trash2,
   X,
 } from 'lucide-react';
 import { apiRequest, triggerPortalRefresh } from '../../../lib/apiClient';
-import { exportStyledWorkbook } from '../../../lib/excelExport';
-import { buildCleanExportFileName } from '../../../lib/exportSignatures';
 import { getBogotaDateString } from '../../../lib/roleTerms';
 import type { Commission, Commitment, CommitmentOrigin, PublicCouncilor, RoleTerm } from '../../../types/cmj';
+import { ExportMenu } from '../../export/ExportMenu';
 import { useToast } from '../../ToastProvider';
 import { EmptyState } from '../../ui/AnimatedPrimitives';
 import { ConfirmDialog, DataToolbar, PaginationBar } from '../../ui/DataTableUI';
@@ -79,10 +77,9 @@ export function CommitmentsSection({
   const [editCompDue, setEditCompDue] = useState('');
   const [editCompNotes, setEditCompNotes] = useState('');
 
-  // Confirmar eliminación y exportación
+  // Confirmar eliminación
   const [deleteTarget, setDeleteTarget] = useState<Commitment | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const [exporting, setExporting] = useState(false);
 
   const isOverdue = (c: Commitment) =>
     Boolean(c.dueDate && c.dueDate < todayIso && c.status !== 'cumplido');
@@ -209,60 +206,43 @@ export function CommitmentsSection({
     }
   };
 
-  const handleExportCommitmentsExcel = async () => {
-    setExporting(true);
-    try {
-      await exportStyledWorkbook({
-        fileName: buildCleanExportFileName('Compromisos', 'xlsx'),
-        reportTitle: 'Seguimiento de Compromisos Institucionales',
-        moduleName: 'Votaciones y Compromisos',
-        generatedBy: actorName,
-        signatures: {
-          scope: 'cmj',
-          roleTerms,
-          publicCouncilors,
-          commissions,
-        },
-        sheets: [
-          {
-            name: 'Compromisos',
-            title: 'Matriz de Seguimiento de Compromisos CMJ',
-            kpis: [
-              { label: 'Total compromisos', value: filtered.length },
-              { label: 'Cumplidos', value: filtered.filter((c) => c.status === 'cumplido').length },
-              { label: 'Vencidos', value: filtered.filter((c) => isOverdue(c)).length },
-            ],
-            columns: [
-              { key: 'titulo', header: 'Compromiso / Acuerdo', type: 'text', minWidth: 34, wrap: true },
-              { key: 'origen', header: 'Origen', type: 'text', minWidth: 16 },
-              { key: 'responsable', header: 'Responsable', type: 'text', minWidth: 22 },
-              { key: 'comision', header: 'Comisión', type: 'text', minWidth: 22 },
-              { key: 'estado', header: 'Estado', type: 'text', minWidth: 14 },
-              { key: 'avance', header: 'Avance', type: 'percent', minWidth: 12 },
-              { key: 'limite', header: 'Fecha límite', type: 'date', minWidth: 14 },
-              { key: 'observaciones', header: 'Observaciones', type: 'text', minWidth: 26, wrap: true },
-            ],
-            rows: filtered.map((c) => ({
-              titulo: c.title,
-              origen: ORIGIN_LABELS[c.origin || 'plenaria'],
-              responsable: c.responsibleName,
-              comision:
-                commissions.find((cm) => cm.id === c.commissionId)?.name || 'Plenaria General',
-              estado: isOverdue(c) ? 'VENCIDO' : c.status.replace('_', ' ').toUpperCase(),
-              avance: (c.progress ?? 0) / 100,
-              limite: c.dueDate || '',
-              observaciones: c.notes || '',
-            })),
-          },
-        ],
-      });
-      showToast('Compromisos exportados a Excel', 'success');
-    } catch {
-      showToast('No se pudo generar el archivo Excel de compromisos', 'error');
-    } finally {
-      setExporting(false);
-    }
-  };
+  const buildCommitmentsExportOptions = () => ({
+    fileType: 'Compromisos',
+    reportTitle: 'Seguimiento de Compromisos Institucionales',
+    moduleName: 'Votaciones y Compromisos',
+    generatedBy: actorName,
+    signatures: {
+      scope: 'cmj' as const,
+      roleTerms,
+      publicCouncilors,
+      commissions,
+    },
+    kpis: [
+      { label: 'Total compromisos', value: filtered.length },
+      { label: 'Cumplidos', value: filtered.filter((c) => c.status === 'cumplido').length },
+      { label: 'Vencidos', value: filtered.filter((c) => isOverdue(c)).length },
+    ],
+    columns: [
+      { key: 'titulo', header: 'Compromiso / Acuerdo', type: 'text' as const, minWidth: 34, wrap: true },
+      { key: 'origen', header: 'Origen', type: 'text' as const, minWidth: 16 },
+      { key: 'responsable', header: 'Responsable', type: 'text' as const, minWidth: 22 },
+      { key: 'comision', header: 'Comisión', type: 'text' as const, minWidth: 22 },
+      { key: 'estado', header: 'Estado', type: 'text' as const, minWidth: 14 },
+      { key: 'avance', header: 'Avance', type: 'percent' as const, minWidth: 12 },
+      { key: 'limite', header: 'Fecha límite', type: 'date' as const, minWidth: 14 },
+      { key: 'observaciones', header: 'Observaciones', type: 'text' as const, minWidth: 26, wrap: true },
+    ],
+    rows: filtered.map((c) => ({
+      titulo: c.title,
+      origen: ORIGIN_LABELS[c.origin || 'plenaria'],
+      responsable: c.responsibleName,
+      comision: commissions.find((cm) => cm.id === c.commissionId)?.name || 'Plenaria General',
+      estado: isOverdue(c) ? 'VENCIDO' : c.status.replace('_', ' ').toUpperCase(),
+      avance: (c.progress ?? 0) / 100,
+      limite: c.dueDate || '',
+      observaciones: c.notes || '',
+    })),
+  });
 
   const kanbanColumns: Array<{
     key: 'pendiente' | 'en_progreso' | 'cumplido' | 'vencidos';
@@ -335,15 +315,12 @@ export function CommitmentsSection({
             </button>
           </div>
 
-          <button
-            type="button"
-            disabled={exporting}
-            onClick={handleExportCommitmentsExcel}
-            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-3.5 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 disabled:opacity-60 cursor-pointer whitespace-nowrap"
-          >
-            <FileSpreadsheet className="h-3.5 w-3.5" />
-            {exporting ? 'Generando...' : 'Exportar Excel'}
-          </button>
+          <ExportMenu
+            compact
+            label="Exportar"
+            formats={['xlsx', 'pdf', 'csv', 'docx']}
+            getOptions={buildCommitmentsExportOptions}
+          />
         </div>
       </div>
 

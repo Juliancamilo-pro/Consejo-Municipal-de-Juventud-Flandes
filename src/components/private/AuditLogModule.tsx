@@ -1,15 +1,13 @@
 import React, { useMemo, useState } from 'react';
-import { Download, FileSpreadsheet, History } from 'lucide-react';
-import { exportCsvWithBom, exportStyledWorkbook } from '../../lib/excelExport';
-import { buildCleanExportFileName } from '../../lib/exportSignatures';
+import { History } from 'lucide-react';
+import { formatBogotaDateTime } from '../../lib/roleTerms';
 import type { AuditLog, PublicCouncilor, RoleTerm } from '../../types/cmj';
-import { useToast } from '../ToastProvider';
+import { ExportMenu } from '../export/ExportMenu';
 import { DataToolbar, PaginationBar } from '../ui/DataTableUI';
 
 function formatAuditDate(value: unknown): string {
   if (!value) return '';
-  const d = new Date(String(value));
-  return Number.isNaN(d.getTime()) ? String(value) : d.toLocaleString('es-CO');
+  return formatBogotaDateTime(String(value));
 }
 
 export function AuditLogModule({
@@ -21,12 +19,10 @@ export function AuditLogModule({
   publicCouncilors?: PublicCouncilor[];
   roleTerms?: RoleTerm[];
 }) {
-  const { showToast } = useToast();
   const [search, setSearch] = useState('');
   const [moduleFilter, setModuleFilter] = useState('all');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(15);
-  const [exporting, setExporting] = useState(false);
 
   const modules = useMemo(() => {
     const set = new Set<string>();
@@ -54,26 +50,31 @@ export function AuditLogModule({
   const safePage = Math.min(page, totalPages);
   const pagedLogs = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
 
-  const handleExportExcel = async () => {
-    if (filtered.length === 0) {
-      showToast('No hay registros de auditoría para exportar', 'info');
-      return;
-    }
-    setExporting(true);
-    try {
-      await exportStyledWorkbook({
-        fileName: buildCleanExportFileName('Auditoria', 'xlsx'),
-        reportTitle: 'Registro Oficial de Auditoría del Portal CMJ',
-        moduleName: 'Auditoría',
-        signatures: {
-          scope: 'cmj',
-          roleTerms,
-          publicCouncilors,
-        },
-        sheets: [
-          {
-            name: 'Auditoría',
-            title: 'Historial de Acciones Registradas',
+  return (
+    <div className="cmj-card p-6 space-y-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
+            <History className="h-5 w-5 text-emerald-700 dark:text-emerald-400" /> Historial de Auditoría
+          </h2>
+          <p className="text-xs text-slate-500">
+            Registro inmutable de acciones realizadas por la Mesa Directiva y Consejeros ({filtered.length}).
+          </p>
+        </div>
+        <ExportMenu
+          compact
+          disabled={filtered.length === 0}
+          formats={['xlsx', 'pdf', 'csv']}
+          getOptions={() => ({
+            fileType: 'Auditoria',
+            reportTitle: 'Registro Oficial de Auditoría del Portal CMJ',
+            moduleName: 'Auditoría',
+            filtersSummary: `Módulo: ${moduleFilter === 'all' ? 'Todos' : moduleFilter}${search.trim() ? ` · Búsqueda: "${search.trim()}"` : ''}`,
+            signatures: {
+              scope: 'cmj',
+              roleTerms,
+              publicCouncilors,
+            },
             kpis: [{ label: 'Eventos listados', value: filtered.length }],
             columns: [
               { key: 'fecha', header: 'Fecha / Hora', type: 'text', minWidth: 18, maxWidth: 24 },
@@ -91,70 +92,8 @@ export function AuditLogModule({
               accion: a.action,
               objetivo: a.targetTitle,
             })),
-          },
-        ],
-      });
-      showToast('Auditoría exportada a Excel', 'success');
-    } catch {
-      showToast('No se pudo exportar el archivo Excel', 'error');
-    } finally {
-      setExporting(false);
-    }
-  };
-
-  const handleExportCsv = () => {
-    if (filtered.length === 0) return;
-    exportCsvWithBom({
-      fileName: buildCleanExportFileName('Auditoria', 'csv'),
-      headers: [
-        { key: 'fecha', label: 'Fecha' },
-        { key: 'responsable', label: 'Responsable' },
-        { key: 'cargo', label: 'Cargo' },
-        { key: 'modulo', label: 'Modulo' },
-        { key: 'accion', label: 'Accion' },
-        { key: 'objetivo', label: 'Objetivo' },
-      ],
-      rows: filtered.map((a) => ({
-        fecha: a.createdAt || '',
-        responsable: a.actorName,
-        cargo: a.actorRoleLabel,
-        modulo: a.module,
-        accion: a.action,
-        objetivo: a.targetTitle,
-      })),
-    });
-    showToast('Auditoría exportada en CSV', 'success');
-  };
-
-  return (
-    <div className="cmj-card p-6 space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
-            <History className="h-5 w-5 text-emerald-700 dark:text-emerald-400" /> Historial de Auditoría
-          </h2>
-          <p className="text-xs text-slate-500">
-            Registro inmutable de acciones realizadas por la Mesa Directiva y Consejeros ({filtered.length}).
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            disabled={exporting}
-            onClick={handleExportExcel}
-            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 cursor-pointer whitespace-nowrap"
-          >
-            <FileSpreadsheet className="h-3.5 w-3.5" />
-            {exporting ? 'Generando...' : 'Exportar Excel (.xlsx)'}
-          </button>
-          <button
-            type="button"
-            onClick={handleExportCsv}
-            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap"
-          >
-            <Download className="h-3.5 w-3.5" /> CSV
-          </button>
-        </div>
+          })}
+        />
       </div>
 
       <DataToolbar

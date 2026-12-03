@@ -5,6 +5,7 @@ import {
   appendExcelSignatureFooter,
   type ExportSignatureContext,
 } from './exportSignatures';
+import { formatBogotaDateTime } from './formatters';
 
 export type ExcelColumnType = 'text' | 'number' | 'integer' | 'percent' | 'currency' | 'date';
 
@@ -35,9 +36,12 @@ export interface ExportWorkbookOptions {
   reportTitle: string;
   moduleName: string;
   generatedBy?: string;
+  filtersSummary?: string;
+  watermark?: string;
   includeSummarySheet?: boolean;
   signatures?: ExportSignatureContext | false;
   sheets: ExcelSheetSpec[];
+  onProgress?: (pct: number) => void;
 }
 
 const HEADER_FILL: ExcelJS.Fill = {
@@ -144,7 +148,9 @@ function buildWorksheet(
   reportTitle: string,
   moduleName: string,
   generatedBy?: string,
-  workbookSignatures?: ExportSignatureContext | false
+  workbookSignatures?: ExportSignatureContext | false,
+  filtersSummary?: string,
+  watermark?: string
 ) {
   const ws = wb.addWorksheet(sheetName, {
     pageSetup: {
@@ -163,18 +169,21 @@ function buildWorksheet(
       },
     },
     headerFooter: {
-      oddFooter: '&C&8Consejo Municipal de Juventudes de Flandes, Tolima · Página &P de &N',
+      oddFooter: `&C&8Consejo Municipal de Juventudes de Flandes, Tolima${
+        watermark ? ` · [${watermark.toUpperCase()}]` : ''
+      } · Página &P de &N`,
     },
   });
 
   const colCount = Math.max(1, spec.columns.length);
-  const nowLabel = new Date().toLocaleString('es-CO', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  });
+  const nowLabel = formatBogotaDateTime(new Date().toISOString());
 
   // Fila 1: Banner Institucional CMJ
-  const row1 = ws.addRow(['CONSEJO MUNICIPAL DE JUVENTUDES DE FLANDES · TOLIMA']);
+  const row1 = ws.addRow([
+    `CONSEJO MUNICIPAL DE JUVENTUDES DE FLANDES · TOLIMA${
+      watermark ? `   [${watermark.toUpperCase()}]` : ''
+    }`,
+  ]);
   ws.mergeCells(1, 1, 1, colCount);
   row1.height = 28;
   const c1 = row1.getCell(1);
@@ -187,7 +196,7 @@ function buildWorksheet(
     spec.subtitle ||
     `${spec.title || reportTitle} · Módulo: ${moduleName} · Generado: ${nowLabel}${
       generatedBy ? ` · Por: ${generatedBy}` : ''
-    }`;
+    }${filtersSummary ? ` · Filtros: ${filtersSummary}` : ''}`;
   const row2 = ws.addRow([subtitle]);
   ws.mergeCells(2, 1, 2, colCount);
   row2.height = 22;
@@ -404,15 +413,18 @@ function buildWorksheet(
   }
 }
 
-export async function exportStyledWorkbook({
-  fileName,
+export async function exportStyledWorkbookBlob({
   reportTitle,
   moduleName,
   generatedBy,
+  filtersSummary,
+  watermark,
   includeSummarySheet = false,
   signatures,
   sheets,
-}: ExportWorkbookOptions): Promise<void> {
+  onProgress,
+}: Omit<ExportWorkbookOptions, 'fileName'>): Promise<Blob> {
+  onProgress?.(10);
   const wb = new ExcelJS.Workbook();
   wb.creator = generatedBy || 'CMJ Flandes, Tolima';
   wb.created = new Date();
@@ -439,10 +451,21 @@ export async function exportStyledWorkbook({
         columnas: s.columns.length,
       })),
     };
-    buildWorksheet(wb, summaryName, summarySpec, reportTitle, moduleName, generatedBy, false);
+    buildWorksheet(
+      wb,
+      summaryName,
+      summarySpec,
+      reportTitle,
+      moduleName,
+      generatedBy,
+      false,
+      filtersSummary,
+      watermark
+    );
   }
 
-  for (const spec of sheets) {
+  for (let i = 0; i < sheets.length; i++) {
+    const spec = sheets[i];
     const safeName = sanitizeSheetName(spec.name, usedNames);
     buildWorksheet(
       wb,
@@ -451,15 +474,29 @@ export async function exportStyledWorkbook({
       reportTitle,
       moduleName,
       generatedBy,
-      signatures
+      signatures,
+      filtersSummary,
+      watermark
     );
+    onProgress?.(20 + Math.round(((i + 1) / Math.max(1, sheets.length)) * 60));
+    if (sheets.length > 1) {
+      await new Promise((r) => window.setTimeout(r, 0));
+    }
   }
 
   const buffer = await wb.xlsx.writeBuffer();
-  const blob = new Blob([buffer], {
+  onProgress?.(100);
+  return new Blob([buffer], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   });
-  triggerBlobDownload(blob, fileName.endsWith('.xlsx') ? fileName : `${fileName}.xlsx`);
+}
+
+export async function exportStyledWorkbook(options: ExportWorkbookOptions): Promise<void> {
+  const blob = await exportStyledWorkbookBlob(options);
+  triggerBlobDownload(
+    blob,
+    options.fileName.endsWith('.xlsx') ? options.fileName : `${options.fileName}.xlsx`
+  );
 }
 
 function escapeCsvCell(value: unknown): string {

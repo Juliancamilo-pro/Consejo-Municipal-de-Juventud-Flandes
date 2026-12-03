@@ -144,6 +144,7 @@ export async function apiRequest<T>(
     method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
     body?: unknown;
     skipRefresh?: boolean;
+    signal?: AbortSignal;
   } = {}
 ): Promise<T> {
   const method = options.method || 'GET';
@@ -156,6 +157,7 @@ export async function apiRequest<T>(
       method,
       body: options.body,
       bearerToken: inMemoryBearerToken,
+      signal: options.signal,
     }));
   } catch {
     throw new ApiRequestError(

@@ -272,8 +272,18 @@ export function MediaUploader({
 
   useEffect(() => {
     const handlePaste = (e: ClipboardEvent) => {
-      if (!e.clipboardData?.files?.length) return;
-      addFiles(e.clipboardData.files);
+      const files = e.clipboardData?.files;
+      if (!files || files.length === 0) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+      ) {
+        // Only intercept paste inside inputs if actual image/file items exist
+        const hasRealFile = Array.from(files).some((f) => f.size > 0);
+        if (!hasRealFile) return;
+      }
+      addFiles(files);
       showToast('Archivo pegado desde el portapapeles', 'info');
     };
     window.addEventListener('paste', handlePaste);
@@ -292,38 +302,116 @@ export function MediaUploader({
       reader.readAsDataURL(blob);
     });
 
+  const abortControllersRef = useRef<Map<string, AbortController>>(new Map());
+
+  const uploadBlobSmart = async (
+    itemId: string,
+    blob: Blob,
+    fileName: string,
+    mimeType: string,
+    onProgress?: (pct: number) => void,
+    signal?: AbortSignal
+  ): Promise<{ url: string; storagePath: string }> => {
+    const DIRECT_LIMIT = 2.4 * 1024 * 1024; // ~3.2 MB JSON Base64 (safe under Vercel 4.5 MB limit)
+    if (blob.size <= DIRECT_LIMIT) {
+      const base64Data = await blobToBase64(blob);
+      if (cancelledIdsRef.current.has(itemId) || signal?.aborted) {
+        throw new DOMException('Upload cancelled', 'AbortError');
+      }
+      onProgress?.(60);
+      const res = await apiRequest<{ url: string; storagePath: string }>('/api/media/upload', {
+        method: 'POST',
+        body: {
+          folder: storageFolder,
+          fileName,
+          mimeType,
+          fileSize: blob.size,
+          base64Data,
+        },
+        signal,
+        skipRefresh: true,
+      });
+      onProgress?.(90);
+      return res;
+    }
+
+    // Chunked upload for files > 2.4 MB (each 1.5 MB binary slice ≈ 2.0 MB JSON Base64)
+    const CHUNK_SIZE = 1.5 * 1024 * 1024;
+    const totalChunks = Math.ceil(blob.size / CHUNK_SIZE);
+    onProgress?.(8);
+    const initRes = await apiRequest<{ sessionId: string }>('/api/media/upload/init', {
+      method: 'POST',
+      body: {
+        folder: storageFolder,
+        fileName,
+        mimeType,
+        fileSize: blob.size,
+        totalChunks,
+      },
+      signal,
+      skipRefresh: true,
+    });
+
+    for (let idx = 0; idx < totalChunks; idx += 1) {
+      if (cancelledIdsRef.current.has(itemId) || signal?.aborted) {
+        throw new DOMException('Upload cancelled', 'AbortError');
+      }
+      const start = idx * CHUNK_SIZE;
+      const end = Math.min(blob.size, start + CHUNK_SIZE);
+      const chunkB64 = await blobToBase64(blob.slice(start, end));
+      await apiRequest<{ ok: boolean }>('/api/media/upload/chunk', {
+        method: 'POST',
+        body: {
+          sessionId: initRes.sessionId,
+          chunkIndex: idx,
+          base64Data: chunkB64,
+        },
+        signal,
+        skipRefresh: true,
+      });
+      const pct = Math.min(88, Math.round(10 + ((idx + 1) / totalChunks) * 78));
+      onProgress?.(pct);
+    }
+
+    if (cancelledIdsRef.current.has(itemId) || signal?.aborted) {
+      throw new DOMException('Upload cancelled', 'AbortError');
+    }
+
+    const doneRes = await apiRequest<{ url: string; storagePath: string }>(
+      '/api/media/upload/complete',
+      {
+        method: 'POST',
+        body: { sessionId: initRes.sessionId },
+        signal,
+        skipRefresh: true,
+      }
+    );
+    onProgress?.(95);
+    return doneRes;
+  };
+
   const uploadSingleItem = async (item: QueuedItem): Promise<UploadedFileInfo | null> => {
     const blobToUpload = item.processedBlob || item.file;
     cancelledIdsRef.current.delete(item.id);
+    const controller = new AbortController();
+    abortControllersRef.current.set(item.id, controller);
 
     setQueue((prev) =>
       prev.map((q) =>
-        q.id === item.id ? { ...q, status: 'uploading', progress: 15, errorMsg: undefined } : q
+        q.id === item.id ? { ...q, status: 'uploading', progress: 5, errorMsg: undefined } : q
       )
     );
 
     try {
-      const base64Data = await blobToBase64(blobToUpload);
-      if (cancelledIdsRef.current.has(item.id)) {
-        setQueue((prev) =>
-          prev.map((q) => (q.id === item.id ? { ...q, status: 'cancelled', progress: 0 } : q))
-        );
-        return null;
-      }
-
-      setQueue((prev) => prev.map((q) => (q.id === item.id ? { ...q, progress: 50 } : q)));
-
-      const mainRes = await apiRequest<{ url: string; storagePath: string }>('/api/media/upload', {
-        method: 'POST',
-        body: {
-          folder: storageFolder,
-          fileName: item.finalName,
-          mimeType: item.finalMime,
-          fileSize: blobToUpload.size,
-          base64Data,
-        },
-        skipRefresh: true,
-      });
+      const mainRes = await uploadBlobSmart(
+        item.id,
+        blobToUpload,
+        item.finalName,
+        item.finalMime,
+        (pct) =>
+          setQueue((prev) => prev.map((q) => (q.id === item.id ? { ...q, progress: pct } : q))),
+        controller.signal
+      );
 
       let thumbUrl: string | undefined;
       let thumbStoragePath: string | undefined;
@@ -338,6 +426,7 @@ export function MediaUploader({
             fileSize: item.processedThumbBlob.size,
             base64Data: thumbB64,
           },
+          signal: controller.signal,
           skipRefresh: true,
         });
         thumbUrl = resolveApiUrl(thumbRes.url);
@@ -348,7 +437,7 @@ export function MediaUploader({
       let profileThumbUrl: string | undefined;
       let profileMediumUrl: string | undefined;
       if (imagePreset === 'profile' && item.profileThumb && item.profileMedium) {
-        setQueue((prev) => prev.map((q) => (q.id === item.id ? { ...q, progress: 78 } : q)));
+        setQueue((prev) => prev.map((q) => (q.id === item.id ? { ...q, progress: 92 } : q)));
         const [b96, b256] = await Promise.all([
           blobToBase64(item.profileThumb.blob),
           blobToBase64(item.profileMedium.blob),
@@ -363,6 +452,7 @@ export function MediaUploader({
               fileSize: item.profileThumb.blob.size,
               base64Data: b96,
             },
+            signal: controller.signal,
             skipRefresh: true,
           }),
           apiRequest<{ url: string }>('/api/media/upload', {
@@ -374,6 +464,7 @@ export function MediaUploader({
               fileSize: item.profileMedium.blob.size,
               base64Data: b256,
             },
+            signal: controller.signal,
             skipRefresh: true,
           }),
         ]);
@@ -402,6 +493,12 @@ export function MediaUploader({
       );
       return info;
     } catch (error) {
+      if (cancelledIdsRef.current.has(item.id) || (error instanceof DOMException && error.name === 'AbortError')) {
+        setQueue((prev) =>
+          prev.map((q) => (q.id === item.id ? { ...q, status: 'cancelled', progress: 0 } : q))
+        );
+        return null;
+      }
       setQueue((prev) =>
         prev.map((q) =>
           q.id === item.id
@@ -415,6 +512,8 @@ export function MediaUploader({
         )
       );
       return null;
+    } finally {
+      abortControllersRef.current.delete(item.id);
     }
   };
 

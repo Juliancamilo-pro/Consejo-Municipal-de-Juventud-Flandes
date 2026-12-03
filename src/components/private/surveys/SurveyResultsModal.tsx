@@ -1,8 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { BellRing, FileSpreadsheet, Lock, Users } from 'lucide-react';
+import { BellRing, Lock, Users } from 'lucide-react';
 import { ApiRequestError, apiRequest } from '../../../lib/apiClient';
-import { exportStyledWorkbook } from '../../../lib/excelExport';
-import { buildCleanExportFileName } from '../../../lib/exportSignatures';
 import { formatBogotaDateTime } from '../../../lib/formatters';
 import type {
   CallOrSurvey,
@@ -11,6 +9,7 @@ import type {
   RoleTerm,
   SurveyResponse,
 } from '../../../types/cmj';
+import { ExportMenu } from '../../export/ExportMenu';
 import { useToast } from '../../ToastProvider';
 import { ResponsiveModal } from '../../ui/DataTableUI';
 
@@ -59,7 +58,6 @@ export function SurveyResultsModal({
   const [pendingCouncilors, setPendingCouncilors] = useState<PendingCouncilorItem[]>([]);
   const [lastRemindedAt, setLastRemindedAt] = useState('');
   const [reminding, setReminding] = useState(false);
-  const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
     if (!survey) {
@@ -135,72 +133,67 @@ export function SurveyResultsModal({
     }
   };
 
-  const handleExport = async () => {
-    if (!survey) return;
-    setExporting(true);
-    try {
-      const questions = survey.questions || [];
-      await exportStyledWorkbook({
-        fileName: buildCleanExportFileName('Encuesta-Respuestas', 'xlsx', survey.title.slice(0, 22)),
-        reportTitle: `Resultados — ${survey.title}`,
+  const buildSurveyResponsesExportOptions = () => {
+    if (!survey) {
+      return {
+        fileType: 'Encuesta-Respuestas',
+        reportTitle: 'Resultados de Encuesta CMJ',
         moduleName: 'Convocatorias y Encuestas',
-        generatedBy: actorName,
-        signatures: {
-          scope: 'cmj',
-          roleTerms,
-          publicCouncilors,
-          commissions,
-        },
-        sheets: [
-          {
-            name: 'Respuestas',
-            title: survey.title,
-            kpis: [
-              { label: 'Total respuestas', value: responses.length },
-              { label: 'Pendientes internos', value: enrichedPending.length },
-            ],
-            columns: [
-              { key: 'participante', header: 'Participante', type: 'text', minWidth: 22, maxWidth: 32 },
-              { key: 'correo', header: 'Correo', type: 'text', minWidth: 22, maxWidth: 32 },
-              { key: 'opcion', header: 'Respuesta Principal', type: 'text', minWidth: 22, maxWidth: 38, wrap: true },
-              ...questions.map((q, idx) => ({
-                key: `q_${idx}`,
-                header: `P${idx + 1}: ${q.prompt.slice(0, 26)}`,
-                type: 'text' as const,
-                minWidth: 18,
-                maxWidth: 36,
-                wrap: true,
-              })),
-              { key: 'comentario', header: 'Comentario', type: 'text', minWidth: 28, maxWidth: 46, wrap: true },
-              { key: 'fecha', header: 'Fecha', type: 'date', minWidth: 14, maxWidth: 18 },
-            ],
-            rows: responses.map((r) => {
-              const row: Record<string, string | number | boolean> = {
-                participante: r.respondentName,
-                correo: r.respondentEmail || '—',
-                opcion: r.selectedOption,
-                comentario: r.comment || '—',
-                fecha: typeof r.createdAt === 'string' ? r.createdAt : '',
-              };
-              questions.forEach((q, idx) => {
-                const v = r.answers?.[q.id];
-                row[`q_${idx}`] = Array.isArray(v)
-                  ? v.join(', ')
-                  : v !== undefined && v !== null
-                    ? String(v)
-                    : '—';
-              });
-              return row;
-            }),
-          },
-        ],
-      });
-      showToast('Respuestas exportadas a Excel', 'success');
-    } catch {
-      showToast('No se pudo exportar el archivo Excel', 'error');
-    } finally {
-      setExporting(false);
+        columns: [],
+        rows: [],
+      };
     }
+    const qsList = survey.questions || [];
+    return {
+      fileType: 'Encuesta-Respuestas',
+      fileDetail: survey.title.slice(0, 22),
+      reportTitle: `Resultados — ${survey.title}`,
+      moduleName: 'Convocatorias y Encuestas',
+      generatedBy: actorName,
+      signatures: {
+        scope: 'cmj' as const,
+        roleTerms,
+        publicCouncilors,
+        commissions,
+      },
+      kpis: [
+        { label: 'Total respuestas', value: responses.length },
+        { label: 'Pendientes internos', value: enrichedPending.length },
+      ],
+      columns: [
+        { key: 'participante', header: 'Participante', type: 'text' as const, minWidth: 22, maxWidth: 32 },
+        { key: 'correo', header: 'Correo', type: 'text' as const, minWidth: 22, maxWidth: 32 },
+        { key: 'opcion', header: 'Respuesta Principal', type: 'text' as const, minWidth: 22, maxWidth: 38, wrap: true },
+        ...qsList.map((q, idx) => ({
+          key: `q_${idx}`,
+          header: `P${idx + 1}: ${q.prompt.slice(0, 26)}`,
+          type: 'text' as const,
+          minWidth: 18,
+          maxWidth: 36,
+          wrap: true,
+        })),
+        { key: 'comentario', header: 'Comentario', type: 'text' as const, minWidth: 28, maxWidth: 46, wrap: true },
+        { key: 'fecha', header: 'Fecha', type: 'date' as const, minWidth: 14, maxWidth: 18 },
+      ],
+      rows: responses.map((r) => {
+        const row: Record<string, string | number | boolean> = {
+          participante: r.respondentName,
+          correo: r.respondentEmail || '—',
+          opcion: r.selectedOption,
+          comentario: r.comment || '—',
+          fecha: typeof r.createdAt === 'string' ? r.createdAt : '',
+        };
+        qsList.forEach((q, idx) => {
+          const v = r.answers?.[q.id];
+          row[`q_${idx}`] = Array.isArray(v)
+            ? v.join(', ')
+            : v !== undefined && v !== null
+              ? String(v)
+              : '—';
+        });
+        return row;
+      }),
+    };
   };
 
   if (!survey) return null;
@@ -250,15 +243,11 @@ export function SurveyResultsModal({
                 </button>
               )}
             {responses.length > 0 && canExport && (
-              <button
-                type="button"
-                disabled={exporting}
-                onClick={handleExport}
-                className="min-h-[34px] inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 px-3 py-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300 cursor-pointer disabled:opacity-50"
-              >
-                <FileSpreadsheet className="h-3.5 w-3.5" />
-                {exporting ? 'Generando...' : 'Exportar (.xlsx)'}
-              </button>
+              <ExportMenu
+                compact
+                formats={['xlsx', 'pdf', 'csv']}
+                getOptions={buildSurveyResponsesExportOptions}
+              />
             )}
           </div>
         </div>

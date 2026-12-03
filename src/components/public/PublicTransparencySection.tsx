@@ -9,7 +9,6 @@ import {
   Copy,
   Eye,
   Lock,
-  Printer,
   Scale,
   Search,
   Share2,
@@ -30,6 +29,7 @@ import type {
 } from '../../types/cmj';
 import { BrandLogo } from '../BrandLogo';
 import { ExportSignatureBlock } from '../ExportSignatureBlock';
+import { ExportMenu } from '../export/ExportMenu';
 import { useToast } from '../ToastProvider';
 import {
   MAJORITY_LABELS,
@@ -633,13 +633,50 @@ export function PublicTransparencySection({
                 </div>
               </div>
               <div className="flex items-center gap-1.5 no-print shrink-0">
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-[var(--cmj-accent)] px-3 py-1.5 text-xs font-bold text-[var(--cmj-accent-contrast)] cursor-pointer"
-                >
-                  <Printer className="h-3.5 w-3.5" /> Imprimir
-                </button>
+                <ExportMenu
+                  compact
+                  label="PDF / Imprimir"
+                  formats={['pdf', 'print']}
+                  allowColumnPicker={false}
+                  allowWatermarkToggle={false}
+                  getOptions={() => ({
+                    fileType: 'Votacion-Publica',
+                    fileDetail: selectedVote.title.slice(0, 24),
+                    reportTitle: `Reporte Ciudadano de Votación — ${selectedVote.title}`,
+                    subtitle: `${MODE_LABELS[selectedVote.voteMode || 'nominal']} · ${MAJORITY_LABELS[selectedVote.majorityType || 'simple']}`,
+                    moduleName: 'Portal Público · Transparencia',
+                    kpis: [
+                      { label: 'Participantes', value: selectedVote.totalVotesCast },
+                      { label: 'Estado', value: selectedVote.status.toUpperCase() },
+                    ],
+                    columns: [
+                      { key: 'opcion', header: 'Opción', type: 'text', minWidth: 28 },
+                      { key: 'votos', header: 'Votos', type: 'integer', minWidth: 10 },
+                      { key: 'porcentaje', header: '%', type: 'text', minWidth: 10 },
+                    ],
+                    rows: selectedVote.options.map((opt) => {
+                      const cnt = selectedVote.tallies?.[opt] || 0;
+                      const pct = selectedVote.totalVotesCast
+                        ? Math.round((cnt / selectedVote.totalVotesCast) * 100)
+                        : 0;
+                      return { opcion: opt, votos: cnt, porcentaje: `${pct}%` };
+                    }),
+                    sections: [
+                      ...(selectedVote.description
+                        ? [{ heading: 'Descripción de la Moción', body: selectedVote.description }]
+                        : []),
+                      ...(selectedVote.resultSummary
+                        ? [{ heading: 'Dictamen Oficial', body: selectedVote.resultSummary }]
+                        : []),
+                    ],
+                    signatures: {
+                      scope: selectedVote.commissionId ? 'commission' : 'cmj',
+                      commissionId: selectedVote.commissionId,
+                      publicCouncilors: councilors,
+                      commissions,
+                    },
+                  })}
+                />
                 <button
                   type="button"
                   onClick={() => setSelectedVote(null)}

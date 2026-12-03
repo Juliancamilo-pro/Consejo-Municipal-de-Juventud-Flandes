@@ -3,24 +3,23 @@ import {
   Award,
   Columns,
   Edit3,
-  FileSpreadsheet,
   List,
   MessageSquareShare,
   Plus,
   Trash2,
 } from 'lucide-react';
 import { ApiRequestError, apiRequest } from '../../lib/apiClient';
-import { exportStyledWorkbook } from '../../lib/excelExport';
-import { buildCleanExportFileName } from '../../lib/exportSignatures';
 import type {
   CertificateRecord,
   Commission,
   CouncilSession,
+  DocumentsFilterPrefill,
   IdeaItem,
   PublicCouncilor,
   RoleTerm,
   WorkPlanItem,
 } from '../../types/cmj';
+import { ExportMenu } from '../export/ExportMenu';
 import { useToast } from '../ToastProvider';
 import { EmptyState } from '../ui/AnimatedPrimitives';
 import { ConfirmDialog, DataToolbar, PaginationBar } from '../ui/DataTableUI';
@@ -41,6 +40,8 @@ export function WorkPlanAndCertsModule({
   certificates = [],
   sessions = [],
   ideas: _ideas = [],
+  onOpenDocuments,
+  onOpenSpreadsheets,
 }: {
   uid?: string;
   actorName: string;
@@ -51,6 +52,8 @@ export function WorkPlanAndCertsModule({
   certificates?: CertificateRecord[];
   sessions?: CouncilSession[];
   ideas?: IdeaItem[];
+  onOpenDocuments?: (prefill: DocumentsFilterPrefill) => void;
+  onOpenSpreadsheets?: () => void;
 }) {
   const { showToast } = useToast();
   const { can, coordinatorCommissionIds } = usePermissions();
@@ -66,7 +69,6 @@ export function WorkPlanAndCertsModule({
   const [commissionFilter, setCommissionFilter] = useState('all');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(8);
-  const [exporting, setExporting] = useState(false);
 
   const [taskModalOpen, setTaskModalOpen] = useState(false);
   const [activeItemId, setActiveItemId] = useState<string | null>(null);
@@ -133,70 +135,55 @@ export function WorkPlanAndCertsModule({
     }
   };
 
-  const handleExportExcel = async () => {
-    if (filtered.length === 0) {
-      showToast('No hay metas en el filtro actual para exportar', 'info');
-      return;
-    }
-    setExporting(true);
-    try {
-      const avg = Math.round(filtered.reduce((acc, w) => acc + w.progress, 0) / filtered.length);
-      await exportStyledWorkbook({
-        fileName: buildCleanExportFileName('Plan-Trabajo', 'xlsx'),
-        reportTitle: 'Plan de Trabajo y Cumplimiento de Metas CMJ',
-        moduleName: 'Plan de Trabajo',
-        generatedBy: actorName,
-        signatures: {
-          scope: commissionFilter !== 'all' ? 'commission' : 'cmj',
-          commissionId: commissionFilter !== 'all' ? commissionFilter : undefined,
-          roleTerms,
-          publicCouncilors,
-          commissions,
-        },
-        sheets: [
-          {
-            name: 'Plan de Trabajo',
-            title: 'Seguimiento de Metas, Responsables y Evidencias',
-            kpis: [
-              { label: 'Metas listadas', value: filtered.length },
-              { label: 'Completadas', value: filtered.filter((w) => w.status === 'completado').length },
-              { label: 'Avance promedio', value: `${avg}%` },
-            ],
-            columns: [
-              { key: 'meta', header: 'Meta / Objetivo', type: 'text', minWidth: 28, maxWidth: 46, wrap: true },
-              { key: 'eje', header: 'Eje Temático', type: 'text', minWidth: 20, maxWidth: 30 },
-              { key: 'comision', header: 'Comisión / Área', type: 'text', minWidth: 20, maxWidth: 32 },
-              { key: 'responsable', header: 'Responsable', type: 'text', minWidth: 20, maxWidth: 28 },
-              { key: 'periodo', header: 'Periodo', type: 'text', minWidth: 12, maxWidth: 14, align: 'center' },
-              { key: 'estado', header: 'Estado', type: 'text', minWidth: 14, maxWidth: 18, align: 'center' },
-              { key: 'avance', header: 'Avance %', type: 'percent', minWidth: 12, maxWidth: 14 },
-              { key: 'evidencias', header: 'Evidencias', type: 'integer', minWidth: 12, maxWidth: 14 },
-            ],
-            rows: filtered.map((wp) => ({
-              meta: wp.title,
-              eje: wp.axis,
-              comision:
-                commissions.find((c) => c.id === wp.commissionId)?.name || 'Plenaria / General',
-              responsable: wp.assigneeName || 'Sin asignar',
-              periodo: wp.quarter || '—',
-              estado:
-                wp.status === 'completado'
-                  ? 'Completado'
-                  : wp.status === 'ejecucion'
-                    ? 'En ejecución'
-                    : 'Planeado',
-              avance: wp.progress / 100,
-              evidencias: wp.evidenceCount || 0,
-            })),
-          },
-        ],
-      });
-      showToast('Plan de trabajo exportado a Excel', 'success');
-    } catch {
-      showToast('No se pudo generar el archivo Excel', 'error');
-    } finally {
-      setExporting(false);
-    }
+  const buildWorkPlanExportOptions = () => {
+    const avg = filtered.length
+      ? Math.round(filtered.reduce((acc, w) => acc + w.progress, 0) / filtered.length)
+      : 0;
+    return {
+      fileType: 'Plan-Trabajo',
+      reportTitle: 'Plan de Trabajo y Cumplimiento de Metas CMJ',
+      moduleName: 'Plan de Trabajo',
+      generatedBy: actorName,
+      filtersSummary: `Estado: ${statusFilter} · Comisión: ${commissionFilter === 'all' ? 'Todas' : commissions.find((c) => c.id === commissionFilter)?.name || commissionFilter}`,
+      signatures: {
+        scope: (commissionFilter !== 'all' ? 'commission' : 'cmj') as 'commission' | 'cmj',
+        commissionId: commissionFilter !== 'all' ? commissionFilter : undefined,
+        roleTerms,
+        publicCouncilors,
+        commissions,
+      },
+      kpis: [
+        { label: 'Metas listadas', value: filtered.length },
+        { label: 'Completadas', value: filtered.filter((w) => w.status === 'completado').length },
+        { label: 'Avance promedio', value: `${avg}%` },
+      ],
+      columns: [
+        { key: 'meta', header: 'Meta / Objetivo', type: 'text' as const, minWidth: 28, maxWidth: 46, wrap: true },
+        { key: 'eje', header: 'Eje Temático', type: 'text' as const, minWidth: 20, maxWidth: 30 },
+        { key: 'comision', header: 'Comisión / Área', type: 'text' as const, minWidth: 20, maxWidth: 32 },
+        { key: 'responsable', header: 'Responsable', type: 'text' as const, minWidth: 20, maxWidth: 28 },
+        { key: 'periodo', header: 'Periodo', type: 'text' as const, minWidth: 12, maxWidth: 14, align: 'center' as const },
+        { key: 'estado', header: 'Estado', type: 'text' as const, minWidth: 14, maxWidth: 18, align: 'center' as const },
+        { key: 'avance', header: 'Avance %', type: 'percent' as const, minWidth: 12, maxWidth: 14 },
+        { key: 'evidencias', header: 'Evidencias', type: 'integer' as const, minWidth: 12, maxWidth: 14 },
+      ],
+      rows: filtered.map((wp) => ({
+        meta: wp.title,
+        eje: wp.axis,
+        comision:
+          commissions.find((c) => c.id === wp.commissionId)?.name || 'Plenaria / General',
+        responsable: wp.assigneeName || 'Sin asignar',
+        periodo: wp.quarter || '—',
+        estado:
+          wp.status === 'completado'
+            ? 'Completado'
+            : wp.status === 'ejecucion'
+              ? 'En ejecución'
+              : 'Planeado',
+        avance: wp.progress / 100,
+        evidencias: wp.evidenceCount || 0,
+      })),
+    };
   };
 
   const handleConfirmDelete = async () => {
@@ -232,17 +219,37 @@ export function WorkPlanAndCertsModule({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {onOpenSpreadsheets && (
+              <button
+                type="button"
+                onClick={onOpenSpreadsheets}
+                className="min-h-[38px] inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-emerald-500 cursor-pointer whitespace-nowrap"
+              >
+                Matriz en Planillas
+              </button>
+            )}
+            {onOpenDocuments && (
+              <button
+                type="button"
+                onClick={() =>
+                  onOpenDocuments({
+                    folder: 'Comisiones',
+                    linkedEntityType: 'work_plan',
+                  })
+                }
+                className="min-h-[38px] inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-emerald-500 cursor-pointer whitespace-nowrap"
+              >
+                Evidencias en Documentos
+              </button>
+            )}
             {mainTab === 'plan' && (
               <>
-                <button
-                  type="button"
-                  disabled={exporting}
-                  onClick={handleExportExcel}
-                  className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 cursor-pointer whitespace-nowrap"
-                >
-                  <FileSpreadsheet className="h-3.5 w-3.5" />
-                  {exporting ? 'Generando...' : 'Exportar Excel'}
-                </button>
+                <ExportMenu
+                  compact
+                  disabled={filtered.length === 0}
+                  formats={['xlsx', 'pdf', 'csv']}
+                  getOptions={buildWorkPlanExportOptions}
+                />
                 {canCreateGoal && (
                   <button
                     type="button"

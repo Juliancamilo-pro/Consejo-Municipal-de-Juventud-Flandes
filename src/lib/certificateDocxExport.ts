@@ -2,27 +2,29 @@ import {
   AlignmentType,
   BorderStyle,
   Document,
-  Footer,
-  Header,
   ImageRun,
   Packer,
-  PageNumber,
   Paragraph,
   ShadingType,
   Table,
-  TableCell,
-  TableRow,
   TextRun,
-  VerticalAlign,
   WidthType,
 } from 'docx';
-import { CMJ_LOGO_SRC } from '../components/BrandLogo';
 import { formatBogotaDate } from './formatters';
 import {
   buildCleanExportFileName,
   buildDocxSignatureBlock,
   CMJ_DOCX_LETTER_PAGE,
 } from './exportSignatures';
+import {
+  buildDocxQrBlock,
+  buildInstitutionalFooter,
+  buildInstitutionalHeader,
+  docxMetaRow,
+  fetchLogoBytes,
+  triggerBlobDownload,
+} from './export/docxBase';
+import { exportRichDocumentPdf } from './export/pdfExport';
 import type {
   CertificateRecord,
   Commission,
@@ -38,72 +40,6 @@ const CERT_TYPE_LABELS: Record<CertificateRecord['certType'], string> = {
   gestion: 'Gestión y Cumplimiento del Plan de Trabajo',
 };
 
-async function fetchLogoBytes(): Promise<{ bytes: Uint8Array; type: 'jpg' | 'png' } | null> {
-  try {
-    const res = await fetch(CMJ_LOGO_SRC);
-    if (!res.ok) return null;
-    const ct = (res.headers.get('content-type') || '').toLowerCase();
-    const buf = await res.arrayBuffer();
-    if (!buf.byteLength) return null;
-    return { bytes: new Uint8Array(buf), type: ct.includes('png') ? 'png' : 'jpg' };
-  } catch {
-    return null;
-  }
-}
-
-function triggerDownload(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
-}
-
-const CELL_BORDERS = {
-  top: { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' },
-  bottom: { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' },
-  left: { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' },
-  right: { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' },
-};
-
-function infoRow(label: string, value: string): TableRow {
-  return new TableRow({
-    cantSplit: true,
-    children: [
-      new TableCell({
-        width: { size: 34, type: WidthType.PERCENTAGE },
-        shading: { fill: 'F1F5F9', type: ShadingType.CLEAR },
-        verticalAlign: VerticalAlign.CENTER,
-        margins: { top: 80, bottom: 80, left: 120, right: 120 },
-        borders: CELL_BORDERS,
-        children: [
-          new Paragraph({
-            children: [
-              new TextRun({ text: label, bold: true, size: 19, color: '0F172A', font: 'Calibri' }),
-            ],
-          }),
-        ],
-      }),
-      new TableCell({
-        width: { size: 66, type: WidthType.PERCENTAGE },
-        verticalAlign: VerticalAlign.CENTER,
-        margins: { top: 80, bottom: 80, left: 120, right: 120 },
-        borders: CELL_BORDERS,
-        children: [
-          new Paragraph({
-            children: [
-              new TextRun({ text: value || '—', size: 19, color: '1E293B', font: 'Calibri' }),
-            ],
-          }),
-        ],
-      }),
-    ],
-  });
-}
-
 export async function downloadCertificateDocx(
   cert: CertificateRecord,
   ctx: {
@@ -117,13 +53,11 @@ export async function downloadCertificateDocx(
     typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '';
   const verifyUrl = `${originUrl}/?verifyCert=${encodeURIComponent(cert.verificationCode)}`;
 
-  const headerTitleRun = new TextRun({
-    text: 'CONSEJO MUNICIPAL DE JUVENTUDES DE FLANDES, TOLIMA',
-    bold: true,
-    size: 20,
-    color: '065F46',
-    font: 'Calibri',
-  });
+  const header = await buildInstitutionalHeader(
+    `Certificado Institucional ${cert.verificationCode}`,
+    { watermark: cert.revoked ? 'REVOCADO' : undefined }
+  );
+  const footer = buildInstitutionalFooter('Consejo Municipal de Juventudes de Flandes · Ley 1622 de 2013');
 
   const children: Array<Paragraph | Table> = [
     new Paragraph({
@@ -155,7 +89,15 @@ export async function downloadCertificateDocx(
     new Paragraph({
       alignment: AlignmentType.CENTER,
       spacing: { after: 140 },
-      children: [headerTitleRun],
+      children: [
+        new TextRun({
+          text: 'CONSEJO MUNICIPAL DE JUVENTUDES DE FLANDES, TOLIMA',
+          bold: true,
+          size: 20,
+          color: '065F46',
+          font: 'Calibri',
+        }),
+      ],
     }),
     new Paragraph({
       alignment: AlignmentType.CENTER,
@@ -236,32 +178,30 @@ export async function downloadCertificateDocx(
     new Table({
       width: { size: 100, type: WidthType.PERCENTAGE },
       rows: [
-        infoRow('Código de verificación', cert.verificationCode),
-        infoRow('Tipo de certificación', CERT_TYPE_LABELS[cert.certType] || cert.certType),
-        infoRow('Cargo institucional', cert.recipientRole),
-        infoRow('Comisión / Área', cert.commissionName || 'Plenaria General'),
-        infoRow('Período certificado', cert.periodLabel),
-        infoRow(
+        docxMetaRow('Código de verificación', cert.verificationCode),
+        docxMetaRow('Tipo de certificación', CERT_TYPE_LABELS[cert.certType] || cert.certType),
+        docxMetaRow('Cargo institucional', cert.recipientRole),
+        docxMetaRow('Comisión / Área', cert.commissionName || 'Plenaria General'),
+        docxMetaRow('Período certificado', cert.periodLabel),
+        docxMetaRow(
           'Asistencia registrada',
           `${cert.metrics.sessionsAttended} de ${cert.metrics.sessionsTotal} sesiones (${cert.metrics.attendanceRate}%)`
         ),
-        infoRow('Metas y compromisos cumplidos', String(cert.metrics.tasksCompleted)),
-        infoRow('Votaciones plenarias participadas', String(cert.metrics.votesCast)),
-        infoRow('Fecha de expedición', formatBogotaDate(cert.issuedAt) || cert.issuedAt.slice(0, 10)),
-        infoRow('Expedido por', cert.issuedByName),
+        docxMetaRow('Metas y compromisos cumplidos', String(cert.metrics.tasksCompleted)),
+        docxMetaRow('Votaciones plenarias participadas', String(cert.metrics.votesCast)),
+        docxMetaRow('Fecha de expedición', formatBogotaDate(cert.issuedAt) || cert.issuedAt.slice(0, 10)),
+        docxMetaRow('Expedido por', cert.issuedByName),
       ],
-    }),
-    new Paragraph({
-      spacing: { before: 180, after: 80 },
-      children: [
-        new TextRun({
-          text: `Verificación pública de autenticidad: ${verifyUrl}`,
-          size: 17,
-          color: '475569',
-          font: 'Calibri',
-        }),
-      ],
-    }),
+    })
+  );
+
+  const qrTbl = buildDocxQrBlock(verifyUrl, 'Verificación pública de autenticidad');
+  if (qrTbl) {
+    children.push(new Paragraph({ spacing: { before: 140 }, children: [] }));
+    children.push(qrTbl);
+  }
+
+  children.push(
     ...buildDocxSignatureBlock({
       scope: 'cmj',
       roleTerms: ctx.roleTerms,
@@ -275,54 +215,81 @@ export async function downloadCertificateDocx(
     sections: [
       {
         properties: { page: CMJ_DOCX_LETTER_PAGE },
-        headers: {
-          default: new Header({
-            children: [
-              new Paragraph({
-                alignment: AlignmentType.RIGHT,
-                children: [
-                  new TextRun({
-                    text: `CMJ Flandes · Certificado ${cert.verificationCode}`,
-                    size: 16,
-                    color: '64748B',
-                    font: 'Calibri',
-                  }),
-                ],
-              }),
-            ],
-          }),
-        },
-        footers: {
-          default: new Footer({
-            children: [
-              new Paragraph({
-                alignment: AlignmentType.CENTER,
-                children: [
-                  new TextRun({
-                    text: 'Consejo Municipal de Juventudes de Flandes, Tolima · Ley 1622 de 2013 · Página ',
-                    size: 16,
-                    color: '64748B',
-                    font: 'Calibri',
-                  }),
-                  new TextRun({
-                    children: [PageNumber.CURRENT],
-                    size: 16,
-                    color: '64748B',
-                    font: 'Calibri',
-                  }),
-                ],
-              }),
-            ],
-          }),
-        },
+        headers: { default: header },
+        footers: { default: footer },
         children,
       },
     ],
   });
 
   const blob = await Packer.toBlob(doc);
-  triggerDownload(
+  triggerBlobDownload(
     blob,
     buildCleanExportFileName('Certificado', 'docx', `${cert.verificationCode}_${cert.recipientName}`)
   );
+}
+
+export async function downloadCertificatePdf(
+  cert: CertificateRecord,
+  ctx: {
+    roleTerms?: RoleTerm[];
+    publicCouncilors?: PublicCouncilor[];
+    commissions?: Commission[];
+  } = {}
+): Promise<void> {
+  const originUrl =
+    typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '';
+  const verifyUrl = `${originUrl}/?verifyCert=${encodeURIComponent(cert.verificationCode)}`;
+
+  await exportRichDocumentPdf({
+    fileType: 'Certificado',
+    fileDetail: `${cert.verificationCode}_${cert.recipientName}`,
+    reportTitle: cert.title,
+    subtitle: `REPÚBLICA DE COLOMBIA · DEPARTAMENTO DEL TOLIMA · ${cert.verificationCode}`,
+    moduleName: 'Certificaciones CMJ',
+    generatedBy: cert.issuedByName,
+    watermark: cert.revoked ? 'REVOCADO' : undefined,
+    includeQr: true,
+    qrValue: verifyUrl,
+    qrLabel: 'Verificación pública de autenticidad',
+    sections: [
+      {
+        title: `HACE CONSTAR QUE: ${cert.recipientName.toUpperCase()}`,
+        paragraphs: [
+          ...(cert.revoked
+            ? [`CERTIFICADO REVOCADO: ${cert.revokeReason || 'Sin vigencia oficial'}`]
+            : []),
+          cert.summary,
+        ],
+      },
+      {
+        title: 'Detalle de Certificación y Métricas',
+        metaPairs: [
+          { label: 'Código de verificación', value: cert.verificationCode },
+          { label: 'Tipo de certificación', value: CERT_TYPE_LABELS[cert.certType] || cert.certType },
+          { label: 'Cargo institucional', value: cert.recipientRole },
+          { label: 'Comisión / Área', value: cert.commissionName || 'Plenaria General' },
+          { label: 'Período certificado', value: cert.periodLabel },
+          {
+            label: 'Asistencia registrada',
+            value: `${cert.metrics.sessionsAttended} de ${cert.metrics.sessionsTotal} sesiones (${cert.metrics.attendanceRate}%)`,
+          },
+          { label: 'Metas y compromisos cumplidos', value: String(cert.metrics.tasksCompleted) },
+          { label: 'Votaciones participadas', value: String(cert.metrics.votesCast) },
+          {
+            label: 'Fecha de expedición',
+            value: formatBogotaDate(cert.issuedAt) || cert.issuedAt.slice(0, 10),
+          },
+          { label: 'Expedido por', value: cert.issuedByName },
+        ],
+      },
+    ],
+    signatures: {
+      scope: 'cmj',
+      roleTerms: ctx.roleTerms,
+      publicCouncilors: ctx.publicCouncilors,
+      commissions: ctx.commissions,
+      title: 'Firmas Institucionales de Respaldo',
+    },
+  });
 }

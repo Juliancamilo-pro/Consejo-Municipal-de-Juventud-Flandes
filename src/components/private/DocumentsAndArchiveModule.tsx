@@ -1,54 +1,73 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Archive,
   Check,
   CheckCircle2,
   Download,
   Edit3,
   ExternalLink,
   Eye,
+  FileArchive,
   FileDown,
-  FileSpreadsheet,
+  FilePlus2,
   FileText,
   Folder,
   Globe,
   History,
+  LayoutGrid,
+  List,
   Lock,
+  MailCheck,
+  RotateCcw,
+  Share2,
   ShieldCheck,
   Trash2,
-  UploadCloud,
-  X,
 } from 'lucide-react';
-import { ApiRequestError, apiRequest } from '../../lib/apiClient';
-import { downloadActaDocx } from '../../lib/actaDocxExport';
-import { exportStyledWorkbook } from '../../lib/excelExport';
-import { buildCleanExportFileName } from '../../lib/exportSignatures';
+import { ApiRequestError, apiRequest, triggerPortalRefresh } from '../../lib/apiClient';
+import { downloadActaDocx, downloadActaPdf } from '../../lib/actaDocxExport';
+import type { UnifiedExportColumn, UnifiedExportOptions } from '../../lib/export';
 import { formatBytes } from '../../lib/mediaProcessor';
 import { deleteStorageFile } from '../../lib/storageUtils';
 import type {
   AccessTier,
   Commission,
+  Commitment,
+  CouncilSession,
+  CouncilVote,
+  DocumentAccessScope,
+  DocumentLinkedEntityType,
+  DocumentShareLink,
+  DocumentsFilterPrefill,
+  IdeaItem,
+  IssuedLetter,
+  LetterComposerPrefill,
   PortalActa,
   PortalDocument,
   PublicCouncilor,
   RoleLabel,
   RoleTerm,
+  WorkPlanItem,
 } from '../../types/cmj';
+import { ExportMenu } from '../export/ExportMenu';
 import { MediaPreviewModal, type PreviewMediaPayload } from '../MediaPreviewModal';
-import { MediaUploader, type UploadedFileInfo } from '../MediaUploader';
 import { useToast } from '../ToastProvider';
 import { ConfirmDialog, DataToolbar, PaginationBar, ResponsiveModal } from '../ui/DataTableUI';
 import { recordAudit } from './auditHelper';
+import { DocumentShareAndLogsModal } from './documents/DocumentShareAndLogsModal';
+import { DocumentUploadModal } from './documents/DocumentUploadModal';
+import { DocumentVersionsModal } from './documents/DocumentVersionsModal';
+import {
+  ACCESS_SCOPE_META,
+  BASE_DOCUMENT_FOLDERS,
+  DOCUMENT_CATEGORIES,
+  LINKED_ENTITY_LABELS,
+  downloadDocumentsBatchZip,
+  formatDocDate,
+  inferPreviewMediaType,
+} from './documents/documentsShared';
 import { PermissionDeniedBanner, usePermissions } from './PermissionGate';
 
-function inferPreviewMediaType(mimeType: string, fileName: string): PreviewMediaPayload['mediaType'] {
-  const m = (mimeType || '').toLowerCase();
-  const n = (fileName || '').toLowerCase();
-  if (m.includes('pdf') || n.endsWith('.pdf')) return 'pdf';
-  if (m.startsWith('image/')) return 'image';
-  if (m.startsWith('video/')) return 'video';
-  if (m.startsWith('audio/')) return 'audio';
-  return 'document';
-}
+type FolderViewMode = string; // 'todas' | 'archivados' | 'papelera' | folder name
 
 export function DocumentsAndArchiveModule({
   uid,
@@ -57,9 +76,19 @@ export function DocumentsAndArchiveModule({
   accessTier: _accessTier,
   commissions,
   documents,
+  documentShares = [],
   actas = [],
+  sessions = [],
+  votes = [],
+  commitments = [],
+  workPlans = [],
+  ideas = [],
+  issuedLetters = [],
   publicCouncilors = [],
   roleTerms = [],
+  filterPrefill = null,
+  onClearFilterPrefill,
+  onOpenLetterForDoc,
 }: {
   uid: string;
   actorName: string;
@@ -67,75 +96,177 @@ export function DocumentsAndArchiveModule({
   accessTier: AccessTier;
   commissions: Commission[];
   documents: PortalDocument[];
+  documentShares?: DocumentShareLink[];
   actas?: PortalActa[];
+  sessions?: CouncilSession[];
+  votes?: CouncilVote[];
+  commitments?: Commitment[];
+  workPlans?: WorkPlanItem[];
+  ideas?: IdeaItem[];
+  issuedLetters?: IssuedLetter[];
   publicCouncilors?: PublicCouncilor[];
   roleTerms?: RoleTerm[];
+  filterPrefill?: DocumentsFilterPrefill | null;
+  onClearFilterPrefill?: () => void;
+  onOpenLetterForDoc?: (prefill: LetterComposerPrefill) => void;
 }) {
   const { showToast } = useToast();
   const { can, isCoordinatorOf } = usePermissions();
   const canApproveOrPublish = can('documentos.aprobar');
   const canEditAny = can('documentos.editar');
   const canDelete = can('documentos.eliminar');
-  const canExport = can('documentos.exportar');
   const canUpload = can('documentos.subir');
 
-  const [title, setTitle] = useState('');
-  const [folder, setFolder] = useState('Actas');
-  const [category, setCategory] = useState('Acta');
-  const [version, setVersion] = useState('v1.0');
-  const [visibility, setVisibility] = useState<'publico' | 'privado'>(
-    canApproveOrPublish ? 'publico' : 'privado'
-  );
-  const [commissionId, setCommissionId] = useState('');
-
+  const [folderView, setFolderView] = useState<FolderViewMode>('todas');
   const [search, setSearch] = useState('');
-  const [folderFilter, setFolderFilter] = useState('todas');
   const [categoryFilter, setCategoryFilter] = useState('todas');
   const [commissionFilter, setCommissionFilter] = useState('todas');
+  const [tagFilter, setTagFilter] = useState('todos');
+  const [linkedFilterType, setLinkedFilterType] = useState<DocumentLinkedEntityType>('');
+  const [linkedFilterId, setLinkedFilterId] = useState('');
+  const [viewLayout, setViewLayout] = useState<'table' | 'grid'>('table');
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(8);
-  const [exporting, setExporting] = useState(false);
+  const [pageSize, setPageSize] = useState(10);
+
+  const [uploadModalOpen, setUploadModalOpen] = useState(false);
+  const [uploadDefaults, setUploadDefaults] = useState<{
+    folder: string;
+    linkedType: DocumentLinkedEntityType;
+    linkedId: string;
+  }>({ folder: 'Actas', linkedType: '', linkedId: '' });
+
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [zipProgress, setZipProgress] = useState<number | null>(null);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [downloadingActaId, setDownloadingActaId] = useState<string | null>(null);
 
   const [preview, setPreview] = useState<PreviewMediaPayload | null>(null);
+  const [editingDoc, setEditingDoc] = useState<PortalDocument | null>(null);
+  const [editForm, setEditForm] = useState<{
+    title: string;
+    description: string;
+    folder: string;
+    category: string;
+    version: string;
+    commissionId: string;
+    accessScope: DocumentAccessScope;
+    tagsText: string;
+  }>({
+    title: '',
+    description: '',
+    folder: 'General',
+    category: 'Acta',
+    version: 'v1.0',
+    commissionId: '',
+    accessScope: 'todos_consejeros',
+    tagsText: '',
+  });
+  const [savingEdit, setSavingEdit] = useState(false);
 
-  const [editingDocId, setEditingDocId] = useState<string | null>(null);
-  const [editTitle, setEditTitle] = useState('');
-  const [editFolder, setEditFolder] = useState('');
-  const [editCategory, setEditCategory] = useState('Acta');
-  const [editVersion, setEditVersion] = useState('v1.0');
-  const [editCommId, setEditCommId] = useState('');
-
-  // Control de versiones y confirmación de borrado
   const [versioningDoc, setVersioningDoc] = useState<PortalDocument | null>(null);
-  const [newVersionLabel, setNewVersionLabel] = useState('');
-  const [newVersionNote, setNewVersionNote] = useState('');
-  const [historyDoc, setHistoryDoc] = useState<PortalDocument | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<PortalDocument | null>(null);
+  const [shareModalDoc, setShareModalDoc] = useState<PortalDocument | null>(null);
+  const [shareInitialTab, setShareInitialTab] = useState<'share' | 'logs'>('share');
+  const [deleteTarget, setDeleteTarget] = useState<{
+    doc: PortalDocument;
+    permanent: boolean;
+  } | null>(null);
   const [deleting, setDeleting] = useState(false);
 
+  useEffect(() => {
+    if (!filterPrefill) return;
+    if (filterPrefill.folder) setFolderView(filterPrefill.folder);
+    if (filterPrefill.search) setSearch(filterPrefill.search);
+    if (filterPrefill.linkedEntityType) {
+      setLinkedFilterType(filterPrefill.linkedEntityType);
+      setLinkedFilterId(filterPrefill.linkedEntityId || '');
+    }
+    if (filterPrefill.openUpload && canUpload) {
+      setUploadDefaults({
+        folder: filterPrefill.folder || 'General',
+        linkedType: filterPrefill.linkedEntityType || '',
+        linkedId: filterPrefill.linkedEntityId || '',
+      });
+      setUploadModalOpen(true);
+    }
+    setPage(1);
+    onClearFilterPrefill?.();
+  }, [filterPrefill, canUpload, onClearFilterPrefill]);
+
   const folders = useMemo(() => {
-    const base = ['Actas', 'Acuerdos', 'Oficios', 'Informes', 'Planes'];
+    const list = [...BASE_DOCUMENT_FOLDERS];
     documents.forEach((d) => {
-      if (d.folder && !base.includes(d.folder)) base.push(d.folder);
+      if (d.status !== 'papelera' && d.folder && !list.includes(d.folder)) {
+        list.push(d.folder);
+      }
     });
-    return base;
+    return list;
   }, [documents]);
+
+  const allTags = useMemo(() => {
+    const map = new Map<string, string>();
+    documents.forEach((d) => {
+      (d.tags || []).forEach((t) => {
+        const clean = t.trim();
+        if (clean && !map.has(clean.toLowerCase())) map.set(clean.toLowerCase(), clean);
+      });
+    });
+    return Array.from(map.values()).slice(0, 30);
+  }, [documents]);
+
+  const activeDocsCount = useMemo(
+    () => documents.filter((d) => !d.status || d.status === 'activo').length,
+    [documents]
+  );
+  const archivedDocsCount = useMemo(
+    () => documents.filter((d) => d.status === 'archivado').length,
+    [documents]
+  );
+  const trashDocsCount = useMemo(
+    () => documents.filter((d) => d.status === 'papelera').length,
+    [documents]
+  );
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return documents
-      .filter((d) => folderFilter === 'todas' || (d.folder || 'General') === folderFilter)
+      .filter((d) => {
+        const status = d.status || 'activo';
+        if (folderView === 'papelera') return status === 'papelera';
+        if (folderView === 'archivados') return status === 'archivado';
+        if (status !== 'activo') return false;
+        if (folderView === 'todas') return true;
+        return (d.folder || 'General') === folderView;
+      })
       .filter((d) => categoryFilter === 'todas' || d.category === categoryFilter)
       .filter((d) => commissionFilter === 'todas' || (d.commissionId || '') === commissionFilter)
       .filter(
         (d) =>
-          !q ||
-          d.title.toLowerCase().includes(q) ||
-          d.category.toLowerCase().includes(q) ||
-          d.fileName.toLowerCase().includes(q)
-      );
-  }, [documents, folderFilter, categoryFilter, commissionFilter, search]);
+          tagFilter === 'todos' ||
+          (d.tags || []).some((t) => t.toLowerCase() === tagFilter.toLowerCase())
+      )
+      .filter(
+        (d) =>
+          !linkedFilterType ||
+          (d.linkedEntityType === linkedFilterType &&
+            (!linkedFilterId || d.linkedEntityId === linkedFilterId))
+      )
+      .filter((d) => {
+        if (!q) return true;
+        const hay = `${d.title} ${d.description || ''} ${d.category} ${d.fileName} ${(
+          d.tags || []
+        ).join(' ')} ${d.searchText || ''}`.toLowerCase();
+        return hay.includes(q);
+      });
+  }, [
+    documents,
+    folderView,
+    categoryFilter,
+    commissionFilter,
+    tagFilter,
+    linkedFilterType,
+    linkedFilterId,
+    search,
+  ]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const safePage = Math.min(page, totalPages);
@@ -161,180 +292,246 @@ export function DocumentsAndArchiveModule({
   }, [actas, search, commissionFilter]);
 
   const showSyncedActasShelf =
-    (folderFilter === 'todas' || folderFilter === 'Actas') &&
+    (folderView === 'todas' || folderView === 'Actas') &&
     (categoryFilter === 'todas' || categoryFilter === 'Acta') &&
+    !linkedFilterType &&
     syncedOfficialActas.length > 0;
 
-  const handleExportInventory = async () => {
-    if (filtered.length === 0) {
-      showToast('No hay documentos en el filtro actual para exportar', 'info');
-      return;
-    }
-    setExporting(true);
-    try {
-      const publicCount = filtered.filter((d) => d.visibility === 'publico').length;
-      const approvedCount = filtered.filter((d) => d.approvedByPresidente).length;
-      await exportStyledWorkbook({
-        fileName: buildCleanExportFileName('Inventario-Documental', 'xlsx'),
-        reportTitle: 'Inventario del Archivo Documental CMJ',
-        moduleName: 'Documentos y Archivo',
-        generatedBy: actorName,
-        signatures: {
-          scope: commissionFilter !== 'todas' ? 'commission' : 'cmj',
-          commissionId: commissionFilter !== 'todas' ? commissionFilter : undefined,
-          roleTerms,
-          publicCouncilors,
-          commissions,
-        },
-        sheets: [
-          {
-            name: 'Documentos',
-            title: 'Inventario de Documentos Institucionales',
-            kpis: [
-              { label: 'Total documentos', value: filtered.length },
-              { label: 'Públicos', value: publicCount },
-              { label: 'Aprobados Presidencia', value: approvedCount },
-            ],
-            columns: [
-              { key: 'titulo', header: 'Título del Documento', type: 'text', minWidth: 26, maxWidth: 44, wrap: true },
-              { key: 'carpeta', header: 'Carpeta', type: 'text', minWidth: 14, maxWidth: 22 },
-              { key: 'categoria', header: 'Categoría', type: 'text', minWidth: 14, maxWidth: 18 },
-              { key: 'version', header: 'Versión', type: 'text', minWidth: 10, maxWidth: 14, align: 'center' },
-              { key: 'visibilidad', header: 'Visibilidad', type: 'text', minWidth: 12, maxWidth: 16, align: 'center' },
-              { key: 'aprobado', header: 'Aprobado Presid.', type: 'text', minWidth: 16, maxWidth: 20, align: 'center' },
-              { key: 'comision', header: 'Comisión', type: 'text', minWidth: 20, maxWidth: 30 },
-              { key: 'archivo', header: 'Archivo', type: 'text', minWidth: 22, maxWidth: 36 },
-              { key: 'tamanoKb', header: 'Tamaño (KB)', type: 'number', minWidth: 13, maxWidth: 16 },
-              { key: 'fecha', header: 'Fecha Registro', type: 'date', minWidth: 14, maxWidth: 16 },
-            ],
-            rows: filtered.map((d) => ({
-              titulo: d.title,
-              carpeta: d.folder || 'General',
-              categoria: d.category,
-              version: d.version,
-              visibilidad: d.visibility === 'publico' ? 'Público' : 'Privado',
-              aprobado: d.approvedByPresidente ? 'Sí' : 'Pendiente',
-              comision:
-                commissions.find((c) => c.id === d.commissionId)?.name || 'General / Todas',
-              archivo: d.fileName,
-              tamanoKb: d.fileSize ? Math.round((d.fileSize / 1024) * 10) / 10 : 0,
-              fecha: d.createdAt || '',
-            })),
-          },
-        ],
-      });
-      showToast('Inventario exportado a Excel con formato profesional', 'success');
-    } catch {
-      showToast('No se pudo generar el archivo Excel', 'error');
-    } finally {
-      setExporting(false);
+  const inventoryExportOptions = useMemo<UnifiedExportOptions>(() => {
+    const columns: UnifiedExportColumn[] = [
+      { key: 'titulo', header: 'Título del Documento', type: 'text', minWidth: 24, maxWidth: 42, wrap: true },
+      { key: 'carpeta', header: 'Carpeta', type: 'text', minWidth: 14, maxWidth: 20 },
+      { key: 'categoria', header: 'Categoría', type: 'text', minWidth: 13, maxWidth: 18 },
+      { key: 'version', header: 'Versión', type: 'text', minWidth: 10, maxWidth: 14, align: 'center' },
+      { key: 'alcance', header: 'Alcance Acceso', type: 'text', minWidth: 16, maxWidth: 24 },
+      { key: 'aprobado', header: 'Aprobado', type: 'text', minWidth: 12, maxWidth: 16, align: 'center' },
+      { key: 'comision', header: 'Comisión', type: 'text', minWidth: 18, maxWidth: 28 },
+      { key: 'archivo', header: 'Archivo', type: 'text', minWidth: 20, maxWidth: 32 },
+      { key: 'tamanoKb', header: 'Tamaño (KB)', type: 'number', minWidth: 12, maxWidth: 15 },
+      { key: 'vistas', header: 'Vistas', type: 'integer', minWidth: 9, maxWidth: 12 },
+      { key: 'fecha', header: 'Fecha Registro', type: 'date', minWidth: 14, maxWidth: 18 },
+    ];
+    const rows = filtered.map((d) => ({
+      titulo: d.title,
+      carpeta: d.folder || 'General',
+      categoria: d.category,
+      version: d.version,
+      alcance:
+        ACCESS_SCOPE_META[(d.accessScope as DocumentAccessScope) || 'todos_consejeros']?.label ||
+        d.visibility,
+      aprobado: d.approvedByPresidente ? 'Sí' : 'Pendiente',
+      comision: commissions.find((c) => c.id === d.commissionId)?.name || 'General / Todas',
+      archivo: d.fileName,
+      tamanoKb: d.fileSize ? Math.round((d.fileSize / 1024) * 10) / 10 : 0,
+      vistas: d.viewCount || 0,
+      fecha: d.createdAt ? String(d.createdAt) : '',
+    }));
+    const publicCount = filtered.filter((d) => d.visibility === 'publico').length;
+    const approvedCount = filtered.filter((d) => d.approvedByPresidente).length;
+    return {
+      fileType: 'Inventario-Documental',
+      fileDetail: folderView !== 'todas' ? folderView : undefined,
+      reportTitle: 'Inventario del Archivo Documental CMJ',
+      subtitle: `Vista: ${folderView} · ${filtered.length} documentos`,
+      moduleName: 'Documentos y Archivo',
+      generatedBy: `${actorName} (${actorRoleLabel})`,
+      filtersSummary: `Carpeta: ${folderView} · Categoría: ${categoryFilter}`,
+      kpis: [
+        { label: 'Total documentos', value: filtered.length },
+        { label: 'Públicos', value: publicCount },
+        { label: 'Aprobados Presidencia', value: approvedCount },
+      ],
+      columns,
+      rows,
+      signatures: {
+        scope: commissionFilter !== 'todas' ? 'commission' : 'cmj',
+        commissionId: commissionFilter !== 'todas' ? commissionFilter : undefined,
+        roleTerms,
+        publicCouncilors,
+        commissions,
+      },
+    };
+  }, [
+    filtered,
+    folderView,
+    categoryFilter,
+    commissionFilter,
+    commissions,
+    actorName,
+    actorRoleLabel,
+    roleTerms,
+    publicCouncilors,
+  ]);
+
+  const toggleSelectDoc = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  const toggleSelectPage = () => {
+    const pageIds = pagedDocs.map((d) => d.id);
+    const allSelected = pageIds.length > 0 && pageIds.every((id) => selectedIds.includes(id));
+    if (allSelected) {
+      setSelectedIds((prev) => prev.filter((id) => !pageIds.includes(id)));
+    } else {
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...pageIds])));
     }
   };
 
-  const handleUploadedDoc = async (files: UploadedFileInfo[]) => {
+  const selectedDocs = useMemo(
+    () => documents.filter((d) => selectedIds.includes(d.id)),
+    [documents, selectedIds]
+  );
+
+  const handleOpenPreview = (d: PortalDocument) => {
+    setPreview({
+      title: d.title,
+      subtitle: `${d.category} · ${d.version}`,
+      url: d.fileUrl,
+      fileName: d.fileName,
+      mimeType: d.mimeType,
+      mediaType: inferPreviewMediaType(d.mimeType, d.fileName),
+    });
+    apiRequest(`/api/documents/${encodeURIComponent(d.id)}/access-log`, {
+      method: 'POST',
+      body: { action: 'vista' },
+      skipRefresh: true,
+    }).catch(() => undefined);
+  };
+
+  const handleTrackDownload = (d: PortalDocument) => {
+    apiRequest(`/api/documents/${encodeURIComponent(d.id)}/access-log`, {
+      method: 'POST',
+      body: { action: 'descarga' },
+      skipRefresh: true,
+    }).catch(() => undefined);
+  };
+
+  const handleBatchZip = async () => {
+    if (selectedDocs.length === 0) return;
+    setZipProgress(5);
     try {
-      for (const file of files) {
-        const docTitle = title.trim() || file.fileName.replace(/\.[^.]+$/, '');
-        await apiRequest('/api/documents', {
-          method: 'POST',
-          body: {
-            title: docTitle,
-            folder: folder.trim() || 'General',
-            category,
-            version: version.trim() || 'v1.0',
-            fileUrl: file.url,
-            storagePath: file.storagePath || '',
-            fileName: file.fileName,
-            mimeType: file.mimeType,
-            fileSize: file.fileSize,
-            visibility: canApproveOrPublish ? visibility : 'privado',
-            commissionId,
-          },
-        });
-        await recordAudit({
-          uid,
-          actorName,
-          actorRoleLabel,
-          action: 'Subió documento al archivo',
-          module: 'Documentos',
-          targetTitle: docTitle,
+      const res = await downloadDocumentsBatchZip(
+        selectedDocs,
+        `CMJ-Flandes-Documentos-${new Date().toISOString().slice(0, 10)}.zip`,
+        (pct) => setZipProgress(pct)
+      );
+      showToast(
+        res.failed > 0
+          ? `ZIP descargado con ${res.included} archivo(s) (${res.failed} no disponibles)`
+          : `Paquete ZIP descargado con ${res.included} archivo(s)`,
+        'success'
+      );
+      setSelectedIds([]);
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'No fue posible comprimir los archivos.',
+        'error'
+      );
+    } finally {
+      setZipProgress(null);
+    }
+  };
+
+  const handleBatchStatus = async (nextStatus: 'activo' | 'archivado' | 'papelera') => {
+    if (selectedDocs.length === 0) return;
+    setBulkBusy(true);
+    try {
+      for (const doc of selectedDocs) {
+        await apiRequest(`/api/documents/${encodeURIComponent(doc.id)}`, {
+          method: 'PATCH',
+          body: { status: nextStatus },
+          skipRefresh: true,
         });
       }
-      setTitle('');
-      showToast('Documento guardado en el archivo', 'success');
+      setSelectedIds([]);
+      showToast(`${selectedDocs.length} documento(s) actualizados`, 'success');
+      triggerPortalRefresh();
     } catch (err) {
-      const msg =
-        err instanceof ApiRequestError
-          ? err.message
-          : 'No se pudo registrar el documento en la base de datos';
-      showToast(msg, 'error');
-    }
-  };
-
-  const handleUploadNewVersion = async (files: UploadedFileInfo[]) => {
-    const file = files[0];
-    if (!file || !versioningDoc) return;
-    try {
-      const res = await apiRequest<{ ok: boolean; version: string }>(
-        `/api/documents/${encodeURIComponent(versioningDoc.id)}/version`,
-        {
-          method: 'POST',
-          body: {
-            version: newVersionLabel.trim() || undefined,
-            note: newVersionNote.trim() || undefined,
-            fileUrl: file.url,
-            storagePath: file.storagePath || '',
-            fileName: file.fileName,
-            mimeType: file.mimeType,
-            fileSize: file.fileSize,
-          },
-        }
+      showToast(
+        err instanceof ApiRequestError ? err.message : 'Error en acción masiva',
+        'error'
       );
-      await recordAudit({
-        uid,
-        actorName,
-        actorRoleLabel,
-        action: `Publicó versión ${res.version}`,
-        module: 'Documentos',
-        targetTitle: versioningDoc.title,
-      });
-      setVersioningDoc(null);
-      setNewVersionLabel('');
-      setNewVersionNote('');
-      showToast(`Nueva versión ${res.version} registrada`, 'success');
-    } catch (err) {
-      const msg = err instanceof ApiRequestError ? err.message : 'No se pudo subir la nueva versión';
-      showToast(msg, 'error');
+    } finally {
+      setBulkBusy(false);
     }
   };
 
-  const startEditDoc = (d: PortalDocument) => {
-    setEditingDocId(d.id);
-    setEditTitle(d.title);
-    setEditFolder(d.folder || 'General');
-    setEditCategory(d.category);
-    setEditVersion(d.version);
-    setEditCommId(d.commissionId || '');
+  const handleBatchMoveFolder = async (targetFolder: string) => {
+    if (!targetFolder || selectedDocs.length === 0) return;
+    setBulkBusy(true);
+    try {
+      for (const doc of selectedDocs) {
+        await apiRequest(`/api/documents/${encodeURIComponent(doc.id)}`, {
+          method: 'PATCH',
+          body: { folder: targetFolder },
+          skipRefresh: true,
+        });
+      }
+      setSelectedIds([]);
+      showToast(`${selectedDocs.length} documento(s) movidos a ${targetFolder}`, 'success');
+      triggerPortalRefresh();
+    } catch (err) {
+      showToast(
+        err instanceof ApiRequestError ? err.message : 'No se pudieron mover',
+        'error'
+      );
+    } finally {
+      setBulkBusy(false);
+    }
   };
 
-  const handleSaveDocEdit = async (d: PortalDocument) => {
-    if (!editTitle.trim()) return;
+  const openEditModal = (d: PortalDocument) => {
+    setEditingDoc(d);
+    setEditForm({
+      title: d.title,
+      description: d.description || '',
+      folder: d.folder || 'General',
+      category: d.category,
+      version: d.version,
+      commissionId: d.commissionId || '',
+      accessScope:
+        (d.accessScope as DocumentAccessScope) ||
+        (d.visibility === 'publico' ? 'publico' : 'todos_consejeros'),
+      tagsText: (d.tags || []).join(', '),
+    });
+  };
+
+  const handleSaveDocEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingDoc || !editForm.title.trim()) return;
+    setSavingEdit(true);
     try {
-      await apiRequest(`/api/documents/${encodeURIComponent(d.id)}`, {
+      const tags = editForm.tagsText
+        .split(',')
+        .map((t) => t.trim().replace(/^#/, ''))
+        .filter(Boolean);
+      await apiRequest(`/api/documents/${encodeURIComponent(editingDoc.id)}`, {
         method: 'PATCH',
         body: {
-          title: editTitle.trim(),
-          folder: editFolder.trim() || 'General',
-          category: editCategory,
-          version: editVersion.trim() || 'v1.0',
-          commissionId: editCommId,
+          title: editForm.title.trim(),
+          description: editForm.description.trim(),
+          folder: editForm.folder.trim() || 'General',
+          category: editForm.category,
+          version: editForm.version.trim() || 'v1.0',
+          commissionId: editForm.commissionId,
+          accessScope:
+            editForm.accessScope === 'publico' && !canApproveOrPublish
+              ? editingDoc.accessScope || 'todos_consejeros'
+              : editForm.accessScope,
+          tags,
         },
       });
-      setEditingDocId(null);
-      showToast('Metadatos del documento actualizados', 'success');
+      setEditingDoc(null);
+      showToast('Metadatos actualizados', 'success');
     } catch (err) {
-      const msg = err instanceof ApiRequestError ? err.message : 'No se pudo actualizar el documento';
-      showToast(msg, 'error');
+      showToast(
+        err instanceof ApiRequestError ? err.message : 'No se pudo actualizar el documento',
+        'error'
+      );
+    } finally {
+      setSavingEdit(false);
     }
   };
 
@@ -349,9 +546,10 @@ export function DocumentsAndArchiveModule({
         'success'
       );
     } catch (err) {
-      const msg =
-        err instanceof ApiRequestError ? err.message : 'Sin permisos para aprobar documento';
-      showToast(msg, 'error');
+      showToast(
+        err instanceof ApiRequestError ? err.message : 'Sin permisos para aprobar documento',
+        'error'
+      );
     }
   };
 
@@ -360,12 +558,32 @@ export function DocumentsAndArchiveModule({
     try {
       await apiRequest(`/api/documents/${encodeURIComponent(d.id)}`, {
         method: 'PATCH',
-        body: { visibility: next },
+        body: {
+          visibility: next,
+          accessScope: next === 'publico' ? 'publico' : 'todos_consejeros',
+        },
       });
       showToast(`Visibilidad cambiada a ${next}`, 'info');
     } catch (err) {
-      const msg = err instanceof ApiRequestError ? err.message : 'No se pudo cambiar la visibilidad';
-      showToast(msg, 'error');
+      showToast(
+        err instanceof ApiRequestError ? err.message : 'No se pudo cambiar la visibilidad',
+        'error'
+      );
+    }
+  };
+
+  const handleRestoreFromTrashOrArchive = async (d: PortalDocument) => {
+    try {
+      await apiRequest(`/api/documents/${encodeURIComponent(d.id)}`, {
+        method: 'PATCH',
+        body: { status: 'activo' },
+      });
+      showToast('Documento restaurado al archivo activo', 'success');
+    } catch (err) {
+      showToast(
+        err instanceof ApiRequestError ? err.message : 'No se pudo restaurar',
+        'error'
+      );
     }
   };
 
@@ -373,187 +591,273 @@ export function DocumentsAndArchiveModule({
     if (!deleteTarget) return;
     setDeleting(true);
     try {
-      await deleteStorageFile(deleteTarget.storagePath, deleteTarget.fileUrl);
-      await apiRequest(`/api/documents/${encodeURIComponent(deleteTarget.id)}`, {
-        method: 'DELETE',
-      });
-      await recordAudit({
-        uid,
-        actorName,
-        actorRoleLabel,
-        action: 'Eliminó documento',
-        module: 'Documentos',
-        targetTitle: deleteTarget.title,
-      });
+      if (deleteTarget.permanent) {
+        await deleteStorageFile(deleteTarget.doc.storagePath, deleteTarget.doc.fileUrl);
+        await apiRequest(`/api/documents/${encodeURIComponent(deleteTarget.doc.id)}?permanent=1`, {
+          method: 'DELETE',
+        });
+        await recordAudit({
+          uid,
+          actorName,
+          actorRoleLabel,
+          action: 'Eliminó documento definitivamente',
+          module: 'Documentos',
+          targetTitle: deleteTarget.doc.title,
+        });
+        showToast('Documento eliminado definitivamente', 'info');
+      } else {
+        await apiRequest(`/api/documents/${encodeURIComponent(deleteTarget.doc.id)}`, {
+          method: 'DELETE',
+        });
+        showToast('Documento movido a la papelera', 'info');
+      }
       setDeleteTarget(null);
-      showToast('Documento eliminado del archivo institucional', 'info');
     } catch (err) {
-      const msg = err instanceof ApiRequestError ? err.message : 'No se pudo eliminar el documento';
-      showToast(msg, 'error');
+      showToast(
+        err instanceof ApiRequestError ? err.message : 'No se pudo eliminar el documento',
+        'error'
+      );
     } finally {
       setDeleting(false);
     }
   };
 
   return (
-    <div className="space-y-6">
-      {/* Subir nuevo documento */}
-      <div className="cmj-card p-6 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div>
-            <h2 className="text-xl font-bold text-slate-900 dark:text-white">
-              Archivo Documental por Carpetas y Versiones
-            </h2>
-            <p className="text-xs text-slate-500">
-              Sube actas, oficios, reglamentos, hojas de cálculo y presentaciones al repositorio del CMJ con historial de versiones.
-            </p>
-          </div>
-          {canExport ? (
-            <button
-              type="button"
-              disabled={exporting}
-              onClick={handleExportInventory}
-              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 cursor-pointer whitespace-nowrap self-start sm:self-auto"
-            >
-              <FileSpreadsheet className="h-3.5 w-3.5" />
-              {exporting ? 'Generando...' : 'Exportar Inventario (.xlsx)'}
-            </button>
-          ) : (
-            <PermissionDeniedBanner permission="documentos.exportar" compact />
-          )}
+    <div className="space-y-5">
+      {/* Encabezado principal */}
+      <div className="cmj-card p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div>
+          <h2 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
+            <Folder className="h-5 w-5 text-emerald-700 dark:text-emerald-400" />
+            Archivo Documental Institucional
+          </h2>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Repositorio unificado con carpetas, versiones restaurables, enlaces temporales, descarga en ZIP y trazabilidad de accesos.
+          </p>
         </div>
 
-        {canUpload ? (
-          <>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-              <input
-                type="text"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="Título del documento (opcional)"
-                aria-label="Título del documento"
-                className="lg:col-span-2 min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-sm"
-              />
-              <input
-                type="text"
-                list="cmj-folders"
-                value={folder}
-                onChange={(e) => setFolder(e.target.value)}
-                placeholder="Carpeta (ej: Actas)"
-                aria-label="Carpeta"
-                className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm"
-              />
-              <datalist id="cmj-folders">
-                {folders.map((f) => (
-                  <option key={f} value={f} />
-                ))}
-              </datalist>
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                aria-label="Categoría"
-                className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm"
-              >
-                <option value="Acta">Acta</option>
-                <option value="Acuerdo">Acuerdo</option>
-                <option value="Oficio">Oficio</option>
-                <option value="Informe">Informe</option>
-                <option value="Plan">Plan</option>
-              </select>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={version}
-                  onChange={(e) => setVersion(e.target.value)}
-                  placeholder="v1.0"
-                  aria-label="Versión inicial"
-                  className="w-20 min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-2 text-sm"
-                />
-                {canApproveOrPublish && (
-                  <select
-                    value={visibility}
-                    onChange={(e) => setVisibility(e.target.value as 'publico' | 'privado')}
-                    aria-label="Visibilidad"
-                    className="flex-1 min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-2 text-sm"
-                  >
-                    <option value="publico">Público</option>
-                    <option value="privado">Privado</option>
-                  </select>
-                )}
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <select
-                value={commissionId}
-                onChange={(e) => setCommissionId(e.target.value)}
-                aria-label="Comisión asociada"
-                className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
-              >
-                <option value="">General / Sin comisión específica</option>
-                {commissions.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    Asociado a: {c.name}
-                  </option>
-                ))}
-              </select>
-
-              {!canApproveOrPublish && (
-                <PermissionDeniedBanner
-                  permission="documentos.aprobar"
-                  compact
-                  customText="Los documentos subidos quedan privados hasta aprobación de Presidencia."
-                />
-              )}
-            </div>
-
-            <MediaUploader
-              storageFolder={`documents/${folder.replace(/[^a-zA-Z0-9_-]/g, '_') || 'general'}`}
-              multiple
-              label="Seleccionar archivo(s) para subir al archivo"
-              onUploaded={handleUploadedDoc}
-            />
-          </>
-        ) : (
-          <PermissionDeniedBanner permission="documentos.subir" />
-        )}
-      </div>
-
-      {/* Lista de documentos */}
-      <div className="cmj-card p-6 space-y-4">
-        <div className="flex flex-col gap-3">
-          <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
+          {canUpload ? (
             <button
               type="button"
               onClick={() => {
-                setFolderFilter('todas');
-                setPage(1);
+                setUploadDefaults({
+                  folder:
+                    folderView !== 'todas' && folderView !== 'archivados' && folderView !== 'papelera'
+                      ? folderView
+                      : 'Actas',
+                  linkedType: linkedFilterType,
+                  linkedId: linkedFilterId,
+                });
+                setUploadModalOpen(true);
               }}
-              className={`min-h-[36px] rounded-xl px-3 py-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap ${
-                folderFilter === 'todas'
+              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3.5 py-2 text-xs font-semibold text-white cursor-pointer whitespace-nowrap"
+            >
+              <FilePlus2 className="h-4 w-4" /> Subir documento(s)
+            </button>
+          ) : (
+            <PermissionDeniedBanner permission="documentos.subir" compact />
+          )}
+
+          <ExportMenu
+            permission="documentos.exportar"
+            formats={['xlsx', 'pdf', 'csv', 'docx', 'print']}
+            options={inventoryExportOptions}
+            label="Exportar inventario"
+          />
+        </div>
+      </div>
+
+      {/* Layout Sidebar de Carpetas + Contenido */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* Sidebar de Carpetas */}
+        <aside className="lg:col-span-3 cmj-card p-3.5 space-y-3">
+          <p className="px-2 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+            Explorador de carpetas
+          </p>
+          <div className="space-y-1">
+            <button
+              type="button"
+              onClick={() => {
+                setFolderView('todas');
+                setPage(1);
+                setSelectedIds([]);
+              }}
+              className={`w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs font-semibold cursor-pointer ${
+                folderView === 'todas'
                   ? 'bg-emerald-700 text-white'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                  : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
               }`}
             >
-              Todas ({documents.length})
+              <span className="inline-flex items-center gap-2 truncate">
+                <Folder className="h-3.5 w-3.5 shrink-0" /> Todos activos
+              </span>
+              <span className="font-mono-num text-[11px] opacity-80">{activeDocsCount}</span>
             </button>
-            {folders.map((f) => (
+
+            {folders.map((f) => {
+              const count = documents.filter(
+                (d) => (!d.status || d.status === 'activo') && (d.folder || 'General') === f
+              ).length;
+              return (
+                <button
+                  key={f}
+                  type="button"
+                  onClick={() => {
+                    setFolderView(f);
+                    setPage(1);
+                    setSelectedIds([]);
+                  }}
+                  className={`w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs font-semibold cursor-pointer ${
+                    folderView === f
+                      ? 'bg-emerald-700 text-white'
+                      : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-2 truncate">
+                    <Folder className="h-3.5 w-3.5 shrink-0" /> {f}
+                  </span>
+                  <span className="font-mono-num text-[11px] opacity-75">{count}</span>
+                </button>
+              );
+            })}
+
+            <div className="border-t border-slate-100 dark:border-slate-800 pt-2 mt-2 space-y-1">
               <button
-                key={f}
                 type="button"
                 onClick={() => {
-                  setFolderFilter(f);
+                  setFolderView('archivados');
                   setPage(1);
+                  setSelectedIds([]);
                 }}
-                className={`min-h-[36px] inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap ${
-                  folderFilter === f
-                    ? 'bg-emerald-700 text-white'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                className={`w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs font-semibold cursor-pointer ${
+                  folderView === 'archivados'
+                    ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900'
+                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
                 }`}
               >
-                <Folder className="h-3.5 w-3.5" /> {f}
+                <span className="inline-flex items-center gap-2">
+                  <Archive className="h-3.5 w-3.5" /> Archivados
+                </span>
+                <span className="font-mono-num text-[11px]">{archivedDocsCount}</span>
               </button>
-            ))}
+              <button
+                type="button"
+                onClick={() => {
+                  setFolderView('papelera');
+                  setPage(1);
+                  setSelectedIds([]);
+                }}
+                className={`w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs font-semibold cursor-pointer ${
+                  folderView === 'papelera'
+                    ? 'bg-rose-600 text-white'
+                    : 'text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30'
+                }`}
+              >
+                <span className="inline-flex items-center gap-2">
+                  <Trash2 className="h-3.5 w-3.5" /> Papelera
+                </span>
+                <span className="font-mono-num text-[11px]">{trashDocsCount}</span>
+              </button>
+            </div>
+          </div>
+
+          {allTags.length > 0 && (
+            <div className="border-t border-slate-100 dark:border-slate-800 pt-3 space-y-2">
+              <p className="px-2 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                Etiquetas rápidas
+              </p>
+              <div className="flex flex-wrap gap-1 px-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTagFilter('todos');
+                    setPage(1);
+                  }}
+                  className={`rounded-lg px-2 py-0.5 text-[11px] font-medium cursor-pointer border ${
+                    tagFilter === 'todos'
+                      ? 'border-emerald-600 text-emerald-700 dark:text-emerald-400 bg-emerald-50/70 dark:bg-emerald-950/30'
+                      : 'border-slate-200 dark:border-slate-700 text-slate-500'
+                  }`}
+                >
+                  Todas
+                </button>
+                {allTags.map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => {
+                      setTagFilter(tagFilter === t ? 'todos' : t);
+                      setPage(1);
+                    }}
+                    className={`rounded-lg px-2 py-0.5 text-[11px] font-medium cursor-pointer border ${
+                      tagFilter === t
+                        ? 'border-emerald-600 text-emerald-700 dark:text-emerald-400 bg-emerald-50/70 dark:bg-emerald-950/30'
+                        : 'border-slate-200 dark:border-slate-700 text-slate-500'
+                    }`}
+                  >
+                    #{t}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </aside>
+
+        {/* Área principal de archivos */}
+        <div className="lg:col-span-9 cmj-card p-5 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                {folderView === 'todas'
+                  ? 'Todos los documentos activos'
+                  : folderView === 'archivados'
+                  ? 'Documentos archivados'
+                  : folderView === 'papelera'
+                  ? 'Papelera de reciclaje'
+                  : `Carpeta: ${folderView}`}
+              </h3>
+              <span className="font-mono-num text-xs text-slate-500">({filtered.length})</span>
+              {linkedFilterType && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLinkedFilterType('');
+                    setLinkedFilterId('');
+                  }}
+                  className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 border border-emerald-300 dark:border-emerald-800 rounded-lg px-2 py-0.5 cursor-pointer"
+                >
+                  Filtro módulo: {LINKED_ENTITY_LABELS[linkedFilterType]} ×
+                </button>
+              )}
+            </div>
+
+            <div className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800 p-1 gap-1 self-start sm:self-auto">
+              <button
+                type="button"
+                onClick={() => setViewLayout('table')}
+                aria-label="Vista en tabla"
+                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold cursor-pointer ${
+                  viewLayout === 'table'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white'
+                    : 'text-slate-500'
+                }`}
+              >
+                <List className="h-3.5 w-3.5" /> Lista
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewLayout('grid')}
+                aria-label="Vista en cuadrícula"
+                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold cursor-pointer ${
+                  viewLayout === 'grid'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white'
+                    : 'text-slate-500'
+                }`}
+              >
+                <LayoutGrid className="h-3.5 w-3.5" /> Tarjetas
+              </button>
+            </div>
           </div>
 
           <DataToolbar
@@ -562,10 +866,10 @@ export function DocumentsAndArchiveModule({
               setSearch(val);
               setPage(1);
             }}
-            searchPlaceholder="Buscar documento por título, archivo o categoría..."
+            searchPlaceholder="Buscar por título, descripción, etiqueta o archivo..."
           >
             <select
-              aria-label="Filtrar por tipo"
+              aria-label="Filtrar por categoría"
               value={categoryFilter}
               onChange={(e) => {
                 setCategoryFilter(e.target.value);
@@ -573,12 +877,12 @@ export function DocumentsAndArchiveModule({
               }}
               className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
             >
-              <option value="todas">Todos los tipos</option>
-              <option value="Acta">Acta</option>
-              <option value="Acuerdo">Acuerdo</option>
-              <option value="Oficio">Oficio</option>
-              <option value="Informe">Informe</option>
-              <option value="Plan">Plan</option>
+              <option value="todas">Todas las categorías</option>
+              {DOCUMENT_CATEGORIES.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
             </select>
             <select
               aria-label="Filtrar por comisión"
@@ -597,407 +901,728 @@ export function DocumentsAndArchiveModule({
               ))}
             </select>
           </DataToolbar>
-        </div>
 
-        {showSyncedActasShelf && (
-          <div className="rounded-2xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/40 dark:bg-emerald-950/20 p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
-                <h4 className="text-xs font-extrabold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
-                  Actas Oficiales Firmadas y Archivadas ({syncedOfficialActas.length})
-                </h4>
-              </div>
-              <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                Sincronizadas automáticamente desde el módulo de Actas
+          {/* Barra de acciones masivas cuando hay selección */}
+          {selectedIds.length > 0 && (
+            <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/60 dark:bg-emerald-950/20 p-3 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-bold text-emerald-800 dark:text-emerald-300 font-mono-num">
+                {selectedIds.length} seleccionado(s)
               </span>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-              {syncedOfficialActas.slice(0, 6).map((a) => (
-                <div
-                  key={a.id}
-                  className="rounded-xl border border-emerald-200/80 dark:border-emerald-900/50 bg-white dark:bg-slate-900 p-3 flex flex-col gap-2"
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={zipProgress !== null}
+                  onClick={() => void handleBatchZip()}
+                  className="min-h-[34px] inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1 text-xs font-semibold text-white cursor-pointer disabled:opacity-60"
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono-num text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
-                      {a.consecutive}
-                    </span>
-                    <span className="rounded-md bg-emerald-100 dark:bg-emerald-950/60 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-800 dark:text-emerald-300">
-                      {a.status} · {a.signatures.length} firma(s)
-                    </span>
-                  </div>
-                  <p className="text-xs font-bold text-slate-900 dark:text-white line-clamp-1">
-                    {a.title}
-                  </p>
-                  <p className="font-mono-num text-[10px] text-slate-500 truncate">
-                    {a.meetingDate}
-                    {a.verificationHash ? ` · SHA-256: ${a.verificationHash}` : ''}
-                  </p>
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
-                    <button
-                      type="button"
-                      disabled={downloadingActaId === a.id}
-                      onClick={async () => {
-                        setDownloadingActaId(a.id);
-                        try {
-                          await downloadActaDocx({
-                            acta: a,
-                            commissionName: commissions.find((c) => c.id === a.commissionId)?.name,
-                            attendanceList: [],
-                            votes: [],
-                            publicCouncilors,
-                            roleTerms,
-                            commissions,
-                          });
-                          showToast('Acta Word (.docx) descargada', 'success');
-                        } catch {
-                          showToast('No se pudo generar el documento Word', 'error');
-                        } finally {
-                          setDownloadingActaId(null);
+                  <FileArchive className="h-3.5 w-3.5" />
+                  {zipProgress !== null ? `Empaquetando ${zipProgress}%` : 'Descargar .zip'}
+                </button>
+                {canEditAny && folderView !== 'papelera' && (
+                  <>
+                    <select
+                      aria-label="Mover seleccionados a carpeta"
+                      defaultValue=""
+                      disabled={bulkBusy}
+                      onChange={(e) => {
+                        if (e.target.value) {
+                          void handleBatchMoveFolder(e.target.value);
+                          e.target.value = '';
                         }
                       }}
-                      className="min-h-[34px] inline-flex items-center gap-1 rounded-lg border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 cursor-pointer disabled:opacity-60"
+                      className="min-h-[34px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs"
                     >
-                      <FileDown className="h-3.5 w-3.5" />{' '}
-                      {downloadingActaId === a.id ? 'Generando...' : 'Word (.docx)'}
+                      <option value="">Mover a carpeta...</option>
+                      {folders.map((f) => (
+                        <option key={f} value={f}>
+                          {f}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      disabled={bulkBusy}
+                      onClick={() =>
+                        void handleBatchStatus(folderView === 'archivados' ? 'activo' : 'archivado')
+                      }
+                      className="min-h-[34px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs font-semibold cursor-pointer"
+                    >
+                      {folderView === 'archivados' ? 'Reactivar' : 'Archivar'}
                     </button>
-                    {a.scannedPdfUrl && (
-                      <a
-                        href={a.scannedPdfUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="min-h-[34px] inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:border-emerald-500"
-                      >
-                        <ExternalLink className="h-3.5 w-3.5" /> PDF escaneado
-                      </a>
-                    )}
-                  </div>
-                </div>
-              ))}
+                  </>
+                )}
+                {canDelete && folderView !== 'papelera' && (
+                  <button
+                    type="button"
+                    disabled={bulkBusy}
+                    onClick={() => void handleBatchStatus('papelera')}
+                    className="min-h-[34px] rounded-lg border border-rose-200 dark:border-rose-900 text-rose-600 px-2.5 py-1 text-xs font-semibold cursor-pointer"
+                  >
+                    A papelera
+                  </button>
+                )}
+                {canEditAny && folderView === 'papelera' && (
+                  <button
+                    type="button"
+                    disabled={bulkBusy}
+                    onClick={() => void handleBatchStatus('activo')}
+                    className="min-h-[34px] rounded-lg bg-blue-600 text-white px-2.5 py-1 text-xs font-semibold cursor-pointer"
+                  >
+                    Restaurar
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setSelectedIds([])}
+                  className="text-xs text-slate-500 px-2 py-1 cursor-pointer"
+                >
+                  Limpiar
+                </button>
+              </div>
             </div>
-          </div>
-        )}
+          )}
 
-        {pagedDocs.length === 0 ? (
-          <p className="py-8 text-center text-xs text-slate-500">
-            No hay documentos que coincidan con los filtros seleccionados.
-          </p>
-        ) : (
-          <div className="divide-y divide-slate-100 dark:divide-slate-800">
-            {pagedDocs.map((d) => {
-              const isEditingDoc = editingDocId === d.id;
-              const prevCount = d.versionHistory?.length || 0;
-              const canEditDocMeta = canEditAny || d.uploadedByUid === uid;
-              const canUploadNewVersion =
-                canEditAny || d.uploadedByUid === uid || isCoordinatorOf(d.commissionId);
-              return (
-                <div key={d.id} className="py-3.5 space-y-2.5">
-                  {isEditingDoc && canEditDocMeta ? (
-                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
-                      <input
-                        type="text"
-                        value={editTitle}
-                        onChange={(e) => setEditTitle(e.target.value)}
-                        placeholder="Título"
-                        className="sm:col-span-4 min-h-[38px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs"
-                      />
-                      <input
-                        type="text"
-                        value={editFolder}
-                        onChange={(e) => setEditFolder(e.target.value)}
-                        placeholder="Carpeta"
-                        className="sm:col-span-2 min-h-[38px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs"
-                      />
-                      <select
-                        value={editCategory}
-                        onChange={(e) => setEditCategory(e.target.value)}
-                        className="sm:col-span-2 min-h-[38px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 text-xs"
-                      >
-                        <option value="Acta">Acta</option>
-                        <option value="Acuerdo">Acuerdo</option>
-                        <option value="Oficio">Oficio</option>
-                        <option value="Informe">Informe</option>
-                        <option value="Plan">Plan</option>
-                      </select>
-                      <input
-                        type="text"
-                        value={editVersion}
-                        onChange={(e) => setEditVersion(e.target.value)}
-                        placeholder="v1.0"
-                        className="sm:col-span-1 min-h-[38px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 text-xs"
-                      />
-                      <select
-                        value={editCommId}
-                        onChange={(e) => setEditCommId(e.target.value)}
-                        className="sm:col-span-2 min-h-[38px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 text-xs"
-                      >
-                        <option value="">General</option>
-                        {commissions.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.name}
-                          </option>
-                        ))}
-                      </select>
-                      <div className="sm:col-span-1 flex justify-end gap-1">
-                        <button
-                          type="button"
-                          onClick={() => handleSaveDocEdit(d)}
-                          aria-label="Guardar metadatos"
-                          className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg bg-emerald-700 p-1.5 text-white cursor-pointer"
-                        >
-                          <Check className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setEditingDocId(null)}
-                          aria-label="Cancelar"
-                          className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg bg-slate-200 dark:bg-slate-800 p-1.5 cursor-pointer"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
+          {/* Estantería automática de Actas Oficiales Firmadas y Archivadas */}
+          {showSyncedActasShelf && (
+            <div className="rounded-2xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/40 dark:bg-emerald-950/20 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <ShieldCheck className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
+                  <h4 className="text-xs font-extrabold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
+                    Actas Oficiales Firmadas y Archivadas ({syncedOfficialActas.length})
+                  </h4>
+                </div>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Sincronizadas desde el módulo de Actas
+                </span>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                {syncedOfficialActas.slice(0, 6).map((a) => (
+                  <div
+                    key={a.id}
+                    className="rounded-xl border border-emerald-200/80 dark:border-emerald-900/50 bg-white dark:bg-slate-900 p-3 flex flex-col gap-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono-num text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
+                        {a.consecutive}
+                      </span>
+                      <span className="text-[10px] font-bold uppercase text-emerald-800 dark:text-emerald-300 font-mono-num">
+                        {a.status} · {a.signatures.length} firma(s)
+                      </span>
                     </div>
-                  ) : (
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div className="flex items-start gap-3 min-w-0">
-                        <div className="h-10 w-10 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-cyan-400 flex items-center justify-center shrink-0">
-                          <FileText className="h-5 w-5" />
-                        </div>
-                        <div className="min-w-0">
-                          <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
-                            {d.title}
-                          </p>
-                          <p className="text-[11px] text-slate-500 truncate">
-                            {d.folder || 'General'} · {d.category} ·{' '}
-                            <strong className="text-blue-600 dark:text-cyan-400">{d.version}</strong> ·{' '}
-                            {d.fileName}
-                            {d.fileSize ? ` (${formatBytes(d.fileSize)})` : ''}
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    <p className="text-xs font-bold text-slate-900 dark:text-white line-clamp-1">
+                      {a.title}
+                    </p>
+                    <p className="font-mono-num text-[10px] text-slate-500 truncate">
+                      {a.meetingDate}
+                      {a.verificationHash ? ` · SHA-256: ${a.verificationHash}` : ''}
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        disabled={downloadingActaId === a.id}
+                        onClick={async () => {
+                          setDownloadingActaId(a.id);
+                          try {
+                            await downloadActaDocx({
+                              acta: a,
+                              commissionName: commissions.find((c) => c.id === a.commissionId)?.name,
+                              attendanceList: [],
+                              votes: [],
+                              publicCouncilors,
+                              roleTerms,
+                              commissions,
+                            });
+                            showToast('Acta Word (.docx) descargada', 'success');
+                          } catch {
+                            showToast('No se pudo generar el documento Word', 'error');
+                          } finally {
+                            setDownloadingActaId(null);
+                          }
+                        }}
+                        className="min-h-[32px] inline-flex items-center gap-1 rounded-lg border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 dark:text-emerald-300 cursor-pointer"
+                      >
+                        <FileDown className="h-3.5 w-3.5" /> Word
+                      </button>
+                      <button
+                        type="button"
+                        disabled={downloadingActaId === a.id}
+                        onClick={async () => {
+                          setDownloadingActaId(a.id);
+                          try {
+                            await downloadActaPdf({
+                              acta: a,
+                              commissionName: commissions.find((c) => c.id === a.commissionId)?.name,
+                              attendanceList: [],
+                              votes: [],
+                              publicCouncilors,
+                              roleTerms,
+                              commissions,
+                            });
+                            showToast('Acta PDF descargada', 'success');
+                          } catch {
+                            showToast('No se pudo generar el PDF', 'error');
+                          } finally {
+                            setDownloadingActaId(null);
+                          }
+                        }}
+                        className="min-h-[32px] inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-[11px] font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+                      >
+                        <FileDown className="h-3.5 w-3.5" /> PDF
+                      </button>
+                      {a.scannedPdfUrl && (
+                        <a
+                          href={a.scannedPdfUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="min-h-[32px] inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-[11px] font-semibold text-slate-700 dark:text-slate-200"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" /> Escaneado
+                        </a>
+                      )}
+                      {onOpenLetterForDoc && (
                         <button
                           type="button"
                           onClick={() =>
-                            setPreview({
-                              title: d.title,
-                              subtitle: `${d.category} · ${d.version}`,
-                              url: d.fileUrl,
-                              fileName: d.fileName,
-                              mimeType: d.mimeType,
-                              mediaType: inferPreviewMediaType(d.mimeType, d.fileName),
+                            onOpenLetterForDoc({
+                              templateCategory: 'Oficio',
+                              subject: `Remisión oficial ${a.consecutive} — ${a.title}`,
+                              commissionId: a.commissionId || undefined,
+                              linkedEntityType: 'acta',
+                              linkedEntityId: a.id,
+                              variables: {
+                                asunto: `Remisión oficial ${a.consecutive} — ${a.title}`,
+                                contenido: `Nos permitimos remitir el Acta Oficial ${a.consecutive} ("${a.title}"), celebrada el ${a.meetingDate}, debidamente aprobada y firmada por el Consejo Municipal de Juventudes de Flandes.`,
+                              },
                             })
                           }
-                          className="min-h-[36px] inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-xs font-semibold cursor-pointer whitespace-nowrap"
+                          className="min-h-[32px] inline-flex items-center gap-1 rounded-lg border border-blue-200 dark:border-blue-900 px-2.5 py-1 text-[11px] font-semibold text-blue-700 dark:text-cyan-300 cursor-pointer"
                         >
-                          <Eye className="h-3.5 w-3.5" /> Ver
+                          <MailCheck className="h-3.5 w-3.5" /> Remitir oficio
                         </button>
-                        <a
-                          href={d.fileUrl}
-                          download={d.fileName || true}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          aria-label={`Descargar ${d.title}`}
-                          className="min-h-[36px] inline-flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 px-2.5 py-1 text-xs font-semibold"
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Lista / Cuadrícula de documentos */}
+          {pagedDocs.length === 0 ? (
+            <p className="py-10 text-center text-xs text-slate-500">
+              No hay documentos en esta vista o filtro.
+            </p>
+          ) : viewLayout === 'grid' ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {pagedDocs.map((d) => {
+                const isSelected = selectedIds.includes(d.id);
+                const canEditMeta = canEditAny || d.uploadedByUid === uid;
+                return (
+                  <div
+                    key={d.id}
+                    className={`rounded-2xl border p-4 space-y-3 transition-colors ${
+                      isSelected
+                        ? 'border-emerald-600 bg-emerald-50/40 dark:bg-emerald-950/20'
+                        : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <label className="flex items-start gap-2.5 min-w-0 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => toggleSelectDoc(d.id)}
+                          className="mt-1 rounded border-slate-300 text-emerald-700"
+                        />
+                        <div className="min-w-0">
+                          <p className="text-sm font-bold text-slate-900 dark:text-white line-clamp-1">
+                            {d.title}
+                          </p>
+                          <p className="text-[11px] text-slate-500 font-mono-num">
+                            {d.folder || 'General'} · {d.category} · {d.version} ·{' '}
+                            {d.fileSize ? formatBytes(d.fileSize) : '—'}
+                          </p>
+                        </div>
+                      </label>
+                      <span className="font-mono-num text-[11px] text-slate-400 shrink-0">
+                        {formatDocDate(d.createdAt)}
+                      </span>
+                    </div>
+
+                    {d.description && (
+                      <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-2">
+                        {d.description}
+                      </p>
+                    )}
+
+                    {(d.tags?.length || 0) > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {d.tags!.slice(0, 4).map((t) => (
+                          <span
+                            key={t}
+                            className="rounded-md border border-slate-200 dark:border-slate-700 px-1.5 py-0.5 text-[10px] text-slate-500"
+                          >
+                            #{t}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100 dark:border-slate-800">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenPreview(d)}
+                        className="min-h-[32px] inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-[11px] font-semibold cursor-pointer"
+                      >
+                        <Eye className="h-3 w-3" /> Ver
+                      </button>
+                      <a
+                        href={d.fileUrl}
+                        download={d.fileName || true}
+                        onClick={() => handleTrackDownload(d)}
+                        className="min-h-[32px] inline-flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 px-2.5 py-1 text-[11px] font-semibold"
+                      >
+                        <Download className="h-3 w-3" /> Descargar
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => setVersioningDoc(d)}
+                        className="min-h-[32px] inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2 py-1 text-[11px] font-semibold cursor-pointer"
+                      >
+                        <History className="h-3 w-3" /> {(d.versionHistory?.length || 0) + 1} v
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShareInitialTab('share');
+                          setShareModalDoc(d);
+                        }}
+                        className="min-h-[32px] inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2 py-1 text-[11px] font-semibold cursor-pointer"
+                      >
+                        <Share2 className="h-3 w-3" /> Compartir
+                      </button>
+                      {canEditMeta && (
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(d)}
+                          className="min-h-[32px] rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                          title="Editar metadatos"
                         >
-                          <Download className="h-3.5 w-3.5" />
-                        </a>
-                        {prevCount > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => setHistoryDoc(d)}
-                            title="Ver historial de versiones"
-                            className="min-h-[36px] inline-flex items-center gap-1 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/30 px-2 py-1 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 cursor-pointer whitespace-nowrap"
-                          >
-                            <History className="h-3 w-3" /> {prevCount + 1} v
-                          </button>
-                        )}
-                        {canUploadNewVersion && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setVersioningDoc(d);
-                              setNewVersionLabel('');
-                              setNewVersionNote('');
-                            }}
-                            title="Subir nueva versión"
-                            className="min-h-[36px] inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2 py-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:border-blue-500 cursor-pointer whitespace-nowrap"
-                          >
-                            <UploadCloud className="h-3 w-3" /> Nueva versión
-                          </button>
-                        )}
-                        {canEditDocMeta && (
-                          <button
-                            type="button"
-                            onClick={() => startEditDoc(d)}
-                            title="Editar metadatos"
-                            aria-label={`Editar ${d.title}`}
-                            className="min-h-[36px] rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-blue-600 cursor-pointer"
-                          >
-                            <Edit3 className="h-3.5 w-3.5" />
-                          </button>
-                        )}
-                        {canApproveOrPublish && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => handleToggleVisibility(d)}
-                              title={d.visibility === 'publico' ? 'Hacer privado' : 'Publicar'}
-                              className={`min-h-[36px] rounded-lg px-2 py-1 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${
-                                d.visibility === 'publico'
-                                  ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
-                                  : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
-                              }`}
-                            >
-                              {d.visibility === 'publico' ? (
-                                <Globe className="h-3 w-3" />
-                              ) : (
-                                <Lock className="h-3 w-3" />
-                              )}
-                              {d.visibility}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleToggleApprove(d)}
-                              title="Aprobación Presidencia"
-                              className={`min-h-[36px] rounded-lg px-2 py-1 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${
-                                d.approvedByPresidente
-                                  ? 'bg-blue-600 text-white'
-                                  : 'border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-                              }`}
-                            >
-                              <CheckCircle2 className="h-3 w-3" />
-                              {d.approvedByPresidente ? 'Aprobado' : 'Aprobar'}
-                            </button>
-                          </>
-                        )}
-                        {canDelete && (
-                          <button
-                            type="button"
-                            onClick={() => setDeleteTarget(d)}
-                            title="Eliminar archivo"
-                            aria-label={`Eliminar ${d.title}`}
-                            className="min-h-[36px] rounded-lg p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
+                          <Edit3 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                      {onOpenLetterForDoc && d.status !== 'papelera' && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onOpenLetterForDoc({
+                              templateCategory: 'Oficio',
+                              subject: `Remisión documento: ${d.title}`,
+                              commissionId: d.commissionId || undefined,
+                              variables: {
+                                asunto: `Remisión documento: ${d.title}`,
+                                contenido: `Nos permitimos remitir el documento "${d.title}" (${d.category}, ${d.version}) para su conocimiento y trámite institucional.`,
+                              },
+                            })
+                          }
+                          title="Emitir oficio remisorio"
+                          className="min-h-[32px] inline-flex items-center gap-1 rounded-lg border border-blue-200 dark:border-blue-900 px-2 py-1 text-[11px] font-semibold text-blue-700 dark:text-cyan-300 cursor-pointer"
+                        >
+                          <MailCheck className="h-3 w-3" /> Oficio
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-100 dark:divide-slate-800">
+              <div className="pb-2 flex items-center justify-between text-[11px] text-slate-500">
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={
+                      pagedDocs.length > 0 &&
+                      pagedDocs.every((d) => selectedIds.includes(d.id))
+                    }
+                    onChange={toggleSelectPage}
+                    className="rounded border-slate-300 text-emerald-700"
+                  />
+                  <span>Seleccionar página para paquete .zip o acción masiva</span>
+                </label>
+              </div>
+              {pagedDocs.map((d) => {
+                const isSelected = selectedIds.includes(d.id);
+                const prevCount = d.versionHistory?.length || 0;
+                const canEditDocMeta = canEditAny || d.uploadedByUid === uid;
+                const canUploadNewVersion =
+                  canEditAny || d.uploadedByUid === uid || isCoordinatorOf(d.commissionId);
+                const isTrashed = d.status === 'papelera';
+                const isArchived = d.status === 'archivado';
+
+                return (
+                  <div
+                    key={d.id}
+                    className="py-3.5 flex flex-col xl:flex-row xl:items-center justify-between gap-3"
+                  >
+                    <div className="flex items-start gap-3 min-w-0">
+                      <input
+                        type="checkbox"
+                        checked={isSelected}
+                        onChange={() => toggleSelectDoc(d.id)}
+                        aria-label={`Seleccionar ${d.title}`}
+                        className="mt-2.5 rounded border-slate-300 text-emerald-700 shrink-0"
+                      />
+                      <div className="h-10 w-10 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-cyan-400 flex items-center justify-center shrink-0">
+                        <FileText className="h-5 w-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                          {d.title}
+                        </p>
+                        <p className="text-[11px] text-slate-500 truncate">
+                          {d.folder || 'General'} · {d.category} ·{' '}
+                          <strong className="font-mono-num text-blue-600 dark:text-cyan-400">
+                            {d.version}
+                          </strong>{' '}
+                          · {d.fileName}
+                          {d.fileSize ? ` (${formatBytes(d.fileSize)})` : ''} ·{' '}
+                          <span className="font-mono-num">
+                            {d.viewCount || 0} vistas
+                          </span>
+                        </p>
+                        {(d.description || (d.tags && d.tags.length > 0)) && (
+                          <p className="text-[11px] text-slate-400 truncate mt-0.5">
+                            {(d.tags || []).map((t) => `#${t}`).join(' ')}
+                            {d.tags?.length && d.description ? ' · ' : ''}
+                            {d.description}
+                          </p>
                         )}
                       </div>
                     </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
 
-        <PaginationBar
-          totalItems={filtered.length}
-          page={safePage}
-          pageSize={pageSize}
-          onPageChange={setPage}
-          onPageSizeChange={setPageSize}
-        />
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0 pl-7 xl:pl-0">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenPreview(d)}
+                        className="min-h-[34px] inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-xs font-semibold cursor-pointer"
+                      >
+                        <Eye className="h-3.5 w-3.5" /> Ver
+                      </button>
+                      <a
+                        href={d.fileUrl}
+                        download={d.fileName || true}
+                        onClick={() => handleTrackDownload(d)}
+                        aria-label={`Descargar ${d.title}`}
+                        className="min-h-[34px] inline-flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 px-2.5 py-1 text-xs font-semibold"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                      </a>
+                      {!isTrashed && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setVersioningDoc(d)}
+                            title="Versiones y actualización"
+                            className="min-h-[34px] inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2 py-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300 cursor-pointer"
+                          >
+                            <History className="h-3 w-3" />{' '}
+                            <span className="font-mono-num">{prevCount + 1} v</span>
+                            {canUploadNewVersion ? ' +' : ''}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShareInitialTab('share');
+                              setShareModalDoc(d);
+                            }}
+                            title="Compartir enlace temporal o ver trazabilidad"
+                            className="min-h-[34px] inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2 py-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300 cursor-pointer"
+                          >
+                            <Share2 className="h-3 w-3" />
+                          </button>
+                          {onOpenLetterForDoc && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onOpenLetterForDoc({
+                                  templateCategory: 'Oficio',
+                                  subject: `Remisión documento: ${d.title}`,
+                                  commissionId: d.commissionId || undefined,
+                                  variables: {
+                                    asunto: `Remisión documento: ${d.title}`,
+                                    contenido: `Nos permitimos remitir el documento "${d.title}" (${d.category}, ${d.version}) para su conocimiento y fines pertinentes.`,
+                                  },
+                                })
+                              }
+                              title="Emitir oficio remisorio"
+                              className="min-h-[34px] inline-flex items-center gap-1 rounded-lg border border-blue-200 dark:border-blue-900 px-2 py-1 text-[11px] font-semibold text-blue-700 dark:text-cyan-300 cursor-pointer"
+                            >
+                              <MailCheck className="h-3 w-3" />
+                            </button>
+                          )}
+                          {canEditDocMeta && (
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(d)}
+                              title="Editar metadatos"
+                              className="min-h-[34px] rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                            >
+                              <Edit3 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                          {canApproveOrPublish && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => void handleToggleVisibility(d)}
+                                className={`min-h-[34px] rounded-lg px-2 py-1 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                                  d.visibility === 'publico'
+                                    ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                                    : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                                }`}
+                              >
+                                {d.visibility === 'publico' ? (
+                                  <Globe className="h-3 w-3" />
+                                ) : (
+                                  <Lock className="h-3 w-3" />
+                                )}
+                                {d.visibility}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleToggleApprove(d)}
+                                className={`min-h-[34px] rounded-lg px-2 py-1 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                                  d.approvedByPresidente
+                                    ? 'bg-blue-600 text-white'
+                                    : 'border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                                }`}
+                              >
+                                <CheckCircle2 className="h-3 w-3" />
+                                {d.approvedByPresidente ? 'Aprobado' : 'Aprobar'}
+                              </button>
+                            </>
+                          )}
+                        </>
+                      )}
+
+                      {(isTrashed || isArchived) && (canEditDocMeta || canDelete) && (
+                        <button
+                          type="button"
+                          onClick={() => void handleRestoreFromTrashOrArchive(d)}
+                          className="min-h-[34px] inline-flex items-center gap-1 rounded-lg bg-emerald-700 text-white px-2.5 py-1 text-[11px] font-semibold cursor-pointer"
+                        >
+                          <RotateCcw className="h-3 w-3" /> Restaurar
+                        </button>
+                      )}
+
+                      {(canDelete || (!isTrashed && d.uploadedByUid === uid)) && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDeleteTarget({ doc: d, permanent: isTrashed })
+                          }
+                          title={isTrashed ? 'Eliminar definitivamente' : 'Mover a papelera'}
+                          className="min-h-[34px] rounded-lg p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          <PaginationBar
+            totalItems={filtered.length}
+            page={safePage}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+          />
+        </div>
       </div>
 
-      {/* Modal Subir Nueva Versión */}
-      <ResponsiveModal
-        open={Boolean(versioningDoc)}
-        title={versioningDoc?.title || 'Control de versiones'}
-        subtitle={versioningDoc ? `Control de Versiones · Actual ${versioningDoc.version}` : undefined}
-        maxWidthClass="sm:max-w-md"
-        onClose={() => setVersioningDoc(null)}
-      >
-        {versioningDoc && (
-          <div className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <input
-                type="text"
-                value={newVersionLabel}
-                onChange={(e) => setNewVersionLabel(e.target.value)}
-                placeholder="Ej: v2.0 (opcional auto)"
-                className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
-              />
-              <input
-                type="text"
-                value={newVersionNote}
-                onChange={(e) => setNewVersionNote(e.target.value)}
-                placeholder="Nota de cambios (opcional)"
-                className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
-              />
-            </div>
-            <MediaUploader
-              storageFolder={`documents/${versioningDoc.folder || 'general'}`}
-              label="Seleccionar archivo actualizado"
-              onUploaded={handleUploadNewVersion}
-            />
-          </div>
-        )}
-      </ResponsiveModal>
+      {/* Modal Subida */}
+      <DocumentUploadModal
+        open={uploadModalOpen}
+        uid={uid}
+        actorName={actorName}
+        actorRoleLabel={actorRoleLabel}
+        canApproveOrPublish={canApproveOrPublish}
+        folders={folders}
+        commissions={commissions}
+        sessions={sessions}
+        actas={actas}
+        votes={votes}
+        commitments={commitments}
+        workPlans={workPlans}
+        ideas={ideas}
+        issuedLetters={issuedLetters}
+        defaultFolder={uploadDefaults.folder}
+        defaultLinkedType={uploadDefaults.linkedType}
+        defaultLinkedId={uploadDefaults.linkedId}
+        onClose={() => setUploadModalOpen(false)}
+      />
 
-      {/* Modal Historial de Versiones */}
+      {/* Modal Editar Metadatos */}
       <ResponsiveModal
-        open={Boolean(historyDoc)}
-        title={historyDoc?.title || 'Historial de versiones'}
-        subtitle="Historial de Versiones"
+        open={Boolean(editingDoc)}
+        title="Editar Metadatos del Documento"
+        subtitle={editingDoc?.fileName}
         maxWidthClass="sm:max-w-lg"
-        onClose={() => setHistoryDoc(null)}
+        onClose={() => setEditingDoc(null)}
       >
-        {historyDoc && (
-          <div className="space-y-2.5 text-xs">
-            <div className="rounded-2xl border border-emerald-200 dark:border-emerald-900/50 bg-emerald-50/40 dark:bg-emerald-950/20 p-3.5 flex items-center justify-between gap-2">
-              <div>
-                <span className="font-bold text-emerald-700 dark:text-emerald-400">
-                  {historyDoc.version} (Vigente)
-                </span>
-                <p className="text-slate-600 dark:text-slate-300 mt-0.5">{historyDoc.fileName}</p>
-              </div>
-              <a
-                href={historyDoc.fileUrl}
-                download={historyDoc.fileName || true}
-                className="min-h-[36px] inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-3 py-1.5 text-white font-semibold whitespace-nowrap"
+        {editingDoc && (
+          <form onSubmit={handleSaveDocEdit} className="space-y-3 text-xs">
+            <input
+              type="text"
+              required
+              value={editForm.title}
+              onChange={(e) => setEditForm((p) => ({ ...p, title: e.target.value }))}
+              placeholder="Título"
+              className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5"
+            />
+            <textarea
+              rows={2}
+              value={editForm.description}
+              onChange={(e) => setEditForm((p) => ({ ...p, description: e.target.value }))}
+              placeholder="Descripción"
+              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5"
+            />
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <input
+                type="text"
+                value={editForm.folder}
+                onChange={(e) => setEditForm((p) => ({ ...p, folder: e.target.value }))}
+                placeholder="Carpeta"
+                className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5"
+              />
+              <select
+                value={editForm.category}
+                onChange={(e) => setEditForm((p) => ({ ...p, category: e.target.value }))}
+                className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5"
               >
-                <Download className="h-3.5 w-3.5" /> Descargar
-              </a>
+                {DOCUMENT_CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="text"
+                value={editForm.version}
+                onChange={(e) => setEditForm((p) => ({ ...p, version: e.target.value }))}
+                placeholder="v1.0"
+                className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 font-mono-num"
+              />
             </div>
-
-            {(historyDoc.versionHistory || []).map((v, idx) => (
-              <div
-                key={idx}
-                className="rounded-2xl border border-slate-200 dark:border-slate-800 p-3.5 flex items-center justify-between gap-2"
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <select
+                value={editForm.accessScope}
+                onChange={(e) =>
+                  setEditForm((p) => ({
+                    ...p,
+                    accessScope: e.target.value as DocumentAccessScope,
+                  }))
+                }
+                className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5"
               >
-                <div className="min-w-0">
-                  <span className="font-bold text-slate-900 dark:text-white">{v.version}</span>{' '}
-                  <span className="text-slate-500">
-                    · {new Date(v.uploadedAt).toLocaleDateString('es-CO')} · {v.uploadedByName}
-                  </span>
-                  <p className="text-slate-600 dark:text-slate-300 truncate">{v.fileName}</p>
-                  {v.notes && <p className="text-[11px] text-slate-500 mt-0.5">{v.notes}</p>}
-                </div>
-                <a
-                  href={v.fileUrl}
-                  download={v.fileName || true}
-                  aria-label={`Descargar versión ${v.version}`}
-                  className="min-h-[36px] inline-flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 px-2.5 py-1.5 font-semibold shrink-0"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                </a>
-              </div>
-            ))}
-          </div>
+                {(Object.keys(ACCESS_SCOPE_META) as DocumentAccessScope[]).map((sc) => {
+                  if (sc === 'publico' && !canApproveOrPublish && editingDoc.visibility !== 'publico') {
+                    return null;
+                  }
+                  return (
+                    <option key={sc} value={sc}>
+                      {ACCESS_SCOPE_META[sc].label}
+                    </option>
+                  );
+                })}
+              </select>
+              <select
+                value={editForm.commissionId}
+                onChange={(e) => setEditForm((p) => ({ ...p, commissionId: e.target.value }))}
+                className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5"
+              >
+                <option value="">General</option>
+                {commissions.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <input
+              type="text"
+              value={editForm.tagsText}
+              onChange={(e) => setEditForm((p) => ({ ...p, tagsText: e.target.value }))}
+              placeholder="Etiquetas separadas por coma (ej: presupuesto, ley1622)"
+              className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5"
+            />
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditingDoc(null)}
+                className="min-h-[36px] rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-1.5 font-semibold cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={savingEdit}
+                className="min-h-[36px] inline-flex items-center gap-1 rounded-xl bg-emerald-700 text-white px-4 py-1.5 font-semibold cursor-pointer disabled:opacity-60"
+              >
+                <Check className="h-3.5 w-3.5" /> {savingEdit ? 'Guardando...' : 'Guardar'}
+              </button>
+            </div>
+          </form>
         )}
       </ResponsiveModal>
+
+      <DocumentVersionsModal
+        doc={versioningDoc}
+        uid={uid}
+        actorName={actorName}
+        actorRoleLabel={actorRoleLabel}
+        canEdit={Boolean(
+          versioningDoc &&
+            (canEditAny ||
+              versioningDoc.uploadedByUid === uid ||
+              isCoordinatorOf(versioningDoc.commissionId))
+        )}
+        onClose={() => setVersioningDoc(null)}
+      />
+
+      <DocumentShareAndLogsModal
+        doc={shareModalDoc}
+        shares={documentShares}
+        initialTab={shareInitialTab}
+        canShare={Boolean(
+          shareModalDoc &&
+            (canEditAny || canApproveOrPublish || shareModalDoc.uploadedByUid === uid)
+        )}
+        onClose={() => setShareModalDoc(null)}
+      />
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}
-        title="Eliminar documento del archivo"
+        title={
+          deleteTarget?.permanent
+            ? 'Eliminar definitivamente del servidor'
+            : 'Mover documento a la papelera'
+        }
         description={
           deleteTarget
-            ? `¿Deseas eliminar definitivamente "${deleteTarget.title}" (${deleteTarget.version})? También se borrará el archivo asociado.`
+            ? deleteTarget.permanent
+              ? `¿Deseas eliminar permanentemente "${deleteTarget.doc.title}"? Esta acción no se puede deshacer.`
+              : `El documento "${deleteTarget.doc.title}" pasará a la Papelera y podrás restaurarlo cuando lo necesites.`
             : ''
         }
-        confirmLabel="Sí, eliminar"
+        confirmLabel={deleteTarget?.permanent ? 'Eliminar definitivamente' : 'Mover a papelera'}
         loading={deleting}
         onConfirm={handleConfirmDeleteDoc}
         onCancel={() => setDeleteTarget(null)}
@@ -1007,4 +1632,5 @@ export function DocumentsAndArchiveModule({
     </div>
   );
 }
+
 export default DocumentsAndArchiveModule;

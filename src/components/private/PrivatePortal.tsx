@@ -22,11 +22,15 @@ import type {
   DeptInterlocutionReport,
   DeptOversightRecord,
   DeptProposal,
+  DocumentShareLink,
+  DocumentsFilterPrefill,
   GalleryAlbum,
   GalleryItem,
   GrantedPermission,
   IdeaItem,
   InternalAnnouncement,
+  IssuedLetter,
+  LetterComposerPrefill,
   LetterTemplate,
   NewsEvent,
   PermissionApprovalStep,
@@ -41,6 +45,7 @@ import type {
   RoleChangeHistoryEntry,
   RoleTerm,
   SessionAgendaProposal,
+  SpreadsheetDoc,
   ThemeScheduleEntry,
   WorkPlanItem,
 } from '../../types/cmj';
@@ -136,6 +141,7 @@ export function PrivatePortal({
   galleryItems,
   galleryAlbums = [],
   documents,
+  documentShares = [],
   actas = [],
   callsSurveys,
   contactMessages,
@@ -149,6 +155,8 @@ export function PrivatePortal({
   certificates = [],
   auditLogs,
   templates,
+  spreadsheets = [],
+  issuedLetters = [],
   workPlans,
   permissionRequests = [],
   permissionApprovalSteps = [],
@@ -185,6 +193,7 @@ export function PrivatePortal({
   galleryItems: GalleryItem[];
   galleryAlbums?: GalleryAlbum[];
   documents: PortalDocument[];
+  documentShares?: DocumentShareLink[];
   actas?: PortalActa[];
   callsSurveys: CallOrSurvey[];
   contactMessages: ContactMessage[];
@@ -198,6 +207,8 @@ export function PrivatePortal({
   certificates?: CertificateRecord[];
   auditLogs: AuditLog[];
   templates: LetterTemplate[];
+  spreadsheets?: SpreadsheetDoc[];
+  issuedLetters?: IssuedLetter[];
   workPlans: WorkPlanItem[];
   permissionRequests?: PermissionRequest[];
   permissionApprovalSteps?: PermissionApprovalStep[];
@@ -234,6 +245,8 @@ export function PrivatePortal({
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [permissionPrefill, setPermissionPrefill] = useState<PermissionRequestPrefill | null>(null);
+  const [letterPrefill, setLetterPrefill] = useState<LetterComposerPrefill | null>(null);
+  const [documentsPrefill, setDocumentsPrefill] = useState<DocumentsFilterPrefill | null>(null);
 
   useEffect(() => {
     setLiveChatUnread(chatUnreadTotal);
@@ -374,6 +387,28 @@ export function PrivatePortal({
 
   const handleClearPrefill = useCallback(() => {
     setPermissionPrefill(null);
+  }, []);
+
+  const handleOpenLetterComposer = useCallback((prefill: LetterComposerPrefill) => {
+    setLetterPrefill(prefill);
+    setActiveModule('plantillas');
+  }, []);
+
+  const handleClearLetterPrefill = useCallback(() => {
+    setLetterPrefill(null);
+  }, []);
+
+  const handleOpenDocumentsModule = useCallback((prefill: DocumentsFilterPrefill) => {
+    setDocumentsPrefill(prefill);
+    setActiveModule('documentos');
+  }, []);
+
+  const handleClearDocumentsPrefill = useCallback(() => {
+    setDocumentsPrefill(null);
+  }, []);
+
+  const handleOpenSpreadsheetsModule = useCallback(() => {
+    setActiveModule('planillas');
   }, []);
 
   const handleClearInitialRoom = useCallback(() => {
@@ -854,6 +889,35 @@ export function PrivatePortal({
       }
     });
 
+    issuedLetters.forEach((il) => {
+      if (
+        !q ||
+        il.consecutive.toLowerCase().includes(q) ||
+        il.subject.toLowerCase().includes(q) ||
+        il.recipientName.toLowerCase().includes(q)
+      ) {
+        hits.push({
+          id: `il-${il.id}`,
+          title: `${il.consecutive} — ${il.subject}`,
+          subtitle: `${il.recipientName || 'Sin destinatario'} · ${il.status}`,
+          module: 'plantillas',
+          badge: 'Oficio',
+        });
+      }
+    });
+
+    spreadsheets.forEach((sh) => {
+      if (!q || sh.title.toLowerCase().includes(q) || (sh.description || '').toLowerCase().includes(q)) {
+        hits.push({
+          id: `sh-${sh.id}`,
+          title: sh.title,
+          subtitle: `${sh.rowsJson.length} filas · ${sh.columnsJson.length} columnas`,
+          module: 'planillas',
+          badge: 'Planilla',
+        });
+      }
+    });
+
     workPlans.forEach((wp) => {
       if (
         !q ||
@@ -940,6 +1004,8 @@ export function PrivatePortal({
     deptProposals,
     deptOversight,
     deptReports,
+    issuedLetters,
+    spreadsheets,
     can,
   ]);
 
@@ -1078,6 +1144,8 @@ export function PrivatePortal({
                         attendanceRecords={attendanceRecords}
                         actas={actas}
                         roleTerms={roleTerms}
+                        onOpenDocuments={handleOpenDocumentsModule}
+                        onEmitLetter={handleOpenLetterComposer}
                       />
                     )}
 
@@ -1096,6 +1164,8 @@ export function PrivatePortal({
                         roleTerms={roleTerms}
                         sessionAgendaProposals={sessionAgendaProposals}
                         onOpenActas={handleOpenActasFromSession}
+                        onEmitCitationLetter={handleOpenLetterComposer}
+                        onOpenSpreadsheets={handleOpenSpreadsheetsModule}
                       />
                     )}
 
@@ -1116,6 +1186,8 @@ export function PrivatePortal({
                         preselectedSessionId={preselectedSessionForActa}
                         preselectedActaId={preselectedActaId}
                         onClearPreselectedSession={handleClearPreselectedSession}
+                        onEmitLetter={handleOpenLetterComposer}
+                        onOpenDocuments={handleOpenDocumentsModule}
                       />
                     )}
 
@@ -1132,6 +1204,7 @@ export function PrivatePortal({
                         votes={votes}
                         commitments={commitments}
                         roleTerms={roleTerms}
+                        onEmitAgreementLetter={handleOpenLetterComposer}
                       />
                     )}
 
@@ -1149,6 +1222,10 @@ export function PrivatePortal({
                         actas={actas}
                         votes={votes}
                         commitments={commitments}
+                        workPlans={workPlans}
+                        callsSurveys={callsSurveys}
+                        ideas={ideas}
+                        spreadsheets={spreadsheets}
                         roleTerms={roleTerms}
                       />
                     )}
@@ -1161,9 +1238,19 @@ export function PrivatePortal({
                         accessTier={accessTier}
                         commissions={commissions}
                         documents={documents}
+                        documentShares={documentShares}
                         actas={actas}
+                        sessions={sessions}
+                        votes={votes}
+                        commitments={commitments}
+                        workPlans={workPlans}
+                        ideas={ideas}
+                        issuedLetters={issuedLetters}
                         publicCouncilors={publicCouncilors}
                         roleTerms={roleTerms}
+                        filterPrefill={documentsPrefill}
+                        onClearFilterPrefill={handleClearDocumentsPrefill}
+                        onOpenLetterForDoc={handleOpenLetterComposer}
                       />
                     )}
 
@@ -1203,6 +1290,7 @@ export function PrivatePortal({
                         sessions={sessions}
                         publicCouncilors={publicCouncilors}
                         roleTerms={roleTerms}
+                        onOpenSpreadsheets={handleOpenSpreadsheetsModule}
                       />
                     )}
 
@@ -1210,11 +1298,18 @@ export function PrivatePortal({
                       <LetterTemplatesModule
                         uid={uid}
                         actorName={fullName}
+                        actorRoleLabel={roleLabel}
                         accessTier={accessTier}
                         templates={templates}
+                        issuedLetters={issuedLetters}
+                        spreadsheets={spreadsheets}
                         commissions={commissions}
                         publicCouncilors={publicCouncilors}
+                        privateCouncilors={privateCouncilors}
                         roleTerms={roleTerms}
+                        prefill={letterPrefill}
+                        onClearPrefill={handleClearLetterPrefill}
+                        onOpenDocumentBySearch={(q) => handleOpenDocumentsModule({ search: q })}
                       />
                     )}
 
@@ -1229,6 +1324,8 @@ export function PrivatePortal({
                         certificates={certificates}
                         sessions={sessions}
                         ideas={ideas}
+                        onOpenDocuments={handleOpenDocumentsModule}
+                        onOpenSpreadsheets={handleOpenSpreadsheetsModule}
                       />
                     )}
 

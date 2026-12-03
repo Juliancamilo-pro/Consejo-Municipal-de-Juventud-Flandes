@@ -8,7 +8,6 @@ import {
   Copy,
   ExternalLink,
   FileCheck2,
-  FileDown,
   Lock,
   Mail,
   MapPin,
@@ -42,6 +41,7 @@ import { VerifiedBadge } from '../VerifiedBadge';
 import { SkeletonBlock } from '../ui/AnimatedPrimitives';
 import { AvatarBadge } from './AvatarBadge';
 import { HeartSupportButton } from './HeartSupportButton';
+import { ExportMenu } from '../export/ExportMenu';
 
 type ProfileTab = 'logros' | 'metas' | 'asistencias' | 'votaciones' | 'certificados';
 
@@ -211,7 +211,6 @@ export function CouncilorProfileModal({
   const [goalProgress, setGoalProgress] = useState(40);
   const [goalDueDate, setGoalDueDate] = useState('');
   const [savingGoal, setSavingGoal] = useState(false);
-  const [downloadingCertId, setDownloadingCertId] = useState<string | null>(null);
 
   const targetKey = councilor.uid || councilor.id;
 
@@ -311,22 +310,6 @@ export function CouncilorProfileModal({
     }
   };
 
-  const handleDownloadCertDocx = async (cert: CertificateRecord) => {
-    setDownloadingCertId(cert.id);
-    try {
-      const { downloadCertificateDocx } = await import('../../lib/certificateDocxExport');
-      await downloadCertificateDocx(cert, {
-        publicCouncilors: [activeCouncilor],
-        commissions,
-        roleTerms: [],
-      });
-      showToast('Certificado Word (.docx) descargado', 'success');
-    } catch {
-      showToast('No se pudo generar el certificado en Word', 'error');
-    } finally {
-      setDownloadingCertId(null);
-    }
-  };
 
   const handleCreateAchievement = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1461,15 +1444,41 @@ export function CouncilorProfileModal({
                                   <Copy className="h-3.5 w-3.5" />
                                   Copiar enlace verificación
                                 </button>
-                                <button
-                                  type="button"
-                                  disabled={downloadingCertId === cert.id}
-                                  onClick={() => void handleDownloadCertDocx(cert)}
-                                  className="inline-flex items-center gap-1 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3 py-1.5 text-xs font-semibold text-white cursor-pointer disabled:opacity-60"
-                                >
-                                  <FileDown className="h-3.5 w-3.5" />
-                                  {downloadingCertId === cert.id ? 'Generando...' : 'Word (.docx)'}
-                                </button>
+                                <ExportMenu
+                                  compact
+                                  label="Descargar certificado"
+                                  formats={['pdf', 'docx']}
+                                  allowColumnPicker={false}
+                                  allowWatermarkToggle={false}
+                                  getOptions={() => ({
+                                    fileType: 'Certificado',
+                                    fileDetail: cert.verificationCode,
+                                    reportTitle: `${cert.title} — ${cert.recipientName}`,
+                                    moduleName: 'Portal Público · Perfil Consejero',
+                                  })}
+                                  customHandlers={{
+                                    pdf: async () => {
+                                      const { downloadCertificatePdf } = await import(
+                                        '../../lib/certificateDocxExport'
+                                      );
+                                      await downloadCertificatePdf(cert, {
+                                        publicCouncilors: [activeCouncilor],
+                                        commissions,
+                                        roleTerms: [],
+                                      });
+                                    },
+                                    docx: async () => {
+                                      const { downloadCertificateDocx } = await import(
+                                        '../../lib/certificateDocxExport'
+                                      );
+                                      await downloadCertificateDocx(cert, {
+                                        publicCouncilors: [activeCouncilor],
+                                        commissions,
+                                        roleTerms: [],
+                                      });
+                                    },
+                                  }}
+                                />
                               </div>
                             </div>
                           </div>

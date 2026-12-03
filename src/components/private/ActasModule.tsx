@@ -1,9 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
-  FileDown,
   FileSignature,
-  FileSpreadsheet,
   FileText,
   History,
   Lock,
@@ -11,11 +9,10 @@ import {
   Trash2,
 } from 'lucide-react';
 import { ApiRequestError, apiRequest } from '../../lib/apiClient';
-import { downloadActaDocx } from '../../lib/actaDocxExport';
+import { downloadActaDocx, downloadActaPdf } from '../../lib/actaDocxExport';
 import { ATTENDANCE_STATUS_META, getEffectiveAttendanceMap } from '../../lib/attendanceUtils';
-import { exportStyledWorkbook } from '../../lib/excelExport';
-import { buildCleanExportFileName } from '../../lib/exportSignatures';
 import { useUnsavedChangesGuard } from '../../lib/unsavedChanges';
+import { ExportMenu } from '../export/ExportMenu';
 import type {
   AccessTier,
   ActaPublicVisibility,
@@ -27,6 +24,8 @@ import type {
   Commitment,
   CouncilSession,
   CouncilVote,
+  DocumentsFilterPrefill,
+  LetterComposerPrefill,
   PortalActa,
   PublicCouncilor,
   RoleLabel,
@@ -59,6 +58,8 @@ export function ActasModule({
   preselectedSessionId,
   preselectedActaId,
   onClearPreselectedSession,
+  onEmitLetter,
+  onOpenDocuments,
 }: {
   uid: string;
   actorName: string;
@@ -75,6 +76,8 @@ export function ActasModule({
   preselectedSessionId?: string | null;
   preselectedActaId?: string | null;
   onClearPreselectedSession?: () => void;
+  onEmitLetter?: (prefill: LetterComposerPrefill) => void;
+  onOpenDocuments?: (prefill: DocumentsFilterPrefill) => void;
 }) {
   const { showToast } = useToast();
   const { can } = usePermissions();
@@ -101,8 +104,6 @@ export function ActasModule({
   const [pendienteFilter, setPendienteFilter] = useState<'todas' | 'mi_firma' | 'mi_revision'>('todas');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(8);
-  const [exportingExcel, setExportingExcel] = useState(false);
-  const [exportingWord, setExportingWord] = useState(false);
 
   const [workspaceTab, setWorkspaceTab] = useState<'editar' | 'vista_previa' | 'revision'>('editar');
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -683,103 +684,34 @@ export function ActasModule({
     }
   };
 
-  const handleExportActasExcel = async () => {
-    setExportingExcel(true);
-    try {
-      const isCommissionScope = commissionFilter !== 'todas';
-      await exportStyledWorkbook({
-        fileName: buildCleanExportFileName('Libro-Actas', 'xlsx'),
-        reportTitle: 'Libro Oficial de Actas CMJ Flandes',
-        moduleName: 'Actas Oficiales',
-        generatedBy: actorName,
-        signatures: {
-          scope: isCommissionScope ? 'commission' : 'cmj',
-          commissionId: isCommissionScope ? commissionFilter : undefined,
-          roleTerms,
-          publicCouncilors,
-          commissions,
-        },
-        sheets: [
-          {
-            name: 'Actas',
-            title: 'Registro Consolidado de Actas',
-            kpis: [
-              { label: 'Total actas', value: filteredActas.length },
-              {
-                label: 'Firmadas/Archivadas',
-                value: filteredActas.filter((a) => a.status === 'firmada' || a.status === 'archivada')
-                  .length,
-              },
-              {
-                label: 'Publicadas en Transparencia',
-                value: filteredActas.filter((a) => a.publicVisibility === 'publicado').length,
-              },
-            ],
-            columns: [
-              { key: 'consecutivo', header: 'Consecutivo', type: 'text', minWidth: 18 },
-              { key: 'titulo', header: 'Título', type: 'text', minWidth: 32 },
-              { key: 'fecha', header: 'Fecha', type: 'text', minWidth: 13 },
-              { key: 'estado', header: 'Estado', type: 'text', minWidth: 14 },
-              { key: 'publico', header: 'Portal Público', type: 'text', minWidth: 18 },
-              { key: 'firmas', header: 'Firmas', type: 'integer', minWidth: 10 },
-              { key: 'hash', header: 'Verificación SHA-256', type: 'text', minWidth: 22 },
-            ],
-            rows: filteredActas.map((a) => ({
-              consecutivo: a.consecutive,
-              titulo: a.title,
-              fecha: a.meetingDate,
-              estado: a.status.toUpperCase(),
-              publico: PUBLIC_VISIBILITY_META[a.publicVisibility || 'oculto'].label,
-              firmas: a.signatures.length,
-              hash: a.verificationHash || 'Pendiente',
-            })),
-          },
-        ],
-      });
-      showToast('Libro Excel de actas descargado', 'success');
-    } catch {
-      showToast('No fue posible generar el libro Excel de actas', 'error');
-    } finally {
-      setExportingExcel(false);
-    }
-  };
-
-  const handleQuickDownloadDocx = async () => {
-    if (!selectedActa) return;
-    setExportingWord(true);
-    try {
-      const commId = editCommissionId || selectedActa.commissionId;
-      await downloadActaDocx({
-        acta: {
-          ...selectedActa,
-          commissionId: commId,
-          consecutive: editConsecutive,
-          title: editTitle,
-          meetingDate: editMeetingDate,
-          timeRange: editTimeRange,
-          location: editLocation,
-          quorumCount: editQuorumCount,
-          quorumRequired: editQuorumRequired,
-          agenda: editAgenda,
-          development: editDevelopment,
-          propositions: editPropositions,
-          commitmentsSummary: editCommitmentsSummary,
-          closingNotes: editClosingNotes,
-          linkedVoteIds: editLinkedVoteIds,
-        },
-        commissionName: commId ? commissions.find((c) => c.id === commId)?.name : undefined,
-        attendanceList: attendanceListForSelected,
-        votes: votes.filter((v) => editLinkedVoteIds.includes(v.id)),
-        roleTerms,
-        publicCouncilors,
-        commissions,
-      });
-      showToast('Documento Word oficial (.docx) descargado', 'success');
-    } catch {
-      showToast('No fue posible generar el documento Word (.docx)', 'error');
-    } finally {
-      setExportingWord(false);
-    }
+  const buildSelectedActaPayload = () => {
+    if (!selectedActa) return null;
+    const commId = editCommissionId || selectedActa.commissionId;
+    return {
+      acta: {
+        ...selectedActa,
+        commissionId: commId,
+        consecutive: editConsecutive,
+        title: editTitle,
+        meetingDate: editMeetingDate,
+        timeRange: editTimeRange,
+        location: editLocation,
+        quorumCount: editQuorumCount,
+        quorumRequired: editQuorumRequired,
+        agenda: editAgenda,
+        development: editDevelopment,
+        propositions: editPropositions,
+        commitmentsSummary: editCommitmentsSummary,
+        closingNotes: editClosingNotes,
+        linkedVoteIds: editLinkedVoteIds,
+      },
+      commissionName: commId ? commissions.find((c) => c.id === commId)?.name : undefined,
+      attendanceList: attendanceListForSelected,
+      votes: votes.filter((v) => editLinkedVoteIds.includes(v.id)),
+      roleTerms,
+      publicCouncilors,
+      commissions,
+    };
   };
 
   const handleDeleteActa = async () => {
@@ -817,20 +749,61 @@ export function ActasModule({
             Actas Oficiales CMJ
           </h2>
           <p className="text-sm text-slate-500">
-            Redacción estructurada en 7 secciones, autoguardado, asistente IA de 4 modos, firma digital SHA-256 y exportación Word (.docx).
+            Redacción estructurada en 7 secciones, autoguardado, asistente IA de 4 modos, firma digital SHA-256 y exportación Word/PDF/Excel.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {canExportActas && (
-            <button
-              type="button"
-              disabled={exportingExcel}
-              onClick={handleExportActasExcel}
-              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer disabled:opacity-60"
-            >
-              <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-700" />
-              {exportingExcel ? 'Generando...' : 'Libro Excel'}
-            </button>
+            <ExportMenu
+              label="Exportar Libro"
+              formats={['xlsx', 'pdf', 'csv']}
+              getOptions={() => {
+                const isCommissionScope = commissionFilter !== 'todas';
+                return {
+                  fileType: 'Libro-Actas',
+                  reportTitle: 'Libro Oficial de Actas CMJ Flandes',
+                  moduleName: 'Actas Oficiales',
+                  generatedBy: actorName,
+                  filtersSummary: `Vigencia: ${yearFilter}${isCommissionScope ? ` · Comisión` : ''}`,
+                  signatures: {
+                    scope: isCommissionScope ? 'commission' : 'cmj',
+                    commissionId: isCommissionScope ? commissionFilter : undefined,
+                    roleTerms,
+                    publicCouncilors,
+                    commissions,
+                  },
+                  kpis: [
+                    { label: 'Total actas', value: filteredActas.length },
+                    {
+                      label: 'Firmadas/Archivadas',
+                      value: filteredActas.filter((a) => a.status === 'firmada' || a.status === 'archivada').length,
+                    },
+                    {
+                      label: 'Publicadas en Transparencia',
+                      value: filteredActas.filter((a) => a.publicVisibility === 'publicado').length,
+                    },
+                  ],
+                  columns: [
+                    { key: 'consecutivo', header: 'Consecutivo', type: 'text', minWidth: 18 },
+                    { key: 'titulo', header: 'Título', type: 'text', minWidth: 32 },
+                    { key: 'fecha', header: 'Fecha', type: 'text', minWidth: 13 },
+                    { key: 'estado', header: 'Estado', type: 'text', minWidth: 14 },
+                    { key: 'publico', header: 'Portal Público', type: 'text', minWidth: 18 },
+                    { key: 'firmas', header: 'Firmas', type: 'integer', minWidth: 10 },
+                    { key: 'hash', header: 'Verificación SHA-256', type: 'text', minWidth: 22 },
+                  ],
+                  rows: filteredActas.map((a) => ({
+                    consecutivo: a.consecutive,
+                    titulo: a.title,
+                    fecha: a.meetingDate,
+                    estado: a.status.toUpperCase(),
+                    publico: PUBLIC_VISIBILITY_META[a.publicVisibility || 'oculto'].label,
+                    firmas: a.signatures.length,
+                    hash: a.verificationHash || 'Pendiente',
+                  })),
+                };
+              }}
+            />
           )}
           {canCreateActa && (
             <button
@@ -1060,15 +1033,66 @@ export function ActasModule({
                   >
                     <FileSignature className="h-3.5 w-3.5" /> Firmas y Revisión
                   </button>
-                  {canExportActas && (
+                  {canExportActas && selectedActa && (
+                    <ExportMenu
+                      compact
+                      label="Descargar"
+                      formats={['pdf', 'docx', 'print']}
+                      defaultWatermarkDraft={selectedActa.status === 'borrador'}
+                      defaultIncludeQr={Boolean(selectedActa.verificationHash)}
+                      allowColumnPicker={false}
+                      options={{
+                        fileType: 'Acta',
+                        fileDetail: editConsecutive,
+                        reportTitle: `${editConsecutive} — ${editTitle}`,
+                        moduleName: 'Actas Oficiales',
+                      }}
+                      customHandlers={{
+                        docx: async ({ watermark, includeQr }) => {
+                          const p = buildSelectedActaPayload();
+                          if (p) await downloadActaDocx({ ...p, watermark, includeQr });
+                        },
+                        pdf: async ({ watermark, includeQr }) => {
+                          const p = buildSelectedActaPayload();
+                          if (p) await downloadActaPdf({ ...p, watermark, includeQr });
+                        },
+                      }}
+                    />
+                  )}
+                  {onEmitLetter && selectedActa && (
                     <button
                       type="button"
-                      disabled={exportingWord}
-                      onClick={handleQuickDownloadDocx}
-                      className="min-h-[38px] inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-semibold cursor-pointer disabled:opacity-60"
+                      onClick={() =>
+                        onEmitLetter({
+                          templateCategory: 'Oficio',
+                          subject: `Remisión oficial ${selectedActa.consecutive}: ${selectedActa.title}`,
+                          commissionId: selectedActa.commissionId || undefined,
+                          linkedEntityType: 'acta',
+                          linkedEntityId: selectedActa.id,
+                          variables: {
+                            asunto: `Remisión oficial ${selectedActa.consecutive}`,
+                            contenido: `Por medio del presente me permito remitir el Acta Oficial ${selectedActa.consecutive} (${selectedActa.title}) celebrada el ${selectedActa.meetingDate} en ${selectedActa.location}, para su conocimiento y fines institucionales pertinentes.`,
+                          },
+                        })
+                      }
+                      className="min-h-[38px] inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-emerald-500 cursor-pointer"
                     >
-                      <FileDown className="h-3.5 w-3.5 text-blue-700" />
-                      {exportingWord ? 'Generando...' : '.docx'}
+                      Oficio remisorio
+                    </button>
+                  )}
+                  {onOpenDocuments && selectedActa && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenDocuments({
+                          folder: 'Actas',
+                          linkedEntityType: 'acta',
+                          linkedEntityId: selectedActa.id,
+                        })
+                      }
+                      className="min-h-[38px] inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-emerald-500 cursor-pointer"
+                    >
+                      Anexos en Documentos
                     </button>
                   )}
                   {canDeleteActa && !isImmutable && (

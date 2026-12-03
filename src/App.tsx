@@ -34,12 +34,14 @@ import type {
   DeptInterlocutionReport,
   DeptOversightRecord,
   DeptProposal,
+  DocumentShareLink,
   GalleryAlbum,
   GalleryItem,
   GrantedPermission,
   HeartToggleResponse,
   IdeaItem,
   InternalAnnouncement,
+  IssuedLetter,
   LetterTemplate,
   NewsEvent,
   PermissionApprovalStep,
@@ -56,6 +58,7 @@ import type {
   RoleChangeHistoryEntry,
   RoleTerm,
   SessionAgendaProposal,
+  SpreadsheetDoc,
   ThemeScheduleEntry,
   WorkPlanItem,
 } from './types/cmj';
@@ -97,6 +100,9 @@ interface PrivateStateResponse extends PublicStateResponse {
   certificates?: CertificateRecord[];
   auditLogs: AuditLog[];
   templates: LetterTemplate[];
+  spreadsheets?: SpreadsheetDoc[];
+  issuedLetters?: IssuedLetter[];
+  documentShares?: DocumentShareLink[];
   workPlans: WorkPlanItem[];
   permissionRequests?: PermissionRequest[];
   permissionApprovalSteps?: PermissionApprovalStep[];
@@ -184,6 +190,9 @@ function PortalOrchestrator() {
   });
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [templates, setTemplates] = useState<LetterTemplate[]>([]);
+  const [spreadsheets, setSpreadsheets] = useState<SpreadsheetDoc[]>([]);
+  const [issuedLetters, setIssuedLetters] = useState<IssuedLetter[]>([]);
+  const [documentShares, setDocumentShares] = useState<DocumentShareLink[]>([]);
   const [workPlans, setWorkPlans] = useState<WorkPlanItem[]>([]);
   const [permissionRequests, setPermissionRequests] = useState<PermissionRequest[]>([]);
   const [permissionApprovalSteps, setPermissionApprovalSteps] = useState<PermissionApprovalStep[]>([]);
@@ -353,6 +362,9 @@ function PortalOrchestrator() {
       }
       setAuditLogs(data.auditLogs || []);
       setTemplates(data.templates || []);
+      setSpreadsheets(data.spreadsheets || []);
+      setIssuedLetters(data.issuedLetters || []);
+      setDocumentShares(data.documentShares || []);
       setWorkPlans(data.workPlans || []);
       setPermissionRequests(data.permissionRequests || []);
       setPermissionApprovalSteps(data.permissionApprovalSteps || []);
@@ -574,6 +586,9 @@ function PortalOrchestrator() {
     setCertificates([]);
     setAuditLogs([]);
     setTemplates([]);
+    setSpreadsheets([]);
+    setIssuedLetters([]);
+    setDocumentShares([]);
     setWorkPlans([]);
     setPermissionRequests([]);
     setPermissionApprovalSteps([]);
@@ -629,6 +644,9 @@ function PortalOrchestrator() {
             certificates={certificates}
             auditLogs={auditLogs}
             templates={templates}
+            spreadsheets={spreadsheets}
+            issuedLetters={issuedLetters}
+            documentShares={documentShares}
             workPlans={workPlans}
             permissionRequests={permissionRequests}
             permissionApprovalSteps={permissionApprovalSteps}
