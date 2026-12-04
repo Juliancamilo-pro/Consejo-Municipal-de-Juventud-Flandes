@@ -1,5 +1,6 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { MotionConfig } from 'motion/react';
+import { Analytics } from '@vercel/analytics/react';
 import {
   ApiRequestError,
   apiRequest,
@@ -760,6 +761,7 @@ export default function App() {
           <UpdateProvider>
             <PortalOrchestrator />
             <PWAUpdatePrompt />
+            <Analytics />
           </UpdateProvider>
         </ToastProvider>
       </MotionConfig>
