@@ -4,11 +4,22 @@ import {
   BookOpen,
   CheckCircle2,
   FolderKanban,
+  Lock,
+  Search,
   ShieldCheck,
+  Sparkles,
   UserCheck,
 } from 'lucide-react';
-import { AUDIT_COMPARISON_MATRIX, BASE_ROLE_PERMISSIONS } from '../../lib/permissions';
-import type { RoleLabel } from '../../types/cmj';
+import {
+  AUDIT_COMPARISON_MATRIX,
+  BASE_ROLE_PERMISSIONS,
+  COORDINATOR_SCOPED_PERMISSIONS,
+  getBasePermissionsForRole,
+  isGrantActive,
+  PERMISSIONS_CATALOG,
+} from '../../lib/permissions';
+import { formatBogotaDateTime } from '../../lib/roleTerms';
+import type { PermissionKey, PrivateModule, RoleLabel } from '../../types/cmj';
 import { usePermissions } from './PermissionGate';
 
 const ROLE_CARDS: {
@@ -39,7 +50,7 @@ const ROLE_CARDS: {
     permissions: [
       'Supervisión de las 5 comisiones, planillas de seguimiento y compromisos',
       'Paso 2/3 en aprobación secuencial y delegación por ausencia',
-      'Edición del portal público y gestión de votaciones sin asignar Presidencia',
+      'Supervisión de votaciones y agenda institucional sin asignar Presidencia',
     ],
   },
   {
@@ -59,10 +70,10 @@ const ROLE_CARDS: {
     title: 'Coordinador de Comisión (Rol Dinámico)',
     accentClass: 'text-teal-700 dark:text-teal-400',
     description:
-      'Cualquier consejero designado en coordinatorUid de una comisión adquiere permisos operativos exclusivamente dentro de su comisión asignada, sin escalar a otras comisiones.',
+      'Cualquier consejero designado como coordinador de una comisión adquiere permisos operativos exclusivamente dentro de su comisión asignada, sin escalar a otras comisiones.',
     permissions: [
       'Editar descripción, plan de trabajo y portada de SU comisión únicamente',
-      'Agregar o retirar integrantes activos y administrar tareas de SU comisión',
+      'Agregar o retirar integrantes activos y administrar tareas y agenda de SU comisión',
       'Subir evidencias y documentos vinculados a SU comisión',
     ],
   },
@@ -104,57 +115,149 @@ const ROLE_CARDS: {
   },
 ];
 
-export function RoleGuideModule({ roleLabel }: { roleLabel: RoleLabel }) {
-  const { coordinatorCommissionIds, openRequestPermission } = usePermissions();
+const MATRIX_ROLES: { key: RoleLabel; short: string }[] = [
+  { key: 'Presidente', short: 'Pres.' },
+  { key: 'Vicepresidente', short: 'Vice.' },
+  { key: 'Secretario', short: 'Sec.' },
+  { key: 'Consejero Departamental', short: 'Cons. Dept.' },
+  { key: 'Consejero', short: 'Cons.' },
+  { key: 'Administrador técnico', short: 'Admin. Téc.' },
+];
+
+export function RoleGuideModule({
+  roleLabel,
+  onNavigateModule,
+  rolePermissionOverrides: overridesProp,
+}: {
+  roleLabel: RoleLabel;
+  onNavigateModule?: (mod: PrivateModule) => void;
+  rolePermissionOverrides?: Record<string, PermissionKey[]>;
+}) {
+  const {
+    coordinatorCommissionIds,
+    grantedPermissions,
+    rolePermissionOverrides: overridesCtx,
+    can,
+    openRequestPermission,
+  } = usePermissions();
+
+  const overrides = overridesProp || overridesCtx;
+
   const [moduleFilter, setModuleFilter] = useState('all');
+  const [search, setSearch] = useState('');
+  const [myViewMode, setMyViewMode] = useState<'activos' | 'solicitables'>('activos');
 
-  const modules = useMemo(
-    () => Array.from(new Set(AUDIT_COMPARISON_MATRIX.map((r) => r.module))),
-    []
+  const modules = useMemo(() => {
+    const map = new Map<string, string>();
+    PERMISSIONS_CATALOG.forEach((p) => {
+      if (!map.has(p.moduleLabel)) map.set(p.moduleLabel, p.moduleLabel);
+    });
+    return Array.from(map.values());
+  }, []);
+
+  const activeGrantsMap = useMemo(() => {
+    const map = new Map<PermissionKey, (typeof grantedPermissions)[number]>();
+    grantedPermissions.forEach((g) => {
+      if (isGrantActive(g)) map.set(g.permissionKey, g);
+    });
+    return map;
+  }, [grantedPermissions]);
+
+  const rolePermSets = useMemo(() => {
+    const map: Record<RoleLabel, Set<PermissionKey>> = {
+      Presidente: new Set(getBasePermissionsForRole('Presidente', overrides)),
+      Vicepresidente: new Set(getBasePermissionsForRole('Vicepresidente', overrides)),
+      Secretario: new Set(getBasePermissionsForRole('Secretario', overrides)),
+      'Consejero Departamental': new Set(getBasePermissionsForRole('Consejero Departamental', overrides)),
+      Consejero: new Set(getBasePermissionsForRole('Consejero', overrides)),
+      'Administrador técnico': new Set(getBasePermissionsForRole('Administrador técnico', overrides)),
+    };
+    return map;
+  }, [overrides]);
+
+  const myCapabilities = useMemo(() => {
+    return PERMISSIONS_CATALOG.map((item) => {
+      const enabled = can(item.key);
+      const grant = activeGrantsMap.get(item.key);
+      const isCoordScoped =
+        coordinatorCommissionIds.length > 0 && COORDINATOR_SCOPED_PERMISSIONS.includes(item.key);
+      return { item, enabled, grant, isCoordScoped };
+    });
+  }, [can, activeGrantsMap, coordinatorCommissionIds]);
+
+  const activeMyCount = useMemo(
+    () => myCapabilities.filter((c) => c.enabled).length,
+    [myCapabilities]
   );
 
-  const filteredMatrix = useMemo(
-    () =>
-      moduleFilter === 'all'
-        ? AUDIT_COMPARISON_MATRIX
-        : AUDIT_COMPARISON_MATRIX.filter((r) => r.module === moduleFilter),
-    [moduleFilter]
+  const requestableAvailable = useMemo(
+    () => myCapabilities.filter((c) => !c.enabled && c.item.requestable),
+    [myCapabilities]
   );
+
+  const visibleMyList = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const list =
+      myViewMode === 'activos'
+        ? myCapabilities.filter((c) => c.enabled)
+        : requestableAvailable;
+    return list.filter(
+      (c) =>
+        (moduleFilter === 'all' || c.item.moduleLabel === moduleFilter) &&
+        (!q ||
+          c.item.label.toLowerCase().includes(q) ||
+          c.item.description.toLowerCase().includes(q) ||
+          c.item.moduleLabel.toLowerCase().includes(q) ||
+          c.item.key.toLowerCase().includes(q))
+    );
+  }, [myCapabilities, requestableAvailable, myViewMode, moduleFilter, search]);
+
+  const legacyContextMap = useMemo(() => {
+    const map = new Map<PermissionKey, string>();
+    AUDIT_COMPARISON_MATRIX.forEach((row) => map.set(row.permissionKey, row.currentState));
+    return map;
+  }, []);
+
+  const filteredCatalog = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return PERMISSIONS_CATALOG.filter(
+      (item) =>
+        (moduleFilter === 'all' || item.moduleLabel === moduleFilter) &&
+        (!q ||
+          item.label.toLowerCase().includes(q) ||
+          item.description.toLowerCase().includes(q) ||
+          item.moduleLabel.toLowerCase().includes(q) ||
+          item.key.toLowerCase().includes(q))
+    );
+  }, [moduleFilter, search]);
+
+  const hasLiveOverrides = Boolean(overrides && Object.keys(overrides).length > 0);
 
   return (
     <div className="space-y-6">
+      {/* Encabezado y tarjetas de roles */}
       <div className="cmj-card p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <BookOpen className="h-5 w-5 text-emerald-700 dark:text-emerald-400" />
-            <h2 className="text-xl font-bold text-slate-900 dark:text-white">
-              Guía Institucional de Roles y Matriz RBAC · CMJ Flandes
-            </h2>
+            <BookOpen className="h-5 w-5 text-emerald-700 dark:text-emerald-400 shrink-0" />
+            <div>
+              <h2 className="text-xl font-bold text-slate-900 dark:text-white">
+                Guía Institucional de Roles y Permisos · CMJ Flandes
+              </h2>
+              <p className="text-xs text-slate-500">
+                Marco legal: Ley Estatutaria 1622 de 2013 y Ley 1885 de 2018 · Matriz sincronizada en tiempo real.
+              </p>
+            </div>
           </div>
           <button
             type="button"
             onClick={() => openRequestPermission()}
-            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3.5 py-2 text-xs font-semibold text-white cursor-pointer whitespace-nowrap"
+            className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3.5 py-2 text-xs font-semibold text-white cursor-pointer whitespace-nowrap"
           >
             <ShieldCheck className="h-4 w-4" />
             Solicitar permiso especial
           </button>
         </div>
-
-        <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-          Tu cargo actual es{' '}
-          <strong className="text-slate-900 dark:text-white">{roleLabel}</strong>
-          {coordinatorCommissionIds.length > 0 && (
-            <>
-              {' '}
-              con alcance adicional como{' '}
-              <strong className="text-teal-700 dark:text-teal-300">
-                Coordinador(a) en {coordinatorCommissionIds.length} comisión(es)
-              </strong>
-            </>
-          )}
-          . Marco legal: Ley Estatutaria 1622 de 2013 y Ley 1885 de 2018.
-        </p>
 
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 text-xs">
           {ROLE_CARDS.map((card) => {
@@ -172,12 +275,12 @@ export function RoleGuideModule({ roleLabel }: { roleLabel: RoleLabel }) {
               >
                 <div className="flex items-center justify-between gap-2">
                   <h3 className={`font-bold text-sm flex items-center gap-1.5 ${card.accentClass}`}>
-                    {card.role === 'Coordinador' && <FolderKanban className="h-4 w-4" />}
+                    {card.role === 'Coordinador' && <FolderKanban className="h-4 w-4 shrink-0" />}
                     {card.title}
                   </h3>
                   {isCurrent && (
                     <span className="inline-flex items-center gap-1 rounded-md bg-emerald-700 px-2 py-0.5 text-[10px] font-bold text-white shrink-0">
-                      <CheckCircle2 className="h-3 w-3" /> Activo
+                      <CheckCircle2 className="h-3 w-3" /> Tu cargo
                     </span>
                   )}
                 </div>
@@ -198,6 +301,139 @@ export function RoleGuideModule({ roleLabel }: { roleLabel: RoleLabel }) {
         </div>
       </div>
 
+      {/* Qué puedo hacer yo (panel dinámico en vivo) */}
+      <div className="cmj-card p-6 space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div>
+            <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <Sparkles className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
+              ¿Qué puedo hacer yo ahora? ({activeMyCount} de {PERMISSIONS_CATALOG.length} permisos activos)
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Cargo: <strong className="text-slate-800 dark:text-slate-200">{roleLabel}</strong>
+              {coordinatorCommissionIds.length > 0 &&
+                ` · Coordinador en ${coordinatorCommissionIds.length} comisión(es)`}
+              {activeGrantsMap.size > 0 && ` · ${activeGrantsMap.size} permiso(s) especial(es) activo(s)`}
+            </p>
+          </div>
+
+          <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 p-1 bg-slate-50 dark:bg-slate-950">
+            <button
+              type="button"
+              onClick={() => setMyViewMode('activos')}
+              className={`min-h-[36px] rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer ${
+                myViewMode === 'activos'
+                  ? 'bg-emerald-700 text-white'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800'
+              }`}
+            >
+              Mis permisos activos ({activeMyCount})
+            </button>
+            <button
+              type="button"
+              onClick={() => setMyViewMode('solicitables')}
+              className={`min-h-[36px] rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer ${
+                myViewMode === 'solicitables'
+                  ? 'bg-emerald-700 text-white'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800'
+              }`}
+            >
+              Disponibles para solicitar ({requestableAvailable.length})
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-col sm:flex-row gap-2.5">
+          <div className="relative flex-1">
+            <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Buscar acción, módulo o permiso (ej. actas, agenda, galería)..."
+              className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 pl-9 pr-3 py-2 text-xs"
+            />
+          </div>
+          <select
+            aria-label="Filtrar por módulo"
+            value={moduleFilter}
+            onChange={(e) => setModuleFilter(e.target.value)}
+            className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
+          >
+            <option value="all">Todos los módulos ({PERMISSIONS_CATALOG.length})</option>
+            {modules.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {visibleMyList.length === 0 ? (
+          <p className="text-xs text-slate-500 py-6 text-center">
+            No se encontraron permisos en esta vista para tu filtro actual.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
+            {visibleMyList.map(({ item, enabled, grant, isCoordScoped }) => (
+              <div
+                key={item.key}
+                className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3.5 flex items-start justify-between gap-3"
+              >
+                <div className="space-y-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-bold text-slate-900 dark:text-white">{item.label}</span>
+                    {grant && (
+                      <span className="rounded bg-indigo-50 dark:bg-indigo-950/50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 dark:text-indigo-300">
+                        Especial{grant.expiresAt ? ` hasta ${formatBogotaDateTime(grant.expiresAt)}` : ''}
+                      </span>
+                    )}
+                    {!grant && isCoordScoped && (
+                      <span className="rounded bg-teal-50 dark:bg-teal-950/50 px-1.5 py-0.5 text-[10px] font-semibold text-teal-700 dark:text-teal-300">
+                        Por coordinación
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                    {item.description}
+                  </p>
+                  <p className="text-[10px] text-slate-400 font-mono-num">
+                    {item.moduleLabel} · {item.key}
+                  </p>
+                </div>
+
+                {enabled ? (
+                  onNavigateModule ? (
+                    <button
+                      type="button"
+                      onClick={() => onNavigateModule(item.module)}
+                      className="min-h-[36px] inline-flex items-center gap-1 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 cursor-pointer shrink-0"
+                    >
+                      Ir <ArrowRight className="h-3 w-3" />
+                    </button>
+                  ) : (
+                    <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
+                  )
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openRequestPermission({
+                        permissionKey: item.key,
+                        targetModule: item.module,
+                      })
+                    }
+                    className="min-h-[36px] inline-flex items-center gap-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer shrink-0"
+                  >
+                    Solicitar
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
       {/* Flujo de aprobación secuencial */}
       <div className="cmj-card p-6 space-y-4">
         <div className="flex items-center gap-2">
@@ -207,7 +443,7 @@ export function RoleGuideModule({ roleLabel }: { roleLabel: RoleLabel }) {
           </h3>
         </div>
         <p className="text-xs text-slate-600 dark:text-slate-300">
-          Cualquier permiso adicional fuera de tu cargo base debe solicitarse con justificación obligatoria (mínimo 100 caracteres, coherente y sin repeticiones). Se aprueba estrictamente en orden, bloqueando la auto-aprobación:
+          Cualquier permiso adicional fuera de tu cargo base debe solicitarse con justificación obligatoria (mínimo 100 caracteres reales). Se aprueba estrictamente en orden, bloqueando la auto-aprobación:
         </p>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -215,22 +451,25 @@ export function RoleGuideModule({ roleLabel }: { roleLabel: RoleLabel }) {
             {
               step: 'Paso 1 de 3',
               role: 'Presidente',
-              detail: 'Evalúa pertinencia institucional, riesgo y alcance. Si rechaza o si se vence >48h, el proceso se detiene o alerta.',
+              detail:
+                'Evalúa pertinencia institucional, riesgo y alcance. Si rechaza o supera 48h, alerta a la Mesa Directiva.',
             },
             {
               step: 'Paso 2 de 3',
               role: 'Vicepresidente',
-              detail: 'Verifica coordinación operativa y cobertura entre comisiones una vez Presidencia haya aprobado.',
+              detail:
+                'Verifica coordinación operativa y cobertura entre comisiones una vez Presidencia haya aprobado.',
             },
             {
               step: 'Paso 3 de 3',
               role: 'Secretario',
-              detail: 'Valida trazabilidad legal y otorga la firma final que activa automáticamente el permiso en servidor y cliente.',
+              detail:
+                'Valida trazabilidad legal y otorga la firma final que activa automáticamente el permiso en servidor y cliente.',
             },
           ].map((item, idx) => (
             <div
               key={item.step}
-              className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-4 space-y-1.5 relative"
+              className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-4 space-y-1.5"
             >
               <div className="flex items-center justify-between text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
                 <span>{item.step}</span>
@@ -245,30 +484,22 @@ export function RoleGuideModule({ roleLabel }: { roleLabel: RoleLabel }) {
         </div>
       </div>
 
-      {/* Matriz comparativa completa */}
+      {/* Matriz completa dinámica reflejando overrides en vivo */}
       <div className="cmj-card p-6 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
             <h3 className="text-base font-bold text-slate-900 dark:text-white">
-              Matriz Completa de Permisos (Auditoría Hoy vs Propuesto)
+              Matriz Completa de Permisos ({filteredCatalog.length} acciones)
             </h3>
             <p className="text-xs text-slate-500">
-              Fuente única de verdad compartida entre interfaz y autorización estricta del servidor.
+              Refleja los permisos base de cada cargo más cualquier ajuste configurado por Presidencia en Permisos y Solicitudes.
             </p>
           </div>
-          <select
-            aria-label="Filtrar matriz por módulo"
-            value={moduleFilter}
-            onChange={(e) => setModuleFilter(e.target.value)}
-            className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs"
-          >
-            <option value="all">Todos los módulos ({AUDIT_COMPARISON_MATRIX.length})</option>
-            {modules.map((m) => (
-              <option key={m} value={m}>
-                {m}
-              </option>
-            ))}
-          </select>
+          {hasLiveOverrides && (
+            <span className="inline-flex items-center gap-1 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 px-2.5 py-1 text-[11px] font-semibold text-amber-800 dark:text-amber-200">
+              Incluye ajustes vigentes de Mesa
+            </span>
+          )}
         </div>
 
         <div className="overflow-x-auto">
@@ -276,71 +507,78 @@ export function RoleGuideModule({ roleLabel }: { roleLabel: RoleLabel }) {
             <thead>
               <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
                 <th className="py-2.5 px-2 font-semibold">Módulo</th>
-                <th className="py-2.5 px-2 font-semibold">Acción</th>
-                <th className="py-2.5 px-2 font-semibold">Antes (Brecha detectada)</th>
-                <th className="py-2.5 px-2 font-semibold text-center">Pres.</th>
-                <th className="py-2.5 px-2 font-semibold text-center">Vice.</th>
-                <th className="py-2.5 px-2 font-semibold text-center">Sec.</th>
-                <th className="py-2.5 px-2 font-semibold text-center">Cons. Dept.</th>
-                <th className="py-2.5 px-2 font-semibold text-center">Cons.</th>
-                <th className="py-2.5 px-2 font-semibold text-center">Admin. Téc.</th>
+                <th className="py-2.5 px-2 font-semibold">Permiso y detalle</th>
+                {MATRIX_ROLES.map((r) => (
+                  <th key={r.key} className="py-2.5 px-2 font-semibold text-center whitespace-nowrap">
+                    {r.short}
+                  </th>
+                ))}
                 <th className="py-2.5 px-2 font-semibold text-center">Coord. Com.</th>
                 <th className="py-2.5 px-2 font-semibold text-center">Solicitable</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
-              {filteredMatrix.map((row) => {
-                const adminTechHas =
-                  row.permissionKey === 'votaciones.votar'
-                    ? 'No (sin voto)'
-                    : BASE_ROLE_PERMISSIONS['Administrador técnico'].includes(row.permissionKey)
-                    ? 'Sí'
-                    : 'No';
+              {filteredCatalog.map((row) => {
+                const isCoord = COORDINATOR_SCOPED_PERMISSIONS.includes(row.key);
+                const legacyNote = legacyContextMap.get(row.key);
                 return (
-                <tr key={row.permissionKey} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
-                  <td className="py-2.5 px-2 font-semibold text-slate-900 dark:text-white whitespace-nowrap">
-                    {row.module}
-                  </td>
-                  <td className="py-2.5 px-2 text-slate-700 dark:text-slate-200">
-                    <div>{row.action}</div>
-                    <div className="font-mono-num text-[10px] text-slate-400">
-                      {row.permissionKey}
-                    </div>
-                  </td>
-                  <td className="py-2.5 px-2 text-slate-500 dark:text-slate-400 max-w-[260px]">
-                    {row.currentState}
-                  </td>
-                  <td className="py-2.5 px-2 text-center font-semibold text-emerald-700 dark:text-emerald-300">
-                    {row.proposedPresidente}
-                  </td>
-                  <td className="py-2.5 px-2 text-center font-medium text-slate-700 dark:text-slate-200">
-                    {row.proposedVicepresidente}
-                  </td>
-                  <td className="py-2.5 px-2 text-center font-medium text-slate-700 dark:text-slate-200">
-                    {row.proposedSecretario}
-                  </td>
-                  <td className="py-2.5 px-2 text-center font-medium text-purple-700 dark:text-purple-300">
-                    {row.proposedConsejeroDepartamental}
-                  </td>
-                  <td className="py-2.5 px-2 text-center text-slate-600 dark:text-slate-300">
-                    {row.proposedConsejero}
-                  </td>
-                  <td className="py-2.5 px-2 text-center font-medium text-violet-700 dark:text-violet-300">
-                    {adminTechHas}
-                  </td>
-                  <td className="py-2.5 px-2 text-center text-teal-700 dark:text-teal-300 font-semibold">
-                    {row.proposedCoordinador}
-                  </td>
-                  <td className="py-2.5 px-2 text-center">
-                    {row.specialRequestable ? (
-                      <span className="rounded bg-emerald-50 dark:bg-emerald-950/50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
-                        Sí
-                      </span>
-                    ) : (
-                      <span className="text-slate-400">No</span>
-                    )}
-                  </td>
-                </tr>
+                  <tr
+                    key={row.key}
+                    className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30"
+                  >
+                    <td className="py-2.5 px-2 font-semibold text-slate-900 dark:text-white whitespace-nowrap">
+                      {row.moduleLabel}
+                    </td>
+                    <td className="py-2.5 px-2 text-slate-700 dark:text-slate-200 max-w-[300px]">
+                      <div className="font-semibold">{row.label}</div>
+                      <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                        {legacyNote ? `${row.description} (${legacyNote})` : row.description}
+                      </div>
+                      <div className="font-mono-num text-[10px] text-slate-400">{row.key}</div>
+                    </td>
+                    {MATRIX_ROLES.map((r) => {
+                      const hasPerm = rolePermSets[r.key].has(row.key);
+                      const isOverridden =
+                        Boolean(overrides?.[r.key]) &&
+                        hasPerm !== BASE_ROLE_PERMISSIONS[r.key].includes(row.key);
+                      if (r.key === 'Administrador técnico' && row.key === 'votaciones.votar') {
+                        return (
+                          <td
+                            key={r.key}
+                            className="py-2.5 px-2 text-center font-semibold text-rose-700 dark:text-rose-400"
+                          >
+                            <span className="inline-flex items-center gap-0.5">
+                              <Lock className="h-3 w-3" /> Sin voto
+                            </span>
+                          </td>
+                        );
+                      }
+                      return (
+                        <td
+                          key={r.key}
+                          className={`py-2.5 px-2 text-center ${
+                            hasPerm
+                              ? 'font-bold text-emerald-700 dark:text-emerald-300'
+                              : 'text-slate-400'
+                          }`}
+                        >
+                          {hasPerm ? (isOverridden ? 'Sí*' : 'Sí') : isOverridden ? 'No*' : 'No'}
+                        </td>
+                      );
+                    })}
+                    <td className="py-2.5 px-2 text-center font-semibold text-teal-700 dark:text-teal-300">
+                      {isCoord ? 'Su comisión' : '—'}
+                    </td>
+                    <td className="py-2.5 px-2 text-center">
+                      {row.requestable ? (
+                        <span className="rounded bg-emerald-50 dark:bg-emerald-950/50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                          Sí
+                        </span>
+                      ) : (
+                        <span className="text-slate-400">No</span>
+                      )}
+                    </td>
+                  </tr>
                 );
               })}
             </tbody>

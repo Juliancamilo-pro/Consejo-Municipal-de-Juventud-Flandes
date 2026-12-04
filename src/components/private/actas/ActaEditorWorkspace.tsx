@@ -160,6 +160,7 @@ export function ActaEditorWorkspace({
     publicVisibility: ActaPublicVisibility;
     publicPublishAt: string;
     redactSensitive: boolean;
+    allowComments: boolean;
   }) => Promise<void>;
   onCreateCorrection: (reason: string) => Promise<void>;
   creatingCorrection: boolean;
@@ -171,6 +172,7 @@ export function ActaEditorWorkspace({
   );
   const [pubDate, setPubDate] = useState(acta.publicPublishAt || '');
   const [redactSensitive, setRedactSensitive] = useState(Boolean(acta.redactSensitive));
+  const [allowComments, setAllowComments] = useState(acta.allowComments !== false);
   const [savingPub, setSavingPub] = useState(false);
 
   const appendText = (current: string, setter: (v: string) => void, snippet: string) => {
@@ -203,6 +205,7 @@ export function ActaEditorWorkspace({
         publicVisibility: pubVisibility,
         publicPublishAt: pubDate,
         redactSensitive,
+        allowComments,
       });
     } finally {
       setSavingPub(false);
@@ -772,8 +775,8 @@ export function ActaEditorWorkspace({
               />
             </div>
           )}
-          <div className="flex items-end">
-            <label className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs cursor-pointer w-full min-h-[40px]">
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs cursor-pointer flex-1 min-h-[40px]">
               <input
                 type="checkbox"
                 disabled={!canApproveActa}
@@ -782,6 +785,15 @@ export function ActaEditorWorkspace({
               />
               <Eye className="h-3.5 w-3.5 text-slate-500" />
               <span>Reservar detalle sensible</span>
+            </label>
+            <label className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs cursor-pointer flex-1 min-h-[40px]">
+              <input
+                type="checkbox"
+                disabled={!canApproveActa && !canEditActa}
+                checked={allowComments}
+                onChange={(e) => setAllowComments(e.target.checked)}
+              />
+              <span>Permitir comentarios públicos</span>
             </label>
           </div>
         </div>

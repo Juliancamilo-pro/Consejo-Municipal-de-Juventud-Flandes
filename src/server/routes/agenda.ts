@@ -177,7 +177,7 @@ export function registerAgendaRoutes(app: express.Express) {
             type: 'agenda_evento',
             title: `Nuevo evento en agenda: ${title}`,
             message: `${me.fullName} programó "${title}" para el ${dateIso} (${startTime}${location ? ` · ${location}` : ''}). Confirma asistencia en Agenda.`,
-            linkModule: 'calendario',
+            linkModule: 'agenda',
             relatedId: id,
           });
         }

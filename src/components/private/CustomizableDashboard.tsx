@@ -5,15 +5,19 @@ import {
   Eye,
   EyeOff,
   FolderKanban,
+  GripVertical,
   RotateCcw,
   SlidersHorizontal,
   Vote,
   X,
 } from 'lucide-react';
-import { ApiRequestError, apiRequest } from '../../lib/apiClient';
+import { ApiRequestError, apiRequest, triggerPortalRefresh } from '../../lib/apiClient';
 import { computeCouncilorAttendanceStats } from '../../lib/attendanceUtils';
 import type {
   AffiliationType,
+  AgendaEventItem,
+  AgendaRsvpEntry,
+  AgendaRsvpStatus,
   AttendanceRecord,
   AuditLog,
   CallOrSurvey,
@@ -30,6 +34,7 @@ import type {
   IdeaItem,
   InternalAnnouncement,
   NewsEvent,
+  PermissionRequest,
   PortalActa,
   PortalDocument,
   PrivateModule,
@@ -43,6 +48,7 @@ import { useToast } from '../ToastProvider';
 import { AnimatedCounter } from '../ui/AnimatedPrimitives';
 import { usePermissions } from './PermissionGate';
 import {
+  AgendaUpcomingWidget,
   ChatUnreadWidget,
   CitizenCasesWidget,
   CommissionsActivityWidget,
@@ -55,31 +61,100 @@ import {
   WIDGET_META,
 } from './dashboard/DashboardWidgets';
 
-const DEFAULT_PREFS: DashboardPreferences = {
-  order: [
-    'role_panel',
-    'chat_unread',
-    'commitments',
-    'sessions',
-    'citizen_cases',
-    'notifications',
-    'commissions_activity',
-    'recent_activity',
-  ],
-  hidden: [],
-  density: 'comodo',
+type PresetId = 'mesa' | 'secretario' | 'consejero' | 'tecnico';
+
+const ROLE_PRESETS: Record<PresetId, { label: string; prefs: DashboardPreferences }> = {
+  mesa: {
+    label: 'Mesa Directiva',
+    prefs: {
+      order: [
+        'role_panel',
+        'notifications',
+        'agenda_upcoming',
+        'sessions',
+        'commissions_activity',
+        'commitments',
+        'citizen_cases',
+        'chat_unread',
+        'recent_activity',
+      ],
+      hidden: [],
+      density: 'comodo',
+    },
+  },
+  secretario: {
+    label: 'Secretaría',
+    prefs: {
+      order: [
+        'role_panel',
+        'sessions',
+        'agenda_upcoming',
+        'notifications',
+        'citizen_cases',
+        'chat_unread',
+        'recent_activity',
+        'commitments',
+        'commissions_activity',
+      ],
+      hidden: [],
+      density: 'comodo',
+    },
+  },
+  consejero: {
+    label: 'Consejero',
+    prefs: {
+      order: [
+        'role_panel',
+        'agenda_upcoming',
+        'commitments',
+        'sessions',
+        'chat_unread',
+        'commissions_activity',
+        'notifications',
+        'citizen_cases',
+        'recent_activity',
+      ],
+      hidden: ['recent_activity'],
+      density: 'comodo',
+    },
+  },
+  tecnico: {
+    label: 'Admin. Técnico',
+    prefs: {
+      order: [
+        'role_panel',
+        'recent_activity',
+        'notifications',
+        'citizen_cases',
+        'chat_unread',
+        'agenda_upcoming',
+        'commissions_activity',
+        'sessions',
+        'commitments',
+      ],
+      hidden: ['commitments'],
+      density: 'compacto',
+    },
+  },
 };
 
-function mergeSavedPrefs(raw: string | null): DashboardPreferences {
-  if (!raw) return DEFAULT_PREFS;
+function getDefaultPresetForRole(roleLabel: RoleLabel): DashboardPreferences {
+  if (roleLabel === 'Secretario') return ROLE_PRESETS.secretario.prefs;
+  if (roleLabel === 'Presidente' || roleLabel === 'Vicepresidente') return ROLE_PRESETS.mesa.prefs;
+  if (roleLabel === 'Administrador técnico') return ROLE_PRESETS.tecnico.prefs;
+  return ROLE_PRESETS.consejero.prefs;
+}
+
+function mergeSavedPrefs(raw: string | null, fallback: DashboardPreferences): DashboardPreferences {
+  if (!raw) return fallback;
   try {
     const parsed = JSON.parse(raw) as Partial<DashboardPreferences>;
-    if (!Array.isArray(parsed.order)) return DEFAULT_PREFS;
+    if (!Array.isArray(parsed.order)) return fallback;
     const validSet = new Set(Object.keys(WIDGET_META) as DashboardWidgetId[]);
     const normalizedOrder = parsed.order.filter((id): id is DashboardWidgetId =>
       validSet.has(id as DashboardWidgetId)
     );
-    const missing = DEFAULT_PREFS.order.filter((id) => !normalizedOrder.includes(id));
+    const missing = fallback.order.filter((id) => !normalizedOrder.includes(id));
     const hidden = Array.isArray(parsed.hidden)
       ? parsed.hidden.filter((id): id is DashboardWidgetId =>
           validSet.has(id as DashboardWidgetId)
@@ -91,7 +166,7 @@ function mergeSavedPrefs(raw: string | null): DashboardPreferences {
       density: parsed.density === 'compacto' ? 'compacto' : 'comodo',
     };
   } catch {
-    return DEFAULT_PREFS;
+    return fallback;
   }
 }
 
@@ -119,6 +194,9 @@ export function CustomizableDashboard({
   internalAnnouncements = [],
   certificates = [],
   ideas = [],
+  agendaEvents = [],
+  agendaRsvps = [],
+  permissionRequests = [],
   chatUnreadCount = 0,
   auditLogs = [],
   publicCouncilors = [],
@@ -149,6 +227,9 @@ export function CustomizableDashboard({
   internalAnnouncements?: InternalAnnouncement[];
   certificates?: CertificateRecord[];
   ideas?: IdeaItem[];
+  agendaEvents?: AgendaEventItem[];
+  agendaRsvps?: AgendaRsvpEntry[];
+  permissionRequests?: PermissionRequest[];
   chatUnreadCount?: number;
   auditLogs?: AuditLog[];
   publicCouncilors?: PublicCouncilor[];
@@ -159,16 +240,18 @@ export function CustomizableDashboard({
   const { showToast } = useToast();
   const { can } = usePermissions();
   const storageKey = `cmj_dashboard_prefs_${uid}`;
+  const defaultPrefs = useMemo(() => getDefaultPresetForRole(roleLabel), [roleLabel]);
 
   const [prefs, setPrefs] = useState<DashboardPreferences>(() => {
     try {
-      return mergeSavedPrefs(localStorage.getItem(storageKey));
+      return mergeSavedPrefs(localStorage.getItem(storageKey), defaultPrefs);
     } catch {
-      return DEFAULT_PREFS;
+      return defaultPrefs;
     }
   });
 
   const [customizing, setCustomizing] = useState(false);
+  const [draggingWidget, setDraggingWidget] = useState<DashboardWidgetId | null>(null);
 
   useEffect(() => {
     try {
@@ -186,6 +269,8 @@ export function CustomizableDashboard({
   const canVote = roleLabel !== 'Administrador técnico' && can('votaciones.votar');
   const myCommission = commissions.find((c) => c.id === commissionId);
   const visibleWidgets = prefs.order.filter((id) => !prefs.hidden.includes(id));
+
+  const todayIso = new Date().toISOString().slice(0, 10);
 
   const pendingMyVotes = useMemo(() => {
     if (!canVote) return [];
@@ -209,6 +294,17 @@ export function CustomizableDashboard({
     });
   };
 
+  const reorderByDrop = (targetId: DashboardWidgetId) => {
+    if (!draggingWidget || draggingWidget === targetId) return;
+    setPrefs((prev) => {
+      const next = prev.order.filter((x) => x !== draggingWidget);
+      const idx = next.indexOf(targetId);
+      next.splice(idx < 0 ? next.length : idx, 0, draggingWidget);
+      return { ...prev, order: next };
+    });
+    setDraggingWidget(null);
+  };
+
   const toggleVisibility = (id: DashboardWidgetId) => {
     setPrefs((prev) => {
       const isHidden = prev.hidden.includes(id);
@@ -227,9 +323,19 @@ export function CustomizableDashboard({
     return commitments.filter((c) => c.commissionId === commissionId).slice(0, 5);
   }, [commitments, uid, canEditAllCommitments, commissionId]);
 
+  const overdueCommitments = useMemo(
+    () => myCommitments.filter((c) => c.dueDate && c.dueDate < todayIso && c.status !== 'cumplido'),
+    [myCommitments, todayIso]
+  );
+
   const upcomingSessions = useMemo(
     () => sessions.filter((s) => s.status !== 'finalizada').slice(0, 4),
     [sessions]
+  );
+
+  const upcomingAgendaCount = useMemo(
+    () => agendaEvents.filter((ev) => ev.dateIso >= todayIso).length,
+    [agendaEvents, todayIso]
   );
 
   const myAttendanceRate = useMemo(
@@ -307,6 +413,34 @@ export function CustomizableDashboard({
       });
     }
 
+    if (overdueCommitments.length > 0) {
+      list.push({
+        id: 'overdue-commitments',
+        title: `${overdueCommitments.length} compromiso(s) vencido(s)`,
+        detail: `Primer vencido: ${overdueCommitments[0].title} (${overdueCommitments[0].dueDate}).`,
+        actionLabel: 'Actualizar avance',
+        onClick: () => onNavigate('votaciones'),
+      });
+    }
+
+    // Solicitudes de permisos esperando firma de mi cargo
+    const pendingPermForMe = permissionRequests.filter((req) => {
+      if (req.requesterUid === uid) return false;
+      if (req.status === 'pendiente_presidente' && can('permisos.aprobar_presidencia')) return true;
+      if (req.status === 'pendiente_vicepresidente' && can('permisos.aprobar_vicepresidencia')) return true;
+      if (req.status === 'pendiente_secretario' && can('permisos.aprobar_secretaria')) return true;
+      return false;
+    });
+    if (pendingPermForMe.length > 0) {
+      list.push({
+        id: 'perm-requests',
+        title: `${pendingPermForMe.length} solicitud(es) de permiso esperan tu revisión`,
+        detail: `${pendingPermForMe[0].requesterName} solicita ${pendingPermForMe[0].permissionLabel}.`,
+        actionLabel: 'Revisar',
+        onClick: () => onNavigate('permisos'),
+      });
+    }
+
     const pendingVotes = votes.filter(
       (v) => v.status === 'abierta' && !v.voterUids.includes(uid)
     );
@@ -320,8 +454,26 @@ export function CustomizableDashboard({
       });
     });
 
+    const unconfirmedAgenda48h = agendaEvents.filter((ev) => {
+      const diffMs = Date.parse(`${ev.dateIso}T${ev.startTime || '09:00'}:00`) - Date.now();
+      const in48h = diffMs > 0 && diffMs <= 48 * 3600 * 1000;
+      const hasRsvp = agendaRsvps.some((r) => r.eventId === ev.id && r.userUid === uid);
+      return in48h && !hasRsvp;
+    });
+    if (unconfirmedAgenda48h.length > 0) {
+      list.push({
+        id: 'agenda-48h',
+        title: `${unconfirmedAgenda48h.length} evento(s) próximo(s) sin confirmar asistencia`,
+        detail: `${unconfirmedAgenda48h[0].title} (${unconfirmedAgenda48h[0].dateIso}).`,
+        actionLabel: 'Confirmar RSVP',
+        onClick: () => onNavigate('agenda'),
+      });
+    }
+
     if (can('noticias.publicar')) {
-      const pendingNews = newsEvents.filter((n) => n.status === 'pendiente');
+      const pendingNews = newsEvents.filter(
+        (n) => n.status === 'pendiente' || n.status === 'revision'
+      );
       if (pendingNews.length > 0) {
         list.push({
           id: 'pres-news',
@@ -455,6 +607,10 @@ export function CustomizableDashboard({
     return list;
   }, [
     mustChangePassword,
+    overdueCommitments,
+    permissionRequests,
+    agendaEvents,
+    agendaRsvps,
     votes,
     uid,
     newsEvents,
@@ -489,6 +645,22 @@ export function CustomizableDashboard({
       const msg =
         err instanceof ApiRequestError ? err.message : 'No se pudo actualizar el compromiso';
       showToast(msg, 'error');
+    }
+  };
+
+  const handleQuickRsvp = async (eventId: string, status: AgendaRsvpStatus) => {
+    try {
+      await apiRequest(`/api/agenda-events/${encodeURIComponent(eventId)}/rsvp`, {
+        method: 'POST',
+        body: { status },
+      });
+      triggerPortalRefresh();
+      showToast('Confirmación de asistencia registrada', 'success');
+    } catch (err) {
+      showToast(
+        err instanceof ApiRequestError ? err.message : 'No se pudo registrar confirmación',
+        'error'
+      );
     }
   };
 
@@ -683,13 +855,13 @@ export function CustomizableDashboard({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                    Configura tus módulos visibles y densidad
+                    Configura tus módulos visibles, orden y densidad
                   </h2>
                   <p className="text-xs text-slate-600 dark:text-slate-300">
-                    Reordena los bloques con las flechas o elige cuáles deseas mostrar.
+                    Arrastra las tarjetas abajo, usa las flechas o elige un diseño preestablecido por rol.
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <div className="inline-flex rounded-xl bg-white dark:bg-slate-800 p-1 border border-slate-200 dark:border-slate-700">
                     {(['comodo', 'compacto'] as const).map((d) => (
                       <button
@@ -708,11 +880,11 @@ export function CustomizableDashboard({
                   </div>
                   <button
                     type="button"
-                    onClick={() => setPrefs(DEFAULT_PREFS)}
+                    onClick={() => setPrefs(defaultPrefs)}
                     className="inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
-                    Restablecer
+                    Mi preset de cargo
                   </button>
                   <button
                     type="button"
@@ -725,23 +897,53 @@ export function CustomizableDashboard({
                 </div>
               </div>
 
+              {/* Presets por rol */}
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="font-semibold text-slate-600 dark:text-slate-300">
+                  Plantillas rápidas:
+                </span>
+                {(Object.keys(ROLE_PRESETS) as PresetId[]).map((pid) => (
+                  <button
+                    key={pid}
+                    type="button"
+                    onClick={() => {
+                      setPrefs(ROLE_PRESETS[pid].prefs);
+                      showToast(`Diseño "${ROLE_PRESETS[pid].label}" aplicado`, 'info');
+                    }}
+                    className="min-h-[32px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1 font-semibold text-slate-700 dark:text-slate-200 hover:border-emerald-500 cursor-pointer"
+                  >
+                    {ROLE_PRESETS[pid].label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Arrastrar para reordenar + mostrar/ocultar */}
               <div className="flex flex-wrap gap-2">
-                {(Object.keys(WIDGET_META) as DashboardWidgetId[]).map((id) => {
+                {prefs.order.map((id) => {
                   const visible = !prefs.hidden.includes(id);
                   return (
-                    <button
+                    <div
                       key={id}
-                      type="button"
-                      onClick={() => toggleVisibility(id)}
-                      className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                      draggable
+                      onDragStart={() => setDraggingWidget(id)}
+                      onDragOver={(e) => e.preventDefault()}
+                      onDrop={() => reorderByDrop(id)}
+                      className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition-colors cursor-grab ${
                         visible
                           ? 'border-emerald-700 bg-emerald-700 text-white'
                           : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300'
                       }`}
                     >
-                      {visible ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
-                      {WIDGET_META[id].title}
-                    </button>
+                      <GripVertical className="h-3.5 w-3.5 opacity-70" />
+                      <button
+                        type="button"
+                        onClick={() => toggleVisibility(id)}
+                        className="inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        {visible ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                        {WIDGET_META[id].title}
+                      </button>
+                    </div>
                   );
                 })}
               </div>
@@ -753,7 +955,7 @@ export function CustomizableDashboard({
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Compromisos activos
+            Compromisos activos {overdueCommitments.length > 0 ? `(${overdueCommitments.length} venc.)` : ''}
           </p>
           <p className="mt-1 text-2xl font-extrabold text-slate-900 dark:text-white font-mono-num">
             <AnimatedCounter value={myCommitments.filter((c) => c.status !== 'cumplido').length} />
@@ -761,10 +963,10 @@ export function CustomizableDashboard({
         </div>
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Sesiones activas / próx.
+            Agenda y sesiones próx.
           </p>
           <p className="mt-1 text-2xl font-extrabold text-slate-900 dark:text-white font-mono-num">
-            <AnimatedCounter value={upcomingSessions.length} />
+            <AnimatedCounter value={upcomingSessions.length + upcomingAgendaCount} />
           </p>
         </div>
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
@@ -867,6 +1069,32 @@ export function CustomizableDashboard({
                   />
                 </DashboardWidgetCard>
               </div>
+            );
+          }
+
+          if (widgetId === 'agenda_upcoming') {
+            return (
+              <DashboardWidgetCard
+                key={widgetId}
+                {...commonProps}
+                actionSlot={
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('agenda')}
+                    className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer whitespace-nowrap"
+                  >
+                    Abrir Agenda
+                  </button>
+                }
+              >
+                <AgendaUpcomingWidget
+                  uid={uid}
+                  events={agendaEvents}
+                  rsvps={agendaRsvps}
+                  onRsvp={handleQuickRsvp}
+                  onNavigate={onNavigate}
+                />
+              </DashboardWidgetCard>
             );
           }
 

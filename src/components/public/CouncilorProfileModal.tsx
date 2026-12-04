@@ -173,6 +173,9 @@ export function CouncilorProfileModal({
   initialHeartCount,
   initialHearted,
   viewerUid,
+  canInteract = true,
+  onOpenCitizenAuth,
+  onOpenAuth,
   onClose,
   onHeartChange,
 }: {
@@ -181,6 +184,9 @@ export function CouncilorProfileModal({
   initialHeartCount: number;
   initialHearted: boolean;
   viewerUid?: string | null;
+  canInteract?: boolean;
+  onOpenCitizenAuth?: (mode: 'login' | 'register') => void;
+  onOpenAuth?: () => void;
   onClose: () => void;
   onHeartChange: (res: HeartToggleResponse) => void;
 }) {
@@ -564,7 +570,10 @@ export function CouncilorProfileModal({
                   count={heartCount}
                   hearted={viewerHasHearted}
                   isSelf={isSelf}
+                  canInteract={canInteract}
                   variant="full"
+                  onOpenCitizenAuth={onOpenCitizenAuth}
+                  onOpenAuth={onOpenAuth}
                   onToggleResult={handleHeartToggleResult}
                 />
               </div>

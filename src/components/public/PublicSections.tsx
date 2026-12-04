@@ -357,6 +357,9 @@ export function IdentityAndDirectorySection({
   myHeartedUids = [],
   viewerUid = null,
   onHeartChange,
+  canInteract = true,
+  onOpenCitizenAuth,
+  onOpenAuth,
   isAuthenticated,
   onEnterPrivatePortal,
 }: {
@@ -367,6 +370,9 @@ export function IdentityAndDirectorySection({
   myHeartedUids?: string[];
   viewerUid?: string | null;
   onHeartChange?: (res: HeartToggleResponse) => void;
+  canInteract?: boolean;
+  onOpenCitizenAuth?: (mode: 'login' | 'register') => void;
+  onOpenAuth?: () => void;
   isAuthenticated: boolean;
   onEnterPrivatePortal: () => void;
 }) {
@@ -805,7 +811,10 @@ export function IdentityAndDirectorySection({
                             count={cardHearts}
                             hearted={cardHearted}
                             isSelf={isSelfCard}
+                            canInteract={canInteract}
                             variant="compact"
+                            onOpenCitizenAuth={onOpenCitizenAuth}
+                            onOpenAuth={onOpenAuth}
                             onToggleResult={(res) => onHeartChange?.(res)}
                           />
                           {(igHref || fbHref) && (
@@ -947,6 +956,9 @@ export function IdentityAndDirectorySection({
           initialHeartCount={getHeartCount(selectedCouncilor)}
           initialHearted={isHeartedByMe(selectedCouncilor)}
           viewerUid={viewerUid}
+          canInteract={canInteract}
+          onOpenCitizenAuth={onOpenCitizenAuth}
+          onOpenAuth={onOpenAuth}
           onClose={closeCouncilorProfile}
           onHeartChange={(res) => onHeartChange?.(res)}
         />

@@ -1,6 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Edit3, FolderPlus, GripVertical, Images, Save, Trash2 } from 'lucide-react';
-import { ApiRequestError, apiRequest } from '../../../lib/apiClient';
+import {
+  ArrowDown,
+  ArrowUp,
+  Edit3,
+  FolderPlus,
+  GripVertical,
+  Images,
+  Save,
+  Trash2,
+} from 'lucide-react';
+import { ApiRequestError, apiRequest, triggerPortalRefresh } from '../../../lib/apiClient';
 import { FESTIVE_THEMES } from '../../../lib/festiveThemes';
 import { deleteStorageFile } from '../../../lib/storageUtils';
 import type { Commission, GalleryAlbum, GalleryItem } from '../../../types/cmj';
@@ -34,6 +43,7 @@ export function GalleryManagerTab({
 
   // Subir multimedia
   const [galTitle, setGalTitle] = useState('');
+  const [galAltText, setGalAltText] = useState('');
   const [galDesc, setGalDesc] = useState('');
   const [galAlbumId, setGalAlbumId] = useState('');
   const [galCommId, setGalCommId] = useState('');
@@ -50,6 +60,7 @@ export function GalleryManagerTab({
   // Editar elemento
   const [editingGalId, setEditingGalId] = useState<string | null>(null);
   const [editGalTitle, setEditGalTitle] = useState('');
+  const [editGalAltText, setEditGalAltText] = useState('');
   const [editGalDesc, setEditGalDesc] = useState('');
   const [editGalComm, setEditGalComm] = useState('');
   const [editGalAlbumId, setEditGalAlbumId] = useState('');
@@ -64,9 +75,10 @@ export function GalleryManagerTab({
   const toggleThemeTag = (list: string[], id: string) =>
     list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
 
-  // Drag-and-Drop
+  // Reordenamiento Drag-and-Drop y botones
   const [orderedGallery, setOrderedGallery] = useState<GalleryItem[]>(galleryItems);
   const [draggedId, setDraggedId] = useState<string | null>(null);
+  const [reordering, setReordering] = useState(false);
 
   // Confirmaciones eliminar
   const [deleteAlbumTarget, setDeleteAlbumTarget] = useState<GalleryAlbum | null>(null);
@@ -84,6 +96,7 @@ export function GalleryManagerTab({
       if (!q) return true;
       return (
         g.title.toLowerCase().includes(q) ||
+        (g.altText || '').toLowerCase().includes(q) ||
         (g.description || '').toLowerCase().includes(q)
       );
     });
@@ -112,6 +125,7 @@ export function GalleryManagerTab({
       setAlbumTitle('');
       setAlbumDesc('');
       setAlbumDate('');
+      triggerPortalRefresh();
       showToast('Álbum fotográfico creado', 'success');
     } catch (err) {
       const msg = err instanceof ApiRequestError ? err.message : 'No se pudo crear el álbum';
@@ -127,6 +141,7 @@ export function GalleryManagerTab({
         method: 'DELETE',
       });
       if (galAlbumId === deleteAlbumTarget.id) setGalAlbumId('');
+      triggerPortalRefresh();
       showToast('Álbum eliminado', 'info');
       setDeleteAlbumTarget(null);
     } catch (err) {
@@ -137,15 +152,31 @@ export function GalleryManagerTab({
     }
   };
 
+  const resolveSafeAltText = (fallbackTitle: string) => {
+    const raw = galAltText.trim();
+    if (raw.length >= 3) return raw;
+    if (galTitle.trim().length >= 3) return galTitle.trim();
+    return fallbackTitle.trim().slice(0, 200);
+  };
+
   const handleGalleryUpload = async (files: UploadedFileInfo[]) => {
+    if (galAltText.trim().length < 3) {
+      showToast(
+        'Ingresa un texto alternativo descriptivo (mínimo 3 caracteres) para accesibilidad antes de publicar.',
+        'info'
+      );
+      return;
+    }
     const canManageTarget = can('galeria.gestionar', galCommId || undefined);
     try {
       for (const f of files) {
         const isVideo = f.mimeType.startsWith('video/');
+        const baseTitle = galTitle.trim() || f.fileName.replace(/\.[^.]+$/, '');
         await apiRequest('/api/gallery', {
           method: 'POST',
           body: {
-            title: galTitle.trim() || f.fileName.replace(/\.[^.]+$/, ''),
+            title: baseTitle,
+            altText: resolveSafeAltText(baseTitle),
             description: galDesc.trim(),
             mediaType: isVideo ? 'video' : 'image',
             videoSource: 'upload',
@@ -163,8 +194,10 @@ export function GalleryManagerTab({
         });
       }
       setGalTitle('');
+      setGalAltText('');
       setGalDesc('');
       setGalThemeTags([]);
+      triggerPortalRefresh();
       showToast(
         canManageTarget
           ? 'Multimedia publicada en galería'
@@ -181,6 +214,10 @@ export function GalleryManagerTab({
     e.preventDefault();
     const url = galVideoUrl.trim();
     if (!url || !galTitle.trim()) return;
+    if (galAltText.trim().length < 3) {
+      showToast('Escribe un texto alternativo descriptivo (mínimo 3 caracteres).', 'info');
+      return;
+    }
     const source = /vimeo\.com/i.test(url) ? 'vimeo' : 'youtube';
     const canManageTarget = can('galeria.gestionar', galCommId || undefined);
     try {
@@ -188,6 +225,7 @@ export function GalleryManagerTab({
         method: 'POST',
         body: {
           title: galTitle.trim(),
+          altText: galAltText.trim(),
           description: galDesc.trim(),
           mediaType: 'video',
           videoSource: source,
@@ -200,9 +238,11 @@ export function GalleryManagerTab({
         },
       });
       setGalTitle('');
+      setGalAltText('');
       setGalDesc('');
       setGalVideoUrl('');
       setGalThemeTags([]);
+      triggerPortalRefresh();
       showToast(
         canManageTarget ? 'Video agregado a la galería' : 'Video enviado para revisión de galería',
         'success'
@@ -214,6 +254,25 @@ export function GalleryManagerTab({
     }
   };
 
+  const commitOrder = async (nextList: GalleryItem[]) => {
+    setOrderedGallery(nextList);
+    setReordering(true);
+    try {
+      await apiRequest('/api/gallery/reorder', {
+        method: 'PATCH',
+        body: { orderedIds: nextList.map((i) => i.id) },
+      });
+      triggerPortalRefresh();
+      showToast('Orden de galería guardado', 'success');
+    } catch (err) {
+      setOrderedGallery(galleryItems);
+      const msg = err instanceof ApiRequestError ? err.message : 'No se pudo guardar el orden';
+      showToast(msg, 'error');
+    } finally {
+      setReordering(false);
+    }
+  };
+
   const handleDropGalleryItem = async (targetId: string) => {
     if (!draggedId || draggedId === targetId || !canManageGlobalGallery) return;
     const fromIdx = orderedGallery.findIndex((i) => i.id === draggedId);
@@ -222,24 +281,25 @@ export function GalleryManagerTab({
     const copy = orderedGallery.slice();
     const [moved] = copy.splice(fromIdx, 1);
     copy.splice(toIdx, 0, moved);
-    setOrderedGallery(copy);
     setDraggedId(null);
-    try {
-      await apiRequest('/api/gallery/reorder', {
-        method: 'PATCH',
-        body: { orderedIds: copy.map((i) => i.id) },
-      });
-      showToast('Orden de galería guardado', 'success');
-    } catch (err) {
-      setOrderedGallery(galleryItems);
-      const msg = err instanceof ApiRequestError ? err.message : 'No se pudo guardar el orden';
-      showToast(msg, 'error');
-    }
+    await commitOrder(copy);
+  };
+
+  const handleMoveItem = async (itemId: string, delta: -1 | 1) => {
+    if (!canManageGlobalGallery || reordering) return;
+    const idx = orderedGallery.findIndex((i) => i.id === itemId);
+    const nextIdx = idx + delta;
+    if (idx < 0 || nextIdx < 0 || nextIdx >= orderedGallery.length) return;
+    const copy = orderedGallery.slice();
+    const [moved] = copy.splice(idx, 1);
+    copy.splice(nextIdx, 0, moved);
+    await commitOrder(copy);
   };
 
   const startEditGallery = (g: GalleryItem) => {
     setEditingGalId(g.id);
     setEditGalTitle(g.title);
+    setEditGalAltText(g.altText || g.title || '');
     setEditGalDesc(g.description || '');
     setEditGalComm(g.commissionId || '');
     setEditGalAlbumId(g.albumId || '');
@@ -249,11 +309,16 @@ export function GalleryManagerTab({
 
   const handleSaveEditGallery = async (g: GalleryItem) => {
     if (!editGalTitle.trim()) return;
+    if (editGalAltText.trim().length < 3) {
+      showToast('El texto alternativo (alt) debe tener al menos 3 caracteres.', 'info');
+      return;
+    }
     try {
       await apiRequest(`/api/gallery/${encodeURIComponent(g.id)}`, {
         method: 'PATCH',
         body: {
           title: editGalTitle.trim(),
+          altText: editGalAltText.trim(),
           description: editGalDesc.trim(),
           commissionId: editGalComm,
           albumId: editGalAlbumId,
@@ -262,6 +327,7 @@ export function GalleryManagerTab({
         },
       });
       setEditingGalId(null);
+      triggerPortalRefresh();
       showToast('Elemento de galería actualizado', 'success');
     } catch (err) {
       const msg =
@@ -281,6 +347,7 @@ export function GalleryManagerTab({
       await apiRequest(`/api/gallery/${encodeURIComponent(deleteItemTarget.id)}`, {
         method: 'DELETE',
       });
+      triggerPortalRefresh();
       showToast('Elemento eliminado de galería y archivo', 'info');
       setDeleteItemTarget(null);
     } catch (err) {
@@ -290,6 +357,8 @@ export function GalleryManagerTab({
       setDeleting(false);
     }
   };
+
+  const altReady = galAltText.trim().length >= 3;
 
   return (
     <div className="cmj-card p-6 space-y-6">
@@ -344,7 +413,7 @@ export function GalleryManagerTab({
             />
             <button
               type="submit"
-              className="sm:col-span-1 rounded-xl bg-emerald-700 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-800 cursor-pointer whitespace-nowrap"
+              className="sm:col-span-1 min-h-[38px] rounded-xl bg-emerald-700 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-800 cursor-pointer whitespace-nowrap"
             >
               Crear
             </button>
@@ -429,13 +498,34 @@ export function GalleryManagerTab({
               className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-2 text-xs"
             />
           </div>
-          <input
-            type="text"
-            value={galDesc}
-            onChange={(e) => setGalDesc(e.target.value)}
-            placeholder="Descripción o pie de foto (opcional)"
-            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
-          />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <input
+                type="text"
+                required
+                value={galAltText}
+                onChange={(e) => setGalAltText(e.target.value)}
+                placeholder="Texto alternativo descriptivo (alt) obligatorio — mín. 3 caracteres"
+                className={`w-full rounded-xl border px-3 py-2 text-xs bg-slate-50 dark:bg-slate-950 ${
+                  altReady
+                    ? 'border-slate-200 dark:border-slate-700'
+                    : 'border-amber-400 dark:border-amber-700'
+                }`}
+              />
+              {!altReady && (
+                <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-400">
+                  Obligatorio para accesibilidad (describe qué aparece en la foto o video).
+                </p>
+              )}
+            </div>
+            <input
+              type="text"
+              value={galDesc}
+              onChange={(e) => setGalDesc(e.target.value)}
+              placeholder="Descripción o pie de foto (opcional)"
+              className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs self-start"
+            />
+          </div>
           <div className="space-y-1">
             <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
               Etiquetar a tema o fecha festiva (opcional):
@@ -477,7 +567,7 @@ export function GalleryManagerTab({
             />
             <button
               type="submit"
-              className="rounded-xl border border-slate-200 dark:border-slate-700 px-3.5 py-2 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap"
+              className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 px-3.5 py-2 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap"
             >
               Agregar video externo
             </button>
@@ -487,14 +577,14 @@ export function GalleryManagerTab({
         <PermissionDeniedBanner permission="galeria.gestionar" />
       )}
 
-      {/* Buscador y Lista con Drag-and-Drop Reorder */}
+      {/* Buscador y Lista con Drag-and-Drop / Botones Reorder */}
       <DataToolbar
         search={search}
         onSearchChange={(v) => {
           setSearch(v);
           setPage(1);
         }}
-        searchPlaceholder="Buscar foto o video..."
+        searchPlaceholder="Buscar título, alt o descripción..."
       >
         <select
           aria-label="Filtrar por álbum"
@@ -522,13 +612,13 @@ export function GalleryManagerTab({
         />
       ) : (
         <div className="space-y-2">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs font-bold text-slate-700 dark:text-slate-200">
-              Elementos publicados ({filtered.length})
+              Elementos en galería ({filtered.length})
             </p>
             {canManageGlobalGallery && (
               <p className="text-[11px] text-slate-500">
-                Arrastra las filas para cambiar el orden público
+                Arrastra o usa las flechas ↑/↓ para cambiar el orden público
               </p>
             )}
           </div>
@@ -536,6 +626,7 @@ export function GalleryManagerTab({
             {paginated.map((g) => {
               const canManageItem = can('galeria.gestionar', g.commissionId || undefined);
               const canEditItem = canManageItem || g.authorUid === uid;
+              const globalIndex = orderedGallery.findIndex((x) => x.id === g.id);
               return (
                 <div
                   key={g.id}
@@ -560,10 +651,17 @@ export function GalleryManagerTab({
                       />
                       <input
                         type="text"
+                        value={editGalAltText}
+                        onChange={(e) => setEditGalAltText(e.target.value)}
+                        placeholder="Texto alternativo (alt) obligatorio"
+                        className="sm:col-span-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                      />
+                      <input
+                        type="text"
                         value={editGalDesc}
                         onChange={(e) => setEditGalDesc(e.target.value)}
                         placeholder="Descripción"
-                        className="sm:col-span-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                        className="sm:col-span-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
                       />
                       <select
                         value={editGalAlbumId}
@@ -580,7 +678,7 @@ export function GalleryManagerTab({
                       <select
                         value={editGalComm}
                         onChange={(e) => setEditGalComm(e.target.value)}
-                        className="sm:col-span-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                        className="sm:col-span-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
                       >
                         <option value="">General</option>
                         {commissions.map((c) => (
@@ -595,7 +693,7 @@ export function GalleryManagerTab({
                         onChange={(e) =>
                           setEditGalStatus(e.target.value as 'publicado' | 'archivado')
                         }
-                        className="sm:col-span-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs disabled:opacity-60"
+                        className="sm:col-span-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs disabled:opacity-60"
                       >
                         <option value="publicado">Publicado</option>
                         <option value="archivado">Archivado</option>
@@ -625,14 +723,14 @@ export function GalleryManagerTab({
                         <button
                           type="button"
                           onClick={() => setEditingGalId(null)}
-                          className="rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-xs font-semibold cursor-pointer"
+                          className="min-h-[36px] rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1 text-xs font-semibold cursor-pointer"
                         >
                           Cancelar
                         </button>
                         <button
                           type="button"
                           onClick={() => handleSaveEditGallery(g)}
-                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-3 py-1 text-xs font-semibold text-white cursor-pointer"
+                          className="min-h-[36px] inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-3 py-1 text-xs font-semibold text-white cursor-pointer"
                         >
                           <Save className="h-3.5 w-3.5" /> Guardar
                         </button>
@@ -644,33 +742,73 @@ export function GalleryManagerTab({
                         {canManageGlobalGallery && (
                           <GripVertical className="h-4 w-4 text-slate-400 cursor-grab shrink-0" />
                         )}
-                        <span className="font-semibold truncate">
-                          [{g.mediaType} · {g.status}] {g.title}
-                        </span>
-                        {g.albumId && (
-                          <span className="rounded-md bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[10px] text-slate-600 dark:text-slate-300 shrink-0">
-                            {galleryAlbums.find((a) => a.id === g.albumId)?.title || 'Álbum'}
-                          </span>
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-semibold text-slate-900 dark:text-white truncate">
+                              {g.title}
+                            </span>
+                            <span className="text-[11px] text-slate-500">
+                              · {g.mediaType} · {g.status}
+                            </span>
+                            {g.albumId && (
+                              <span className="text-[11px] text-emerald-700 dark:text-emerald-400">
+                                · {galleryAlbums.find((a) => a.id === g.albumId)?.title || 'Álbum'}
+                              </span>
+                            )}
+                          </div>
+                          {g.altText ? (
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                              Alt: {g.altText}
+                            </p>
+                          ) : (
+                            <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                              Sin texto alternativo (alt) — edita para mejorar accesibilidad
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {canManageGlobalGallery && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={reordering || globalIndex <= 0}
+                              onClick={() => handleMoveItem(g.id, -1)}
+                              aria-label="Subir posición"
+                              className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+                            >
+                              <ArrowUp className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={reordering || globalIndex >= orderedGallery.length - 1}
+                              onClick={() => handleMoveItem(g.id, 1)}
+                              aria-label="Bajar posición"
+                              className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+                            >
+                              <ArrowDown className="h-3.5 w-3.5" />
+                            </button>
+                          </>
+                        )}
+                        {canEditItem && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => startEditGallery(g)}
+                              className="min-h-[36px] px-2 text-slate-600 dark:text-slate-300 hover:text-emerald-700 inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Edit3 className="h-3.5 w-3.5" /> Editar
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeleteItemTarget(g)}
+                              className="min-h-[36px] px-2 text-rose-500 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" /> Eliminar
+                            </button>
+                          </>
                         )}
                       </div>
-                      {canEditItem && (
-                        <div className="flex items-center gap-2 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => startEditGallery(g)}
-                            className="text-slate-600 dark:text-slate-300 hover:text-emerald-700 inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            <Edit3 className="h-3.5 w-3.5" /> Editar
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setDeleteItemTarget(g)}
-                            className="text-rose-500 hover:underline inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" /> Eliminar
-                          </button>
-                        </div>
-                      )}
                     </div>
                   )}
                 </div>

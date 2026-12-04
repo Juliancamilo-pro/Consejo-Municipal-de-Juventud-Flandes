@@ -349,11 +349,15 @@ export function useChatController({
   }, []);
 
   useEffect(() => {
-    if (initialRoomId) {
-      setSelectedRoomId(initialRoomId);
+    if (!initialRoomId) return;
+    const exactMatch = rooms.find((r) => r.id === initialRoomId);
+    const commMatch = rooms.find((r) => r.type === 'commission' && r.commissionId === initialRoomId);
+    const resolvedId = exactMatch?.id || commMatch?.id || initialRoomId;
+    setSelectedRoomId(resolvedId);
+    if (exactMatch || commMatch || rooms.length > 0) {
       onClearInitialRoomRef.current?.();
     }
-  }, [initialRoomId]);
+  }, [initialRoomId, rooms]);
 
   const markRoomAsRead = useCallback(
     async (roomId: string, lastReadMessageId?: string) => {

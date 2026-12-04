@@ -6,9 +6,11 @@ import {
   CheckCircle2,
   Download,
   ExternalLink,
+  Eye,
   FileText,
   Film,
   FolderOpen,
+  Heart,
   Image as ImageIcon,
   Inbox,
   Lightbulb,
@@ -33,6 +35,7 @@ import { apiRequest } from '../../lib/apiClient';
 import { CitizenApiError, citizenApiRequest } from '../../lib/citizenApiClient';
 import { formatBytes } from '../../lib/formatters';
 import type {
+  ActaEngagementSummary,
   CallOrSurvey,
   CitizenAccount,
   CitizenCase,
@@ -57,6 +60,8 @@ import { ExportMenu } from '../export/ExportMenu';
 import { usePortalTheme } from '../theme/ThemeProvider';
 import { useToast } from '../ToastProvider';
 import { EmptyState, SectionReveal } from '../ui/AnimatedPrimitives';
+import { ActaCommentsSection } from './ActaCommentsSection';
+import { ActaEngagementBar } from './ActaEngagementBar';
 
 export function PublicMediaAndCivic({
   settings,
@@ -67,10 +72,13 @@ export function PublicMediaAndCivic({
   galleryAlbums = [],
   documents,
   actas = [],
+  actaEngagementMap = {},
   publicDepartamental = { proposals: [], oversight: [], reports: [] },
   publicIdeas = [],
   callsSurveys,
   isAuthenticated,
+  canInteract = false,
+  onOpenAuth,
   onEnterPrivatePortal,
   citizenAccount = null,
   portalConfig = null,
@@ -86,10 +94,13 @@ export function PublicMediaAndCivic({
   galleryAlbums?: GalleryAlbum[];
   documents: PortalDocument[];
   actas?: PortalActa[];
+  actaEngagementMap?: Record<string, ActaEngagementSummary>;
   publicDepartamental?: PublicDepartamentalBundle;
   publicIdeas?: PublicIdeaItem[];
   callsSurveys: CallOrSurvey[];
   isAuthenticated: boolean;
+  canInteract?: boolean;
+  onOpenAuth?: () => void;
   onEnterPrivatePortal: () => void;
   citizenAccount?: CitizenAccount | null;
   portalConfig?: Partial<CitizenPortalConfig> | null;
@@ -103,6 +114,7 @@ export function PublicMediaAndCivic({
   const [lightboxItems, setLightboxItems] = useState<PreviewMediaPayload[] | undefined>(undefined);
   const [selectedNews, setSelectedNews] = useState<NewsEvent | null>(null);
   const [selectedPublicActa, setSelectedPublicActa] = useState<PortalActa | null>(null);
+  const [localEngagementMap, setLocalEngagementMap] = useState<Record<string, ActaEngagementSummary>>({});
 
   // Filtros de galería
   const [mediaFilter, setMediaFilter] = useState<'all' | 'image' | 'video'>('all');
@@ -240,6 +252,31 @@ export function PublicMediaAndCivic({
           a.propositions.toLowerCase().includes(q)
       );
   }, [actas, docSearch]);
+
+  const correctionByParentId = useMemo(() => {
+    const map = new Map<string, PortalActa>();
+    for (const candidate of actas) {
+      if (
+        candidate.parentActaId &&
+        ['aprobada', 'firmada', 'archivada'].includes(candidate.status)
+      ) {
+        map.set(candidate.parentActaId, candidate);
+      }
+    }
+    return map;
+  }, [actas]);
+
+  const getActaSummary = (actaId: string): ActaEngagementSummary =>
+    localEngagementMap[actaId] ||
+    actaEngagementMap[actaId] || {
+      actaId,
+      views: 0,
+      hearts: 0,
+      commentsCount: 0,
+      viewerHasHearted: false,
+      canInteract: Boolean(canInteract),
+      allowComments: true,
+    };
 
   const docCategories = useMemo(
     () =>
@@ -1060,39 +1097,74 @@ export function PublicMediaAndCivic({
                 />
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {publicActas.map((a) => (
-                    <div
-                      key={a.id}
-                      className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 flex flex-col gap-3"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono-num text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
-                          {a.consecutive}
-                        </span>
-                        <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
-                          <ShieldCheck className="h-3.5 w-3.5" /> {a.status}
-                        </span>
-                      </div>
-                      <h3 className="text-sm font-bold text-slate-900 dark:text-white line-clamp-2 text-balance">
-                        {a.title}
-                      </h3>
-                      <p className="font-mono-num text-[11px] text-slate-500 dark:text-slate-400">
-                        {a.meetingDate} · {a.location} · {a.signatures.length} firma(s)
-                      </p>
-                      {a.verificationHash && (
-                        <p className="font-mono-num text-[10px] text-slate-400 truncate">
-                          Sello: {a.verificationHash}
-                        </p>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => setSelectedPublicActa(a)}
-                        className="mt-auto rounded-xl bg-slate-100 dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-emerald-700 hover:text-white transition-colors cursor-pointer"
+                  {publicActas.map((a) => {
+                    const summary = getActaSummary(a.id);
+                    const newerVersion = correctionByParentId.get(a.id);
+                    return (
+                      <div
+                        key={a.id}
+                        className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 flex flex-col gap-3"
                       >
-                        Consultar acta y firmas →
-                      </button>
-                    </div>
-                  ))}
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono-num text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
+                            {a.consecutive}
+                          </span>
+                          <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                            <ShieldCheck className="h-3.5 w-3.5" /> {a.status}
+                          </span>
+                        </div>
+                        <h3 className="text-sm font-bold text-slate-900 dark:text-white line-clamp-2 text-balance">
+                          {a.title}
+                        </h3>
+                        <p className="font-mono-num text-[11px] text-slate-500 dark:text-slate-400">
+                          {a.meetingDate} · {a.location} · {a.signatures.length} firma(s)
+                        </p>
+                        {a.verificationHash && (
+                          <p className="font-mono-num text-[10px] text-slate-400 truncate">
+                            Sello: {a.verificationHash}
+                          </p>
+                        )}
+                        <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono-num text-slate-500 dark:text-slate-400">
+                          <span className="inline-flex items-center gap-1">
+                            <Eye className="h-3 w-3" /> {summary.views}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span
+                            className={`inline-flex items-center gap-1 ${
+                              summary.viewerHasHearted ? 'font-bold text-rose-600 dark:text-rose-400' : ''
+                            }`}
+                          >
+                            <Heart
+                              className={`h-3 w-3 ${
+                                summary.viewerHasHearted ? 'fill-rose-500 text-rose-500' : ''
+                              }`}
+                            />{' '}
+                            {summary.hearts}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span className="inline-flex items-center gap-1">
+                            <MessageSquare className="h-3 w-3" /> {summary.commentsCount}
+                          </span>
+                        </div>
+                        {newerVersion && (
+                          <button
+                            type="button"
+                            onClick={() => setSelectedPublicActa(newerVersion)}
+                            className="text-left text-[11px] font-semibold text-blue-700 dark:text-cyan-400 hover:underline cursor-pointer"
+                          >
+                            Ver versión vigente ({newerVersion.consecutive}) →
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setSelectedPublicActa(a)}
+                          className="mt-auto rounded-xl bg-slate-100 dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-emerald-700 hover:text-white transition-colors cursor-pointer"
+                        >
+                          Consultar acta y firmas →
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -1731,6 +1803,49 @@ export function PublicMediaAndCivic({
               publicCouncilors={councilors}
               commissions={commissions}
               title="Firmas Institucionales Autógrafas"
+            />
+
+            <ActaEngagementBar
+              actaId={selectedPublicActa.id}
+              actaTitle={selectedPublicActa.title}
+              initialSummary={getActaSummary(selectedPublicActa.id)}
+              canInteract={Boolean(canInteract)}
+              onOpenCitizenAuth={onOpenCitizenAuth}
+              onOpenAuth={onOpenAuth}
+              onFocusComments={() => {
+                document
+                  .getElementById('acta-comments-section')
+                  ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }}
+              onSummaryChange={(nextSummary) =>
+                setLocalEngagementMap((prev) => ({
+                  ...prev,
+                  [selectedPublicActa.id]: nextSummary,
+                }))
+              }
+            />
+
+            <ActaCommentsSection
+              actaId={selectedPublicActa.id}
+              allowComments={
+                localEngagementMap[selectedPublicActa.id]?.allowComments ??
+                actaEngagementMap[selectedPublicActa.id]?.allowComments ??
+                selectedPublicActa.allowComments ??
+                true
+              }
+              canInteract={Boolean(canInteract)}
+              onOpenCitizenAuth={onOpenCitizenAuth}
+              onOpenAuth={onOpenAuth}
+              onCountChange={(delta) => {
+                const cur = getActaSummary(selectedPublicActa.id);
+                setLocalEngagementMap((prev) => ({
+                  ...prev,
+                  [selectedPublicActa.id]: {
+                    ...cur,
+                    commentsCount: Math.max(0, cur.commentsCount + delta),
+                  },
+                }));
+              }}
             />
           </div>
         </div>

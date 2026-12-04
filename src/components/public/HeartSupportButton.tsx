@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { Heart } from 'lucide-react';
-import { ApiRequestError, apiRequest } from '../../lib/apiClient';
+import { Heart, Lock, UserCheck, X } from 'lucide-react';
+import { ApiRequestError } from '../../lib/apiClient';
+import { publicActorRequest } from '../../lib/publicActorApi';
 import type { HeartToggleResponse } from '../../types/cmj';
 import { useToast } from '../ToastProvider';
 
@@ -12,22 +13,39 @@ const HEART_PARTICLES = [
   { id: 4, x: 20, y: -14, delay: 0.12 },
 ];
 
-export function HeartSupportButton({
-  councilorUid,
-  councilorName,
+export interface ActaHeartResponse {
+  ok: boolean;
+  actaId: string;
+  hearted: boolean;
+  count: number;
+}
+
+export function HeartButton({
+  targetType,
+  targetId,
+  targetName,
   count,
   hearted,
   isSelf = false,
+  canInteract = true,
   variant = 'compact',
   onToggleResult,
+  onOpenCitizenAuth,
+  onOpenAuth,
+  onRequireAuth,
 }: {
-  councilorUid: string;
-  councilorName: string;
+  targetType: 'councilor' | 'acta';
+  targetId: string;
+  targetName: string;
   count: number;
   hearted: boolean;
   isSelf?: boolean;
+  canInteract?: boolean;
   variant?: 'compact' | 'full';
-  onToggleResult?: (res: HeartToggleResponse) => void;
+  onToggleResult?: (res: { targetId: string; hearted: boolean; count: number }) => void;
+  onOpenCitizenAuth?: (mode: 'login' | 'register') => void;
+  onOpenAuth?: () => void;
+  onRequireAuth?: () => void;
 }) {
   const { showToast } = useToast();
   const prefersReducedMotion = useReducedMotion();
@@ -35,6 +53,7 @@ export function HeartSupportButton({
   const [optimisticCount, setOptimisticCount] = useState(count);
   const [submitting, setSubmitting] = useState(false);
   const [burstKey, setBurstKey] = useState(0);
+  const [showAuthPrompt, setShowAuthPrompt] = useState(false);
 
   useEffect(() => {
     if (!submitting) {
@@ -43,11 +62,28 @@ export function HeartSupportButton({
     }
   }, [hearted, count, submitting]);
 
+  const promptAuth = () => {
+    if (onOpenCitizenAuth || onOpenAuth) {
+      setShowAuthPrompt(true);
+    } else if (onRequireAuth) {
+      onRequireAuth();
+    } else {
+      showToast(
+        'Inicia sesión con tu cuenta de Ciudadano o Consejero para dar tu corazón de apoyo.',
+        'info'
+      );
+    }
+  };
+
   const handleToggle = async (e: React.MouseEvent) => {
     e.stopPropagation();
     if (submitting) return;
     if (isSelf) {
       showToast('No puedes enviarte un corazón de apoyo a ti mismo.', 'info');
+      return;
+    }
+    if (!canInteract) {
+      promptAuth();
       return;
     }
 
@@ -64,28 +100,82 @@ export function HeartSupportButton({
     setSubmitting(true);
 
     try {
-      const res = await apiRequest<HeartToggleResponse>(
-        `/api/public/councilors/${encodeURIComponent(councilorUid)}/heart`,
-        {
-          method: 'POST',
-          skipRefresh: true,
-        }
+      const endpoint =
+        targetType === 'acta'
+          ? `/api/public/actas/${encodeURIComponent(targetId)}/heart`
+          : `/api/public/councilors/${encodeURIComponent(targetId)}/heart`;
+
+      const res = await publicActorRequest<{ ok: boolean; hearted: boolean; count: number }>(
+        endpoint,
+        { method: 'POST' }
       );
       setOptimisticHearted(res.hearted);
       setOptimisticCount(res.count);
-      onToggleResult?.(res);
+      setShowAuthPrompt(false);
+      onToggleResult?.({ targetId, hearted: res.hearted, count: res.count });
     } catch (err) {
       setOptimisticHearted(prevHearted);
       setOptimisticCount(prevCount);
-      const msg =
-        err instanceof ApiRequestError
-          ? err.message
-          : 'No se pudo registrar tu apoyo ciudadano.';
-      showToast(msg, 'error');
+      if (err instanceof ApiRequestError && (err.status === 401 || err.code === 'AUTH_REQUIRED')) {
+        promptAuth();
+      } else {
+        const msg =
+          err instanceof ApiRequestError ? err.message : 'No se pudo registrar tu apoyo.';
+        showToast(msg, 'error');
+      }
     } finally {
       setSubmitting(false);
     }
   };
+
+  const authPromptPopover = showAuthPrompt && (
+    <div
+      onClick={(e) => e.stopPropagation()}
+      className="absolute left-0 top-full mt-2 z-30 w-64 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 shadow-xl space-y-2.5 text-left"
+    >
+      <div className="flex items-start justify-between gap-2">
+        <p className="text-[11px] font-semibold text-slate-700 dark:text-slate-200 leading-snug">
+          Inicia sesión con tu cuenta para apoyar con tu corazón:
+        </p>
+        <button
+          type="button"
+          onClick={() => setShowAuthPrompt(false)}
+          aria-label="Cerrar aviso"
+          className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+        >
+          <X className="h-3.5 w-3.5" />
+        </button>
+      </div>
+      <div className="flex flex-col gap-1.5">
+        {onOpenCitizenAuth && (
+          <button
+            type="button"
+            onClick={() => {
+              setShowAuthPrompt(false);
+              onOpenCitizenAuth('login');
+            }}
+            className="min-h-[36px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3 py-1.5 text-[11px] font-bold text-white cursor-pointer"
+          >
+            <UserCheck className="h-3.5 w-3.5" />
+            Ingresar como Ciudadano
+          </button>
+        )}
+        {onOpenAuth && (
+          <button
+            type="button"
+            onClick={() => {
+              setShowAuthPrompt(false);
+              onOpenAuth();
+            }}
+            className="min-h-[36px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 px-3 py-1.5 text-[11px] font-semibold text-slate-800 dark:text-slate-100 cursor-pointer"
+          >
+            <Lock className="h-3.5 w-3.5" />
+            Acceso Consejeros
+          </button>
+        )}
+      </div>
+    </div>
+  );
 
   if (variant === 'full') {
     return (
@@ -99,11 +189,17 @@ export function HeartSupportButton({
             isSelf
               ? `Apoyo ciudadano recibido: ${optimisticCount}`
               : optimisticHearted
-                ? `Quitar corazón de apoyo a ${councilorName}. Total actual: ${optimisticCount}`
-                : `Enviar corazón de apoyo a ${councilorName}. Total actual: ${optimisticCount}`
+                ? `Quitar corazón de apoyo a ${targetName}. Total actual: ${optimisticCount}`
+                : `Enviar corazón de apoyo a ${targetName}. Total actual: ${optimisticCount}`
           }
-          title={isSelf ? 'Tu perfil público' : optimisticHearted ? 'Quitar tu corazón' : 'Apoyar gestión'}
-          className={`relative inline-flex items-center gap-2 rounded-2xl px-4 py-2.5 text-xs font-bold transition-all cursor-pointer disabled:opacity-65 disabled:cursor-not-allowed ${
+          title={
+            isSelf
+              ? 'Tu perfil público'
+              : optimisticHearted
+                ? 'Quitar tu corazón'
+                : 'Apoyar con corazón'
+          }
+          className={`relative min-h-[40px] inline-flex items-center gap-2 rounded-2xl px-4 py-2 text-xs font-bold transition-all cursor-pointer disabled:opacity-65 disabled:cursor-not-allowed ${
             optimisticHearted
               ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-700/80 shadow-sm'
               : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:border-rose-300 dark:hover:border-rose-700 hover:text-rose-600 dark:hover:text-rose-300'
@@ -160,6 +256,8 @@ export function HeartSupportButton({
             </div>
           )}
         </AnimatePresence>
+
+        {authPromptPopover}
       </div>
     );
   }
@@ -175,8 +273,8 @@ export function HeartSupportButton({
           isSelf
             ? `Apoyos ciudadanos: ${optimisticCount}`
             : optimisticHearted
-              ? `Ya diste tu corazón a ${councilorName} (${optimisticCount})`
-              : `Dar corazón de apoyo a ${councilorName} (${optimisticCount})`
+              ? `Ya diste tu corazón a ${targetName} (${optimisticCount})`
+              : `Dar corazón de apoyo a ${targetName} (${optimisticCount})`
         }
         title={
           isSelf
@@ -227,6 +325,58 @@ export function HeartSupportButton({
           </div>
         )}
       </AnimatePresence>
+
+      {authPromptPopover}
     </div>
+  );
+}
+
+export function HeartSupportButton({
+  councilorUid,
+  councilorName,
+  count,
+  hearted,
+  isSelf = false,
+  canInteract = true,
+  variant = 'compact',
+  onToggleResult,
+  onOpenCitizenAuth,
+  onOpenAuth,
+  onRequireAuth,
+}: {
+  councilorUid: string;
+  councilorName: string;
+  count: number;
+  hearted: boolean;
+  isSelf?: boolean;
+  canInteract?: boolean;
+  variant?: 'compact' | 'full';
+  onToggleResult?: (res: HeartToggleResponse) => void;
+  onOpenCitizenAuth?: (mode: 'login' | 'register') => void;
+  onOpenAuth?: () => void;
+  onRequireAuth?: () => void;
+}) {
+  return (
+    <HeartButton
+      targetType="councilor"
+      targetId={councilorUid}
+      targetName={councilorName}
+      count={count}
+      hearted={hearted}
+      isSelf={isSelf}
+      canInteract={canInteract}
+      variant={variant}
+      onOpenCitizenAuth={onOpenCitizenAuth}
+      onOpenAuth={onOpenAuth}
+      onRequireAuth={onRequireAuth}
+      onToggleResult={(res) =>
+        onToggleResult?.({
+          ok: true,
+          councilorUid: res.targetId,
+          hearted: res.hearted,
+          count: res.count,
+        })
+      }
+    />
   );
 }

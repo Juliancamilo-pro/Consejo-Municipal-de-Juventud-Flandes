@@ -1,9 +1,10 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { Loader2, MessageCircle } from 'lucide-react';
+import { Calendar, FileText, FolderKanban, Loader2, MessageCircle } from 'lucide-react';
 import { apiRequest } from '../../lib/apiClient';
 import type {
   ChatAttachment,
   Commission,
+  PrivateModule,
   PublicCouncilor,
   RoleLabel,
 } from '../../types/cmj';
@@ -30,6 +31,8 @@ export function ChatModule({
   initialRoomId,
   onClearInitialRoom,
   onUnreadTotalChange,
+  onNavigateModule,
+  onOpenCommission,
 }: {
   uid: string;
   roleLabel?: RoleLabel;
@@ -39,6 +42,8 @@ export function ChatModule({
   initialRoomId?: string | null;
   onClearInitialRoom?: () => void;
   onUnreadTotalChange?: (total: number) => void;
+  onNavigateModule?: (mod: PrivateModule) => void;
+  onOpenCommission?: (commissionId: string) => void;
 }) {
   const { showToast } = useToast();
   const isLeadership = ['Presidente', 'Vicepresidente', 'Secretario'].includes(roleLabel);
@@ -200,7 +205,44 @@ export function ChatModule({
       {/* Área central */}
       {chat.selectedRoom ? (
         <div className="flex-1 flex min-w-0 h-full">
-          <div className={`${chat.infoOpen ? 'hidden lg:flex' : 'flex'} flex-1 min-w-0 h-full`}>
+          <div className={`${chat.infoOpen ? 'hidden lg:flex' : 'flex'} flex-col flex-1 min-w-0 h-full`}>
+            {chat.selectedRoom.type === 'commission' && chat.selectedRoom.commissionId && (onOpenCommission || onNavigateModule) && (
+              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-b border-[var(--cmj-border)] bg-emerald-50/60 dark:bg-emerald-950/25 text-xs shrink-0">
+                <span className="font-semibold text-emerald-800 dark:text-emerald-300 truncate">
+                  Sala oficial de comisión · Espacio conectado
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {onOpenCommission && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenCommission(chat.selectedRoom!.commissionId!)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100/70 dark:hover:bg-emerald-900/40 cursor-pointer"
+                    >
+                      <FolderKanban className="h-3 w-3" /> Ir a Comisión
+                    </button>
+                  )}
+                  {onNavigateModule && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => onNavigateModule('agenda')}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                      >
+                        <Calendar className="h-3 w-3" /> Agenda
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onNavigateModule('documentos')}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                      >
+                        <FileText className="h-3 w-3" /> Documentos
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
+            <div className="flex-1 flex min-h-0">
             <ConversationView
               room={chat.selectedRoom}
               rooms={chat.rooms}
@@ -273,6 +315,7 @@ export function ChatModule({
               onUpdateCaseStatus={chat.handleUpdateCaseStatus}
               onReassignCase={chat.handleReassignCase}
             />
+            </div>
           </div>
 
           {chat.infoOpen && (

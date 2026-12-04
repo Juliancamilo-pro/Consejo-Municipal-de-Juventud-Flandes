@@ -16,6 +16,7 @@ import type {
   ActaTemplateType,
   AttendanceChannel,
   AttendanceStatus,
+  AuditDiffSnapshot,
   CertificateMetrics,
   ChatAttachment,
   ChatContactData,
@@ -51,6 +52,7 @@ export const users = pgTable('users', {
   roleLabel: text('role_label').notNull().default('Consejero'),
   commissionId: text('commission_id').notNull().default(''),
   active: boolean('active').notNull().default(true),
+  suspensionReason: text('suspension_reason').notNull().default(''),
   verificado: boolean('verificado').notNull().default(false),
   verificadoAt: text('verificado_at').notNull().default(''),
   cargoDeclarado: text('cargo_declarado').notNull().default(''),
@@ -132,6 +134,7 @@ export const publicCouncilors = pgTable('public_councilors', {
   instagram: text('instagram').notNull().default(''),
   facebook: text('facebook').notNull().default(''),
   active: boolean('active').notNull().default(true),
+  suspensionReason: text('suspension_reason').notNull().default(''),
   verificado: boolean('verificado').notNull().default(false),
   verificadoAt: text('verificado_at').notNull().default(''),
   cargoDeclarado: text('cargo_declarado').notNull().default(''),
@@ -182,6 +185,7 @@ export const newsEvents = pgTable('news_events', {
   storagePath: text('storage_path').notNull().default(''),
   commissionId: text('commission_id').notNull(),
   eventDate: text('event_date').notNull().default(''),
+  publishAt: text('publish_at').notNull().default(''),
   location: text('location').notNull().default(''),
   authorUid: text('author_uid').notNull(),
   authorName: text('author_name').notNull(),
@@ -210,6 +214,7 @@ export const galleryItems = pgTable('gallery_items', {
   id: text('id').primaryKey(),
   title: text('title').notNull(),
   description: text('description').notNull().default(''),
+  altText: text('alt_text').notNull().default(''),
   mediaType: text('media_type').notNull().default('image'),
   videoSource: text('video_source').notNull().default('upload'),
   url: text('url').notNull(),
@@ -443,6 +448,7 @@ export const actas = pgTable('actas', {
   publicPublishAt: text('public_publish_at').notNull().default(''),
   publicPublishedAt: text('public_published_at').notNull().default(''),
   redactSensitive: boolean('redact_sensitive').notNull().default(false),
+  allowComments: boolean('allow_comments').notNull().default(true),
   scannedPdfUrl: text('scanned_pdf_url').notNull().default(''),
   scannedPdfName: text('scanned_pdf_name').notNull().default(''),
   aiGeneratedSections: jsonb('ai_generated_sections').$type<string[]>().notNull().default([]),
@@ -624,6 +630,10 @@ export const auditLogs = pgTable('audit_logs', {
   action: text('action').notNull(),
   module: text('module').notNull(),
   targetTitle: text('target_title').notNull(),
+  severity: text('severity').notNull().default('info'),
+  diffJson: jsonb('diff_json').$type<AuditDiffSnapshot | null>().default(null),
+  prevHash: text('prev_hash').notNull().default(''),
+  entryHash: text('entry_hash').notNull().default(''),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
@@ -1457,4 +1467,120 @@ export const issuedLetters = pgTable(
   },
   (table) => [index('issued_letters_year_idx').on(table.year, table.createdAt)]
 );
+
+export const agendaEvents = pgTable(
+  'agenda_events',
+  {
+    id: text('id').primaryKey(),
+    title: text('title').notNull(),
+    description: text('description').notNull().default(''),
+    eventType: text('event_type').notNull().default('actividad'),
+    dateIso: text('date_iso').notNull(),
+    startTime: text('start_time').notNull().default('09:00'),
+    endTime: text('end_time').notNull().default('11:00'),
+    location: text('location').notNull().default(''),
+    commissionId: text('commission_id').notNull().default(''),
+    linkedSessionId: text('linked_session_id').notNull().default(''),
+    linkedActaId: text('linked_acta_id').notNull().default(''),
+    reminderMinutes: integer('reminder_minutes').notNull().default(60),
+    colorHex: text('color_hex').notNull().default('#047857'),
+    createdByUid: text('created_by_uid').notNull(),
+    createdByName: text('created_by_name').notNull().default(''),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [index('agenda_events_date_idx').on(table.dateIso, table.commissionId)]
+);
+
+export const agendaRsvps = pgTable(
+  'agenda_rsvps',
+  {
+    id: text('id').primaryKey(),
+    eventId: text('event_id').notNull(),
+    userUid: text('user_uid').notNull(),
+    userName: text('user_name').notNull(),
+    roleLabel: text('role_label').notNull().default('Consejero'),
+    status: text('status').notNull().default('asistire'),
+    note: text('note').notNull().default(''),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('agenda_rsvps_event_user_uidx').on(table.eventId, table.userUid),
+    index('agenda_rsvps_event_idx').on(table.eventId),
+  ]
+);
+
+export const actaViews = pgTable(
+  'acta_views',
+  {
+    id: text('id').primaryKey(),
+    actaId: text('acta_id').notNull(),
+    viewerKey: text('viewer_key').notNull(),
+    actorType: text('actor_type').notNull().default('anonymous'),
+    dayKey: text('day_key').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('acta_views_unique_day_uidx').on(table.actaId, table.viewerKey, table.dayKey),
+    index('acta_views_acta_day_idx').on(table.actaId, table.dayKey),
+  ]
+);
+
+export const actaHearts = pgTable(
+  'acta_hearts',
+  {
+    id: text('id').primaryKey(),
+    actaId: text('acta_id').notNull(),
+    voterKey: text('voter_key').notNull(),
+    actorType: text('actor_type').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('acta_hearts_unique_uidx').on(table.actaId, table.voterKey),
+    index('acta_hearts_acta_idx').on(table.actaId),
+  ]
+);
+
+export const actaComments = pgTable(
+  'acta_comments',
+  {
+    id: text('id').primaryKey(),
+    actaId: text('acta_id').notNull(),
+    parentId: text('parent_id').notNull().default(''),
+    authorType: text('author_type').notNull(),
+    authorUid: text('author_uid').notNull(),
+    authorName: text('author_name').notNull(),
+    authorRoleBadge: text('author_role_badge').notNull(),
+    body: text('body').notNull(),
+    status: text('status').notNull().default('visible'),
+    editedAt: text('edited_at').notNull().default(''),
+    reportsCount: integer('reports_count').notNull().default(0),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [index('acta_comments_acta_status_idx').on(table.actaId, table.status, table.createdAt)]
+);
+
+export const actaCommentReports = pgTable(
+  'acta_comment_reports',
+  {
+    id: text('id').primaryKey(),
+    commentId: text('comment_id').notNull(),
+    actaId: text('acta_id').notNull(),
+    reporterType: text('reporter_type').notNull(),
+    reporterUid: text('reporter_uid').notNull(),
+    reporterName: text('reporter_name').notNull(),
+    reason: text('reason').notNull(),
+    status: text('status').notNull().default('pendiente'),
+    reviewedByUid: text('reviewed_by_uid').notNull().default(''),
+    reviewedByName: text('reviewed_by_name').notNull().default(''),
+    reviewedAt: text('reviewed_at').notNull().default(''),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('acta_comment_reports_unique_uidx').on(table.commentId, table.reporterType, table.reporterUid),
+    index('acta_comment_reports_status_idx').on(table.status, table.createdAt),
+  ]
+);
+
 

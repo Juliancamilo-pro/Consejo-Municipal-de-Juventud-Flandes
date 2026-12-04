@@ -1,5 +1,5 @@
 import { apiRequest } from '../../lib/apiClient';
-import type { RoleLabel } from '../../types/cmj';
+import type { AuditDiffSnapshot, AuditSeverity, RoleLabel } from '../../types/cmj';
 
 export async function recordAudit(params: {
   uid: string;
@@ -8,6 +8,8 @@ export async function recordAudit(params: {
   action: string;
   module: string;
   targetTitle: string;
+  severity?: AuditSeverity;
+  diffJson?: AuditDiffSnapshot;
 }): Promise<void> {
   try {
     await apiRequest('/api/audit', {
@@ -16,6 +18,8 @@ export async function recordAudit(params: {
         action: params.action.slice(0, 180),
         module: params.module.slice(0, 80),
         targetTitle: params.targetTitle.slice(0, 180),
+        severity: params.severity || 'info',
+        diffJson: params.diffJson || undefined,
       },
       skipRefresh: true,
     });

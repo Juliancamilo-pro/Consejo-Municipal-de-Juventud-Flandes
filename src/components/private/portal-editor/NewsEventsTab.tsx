@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { CheckCircle2, Edit3, Newspaper, Plus, Save, Trash2 } from 'lucide-react';
-import { ApiRequestError, apiRequest } from '../../../lib/apiClient';
+import { CalendarClock, CheckCircle2, Edit3, Newspaper, Plus, Save, Trash2 } from 'lucide-react';
+import { ApiRequestError, apiRequest, triggerPortalRefresh } from '../../../lib/apiClient';
 import { FESTIVE_THEMES } from '../../../lib/festiveThemes';
 import { deleteStorageFile } from '../../../lib/storageUtils';
 import { useUnsavedChangesGuard } from '../../../lib/unsavedChanges';
@@ -11,6 +11,15 @@ import { EmptyState } from '../../ui/AnimatedPrimitives';
 import { ConfirmDialog, DataToolbar, PaginationBar } from '../../ui/DataTableUI';
 import { recordAudit } from '../auditHelper';
 import { PermissionDeniedBanner, usePermissions } from '../PermissionGate';
+
+type NewsStatusValue = 'borrador' | 'revision' | 'pendiente' | 'publicado';
+
+const NEWS_STATUS_LABELS: Record<NewsStatusValue, string> = {
+  borrador: 'Borrador',
+  revision: 'En revisión',
+  pendiente: 'Pendiente de aprobación',
+  publicado: 'Publicado',
+};
 
 export function NewsEventsTab({
   uid,
@@ -40,7 +49,11 @@ export function NewsEventsTab({
   const [newsContent, setNewsContent] = useState('');
   const [newsComm, setNewsComm] = useState('');
   const [newsDate, setNewsDate] = useState('');
+  const [newsPublishAt, setNewsPublishAt] = useState('');
   const [newsLocation, setNewsLocation] = useState('');
+  const [newsStatus, setNewsStatus] = useState<NewsStatusValue>(
+    canPublishNews ? 'publicado' : 'pendiente'
+  );
   const [newsCoverUrl, setNewsCoverUrl] = useState('');
   const [newsStoragePath, setNewsStoragePath] = useState('');
   const [newsThemeTags, setNewsThemeTags] = useState<string[]>([]);
@@ -48,6 +61,7 @@ export function NewsEventsTab({
   // Filtros y paginación
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<'todos' | 'noticia' | 'evento'>('todos');
+  const [statusFilter, setStatusFilter] = useState<'todos' | NewsStatusValue>('todos');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(8);
 
@@ -59,10 +73,9 @@ export function NewsEventsTab({
   const [editNewsContent, setEditNewsContent] = useState('');
   const [editNewsComm, setEditNewsComm] = useState('');
   const [editNewsDate, setEditNewsDate] = useState('');
+  const [editNewsPublishAt, setEditNewsPublishAt] = useState('');
   const [editNewsLocation, setEditNewsLocation] = useState('');
-  const [editNewsStatus, setEditNewsStatus] = useState<'borrador' | 'pendiente' | 'publicado'>(
-    'publicado'
-  );
+  const [editNewsStatus, setEditNewsStatus] = useState<NewsStatusValue>('publicado');
   const [editNewsCoverUrl, setEditNewsCoverUrl] = useState('');
   const [editNewsStoragePath, setEditNewsStoragePath] = useState('');
   const [editNewsThemeTags, setEditNewsThemeTags] = useState<string[]>([]);
@@ -75,7 +88,6 @@ export function NewsEventsTab({
   const toggleThemeTag = (list: string[], id: string) =>
     list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
 
-  // Eliminar
   const [deleteTarget, setDeleteTarget] = useState<NewsEvent | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -90,6 +102,7 @@ export function NewsEventsTab({
     const q = search.trim().toLowerCase();
     return newsEvents.filter((n) => {
       if (typeFilter !== 'todos' && n.type !== typeFilter) return false;
+      if (statusFilter !== 'todos' && n.status !== statusFilter) return false;
       if (!q) return true;
       return (
         n.title.toLowerCase().includes(q) ||
@@ -97,7 +110,7 @@ export function NewsEventsTab({
         (n.location || '').toLowerCase().includes(q)
       );
     });
-  }, [newsEvents, search, typeFilter]);
+  }, [newsEvents, search, typeFilter, statusFilter]);
 
   const paginated = useMemo(() => {
     const start = (page - 1) * pageSize;
@@ -107,6 +120,11 @@ export function NewsEventsTab({
   const handleCreateNews = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newsTitle.trim() || !newsSummary.trim() || !newsContent.trim()) return;
+    const requestedStatus: NewsStatusValue = canPublishNews
+      ? newsStatus
+      : newsStatus === 'borrador' || newsStatus === 'revision'
+      ? newsStatus
+      : 'pendiente';
     try {
       await apiRequest('/api/news', {
         method: 'POST',
@@ -119,16 +137,17 @@ export function NewsEventsTab({
           storagePath: newsStoragePath,
           commissionId: newsComm,
           eventDate: newsDate,
+          publishAt: newsPublishAt.trim(),
           location: newsLocation.trim(),
           themeTags: newsThemeTags,
-          status: canPublishNews ? 'publicado' : 'pendiente',
+          status: requestedStatus,
         },
       });
       await recordAudit({
         uid,
         actorName,
         actorRoleLabel,
-        action: `Creó ${newsType}`,
+        action: `Creó ${newsType} (${requestedStatus})`,
         module: 'Noticias y Eventos',
         targetTitle: newsTitle.trim(),
       });
@@ -136,15 +155,19 @@ export function NewsEventsTab({
       setNewsSummary('');
       setNewsContent('');
       setNewsDate('');
+      setNewsPublishAt('');
       setNewsLocation('');
       setNewsCoverUrl('');
       setNewsStoragePath('');
       setNewsThemeTags([]);
       setShowCreateForm(false);
+      triggerPortalRefresh();
       showToast(
-        canPublishNews
-          ? 'Publicado en el portal ciudadano'
-          : 'Enviado a revisión de Presidencia/Secretaría',
+        requestedStatus === 'publicado'
+          ? newsPublishAt
+            ? 'Publicación programada en el portal ciudadano'
+            : 'Publicado en el portal ciudadano'
+          : 'Publicación guardada en flujo editorial',
         'success'
       );
     } catch (err) {
@@ -162,6 +185,7 @@ export function NewsEventsTab({
     setEditNewsContent(n.content);
     setEditNewsComm(n.commissionId || '');
     setEditNewsDate(n.eventDate || '');
+    setEditNewsPublishAt(n.publishAt || '');
     setEditNewsLocation(n.location || '');
     setEditNewsStatus(n.status);
     setEditNewsCoverUrl(n.coverUrl || '');
@@ -181,11 +205,14 @@ export function NewsEventsTab({
           content: editNewsContent.trim(),
           commissionId: editNewsComm,
           eventDate: editNewsDate,
+          publishAt: editNewsPublishAt.trim(),
           location: editNewsLocation.trim(),
           coverUrl: editNewsCoverUrl,
           storagePath: editNewsStoragePath,
           themeTags: editNewsThemeTags,
-          ...(canPublishNews ? { status: editNewsStatus } : {}),
+          ...(canPublishNews || editNewsStatus !== 'publicado'
+            ? { status: editNewsStatus }
+            : {}),
         },
       });
       await recordAudit({
@@ -197,6 +224,7 @@ export function NewsEventsTab({
         targetTitle: editNewsTitle.trim(),
       });
       setEditingNewsId(null);
+      triggerPortalRefresh();
       showToast('Publicación actualizada', 'success');
     } catch (err) {
       const msg =
@@ -213,6 +241,7 @@ export function NewsEventsTab({
       await apiRequest(`/api/news/${encodeURIComponent(deleteTarget.id)}`, {
         method: 'DELETE',
       });
+      triggerPortalRefresh();
       showToast('Publicación y archivo eliminados', 'info');
       setDeleteTarget(null);
     } catch (err) {
@@ -232,14 +261,14 @@ export function NewsEventsTab({
             Noticias y Eventos Públicos ({newsEvents.length})
           </h3>
           <p className="text-xs text-slate-500">
-            Redacta noticias institucionales o agenda eventos juveniles visibles en el portal público.
+            Flujo editorial completo (borrador, revisión, aprobación y publicación programada).
           </p>
         </div>
         {canCreateNews || canProposeNews ? (
           <button
             type="button"
             onClick={() => setShowCreateForm((v) => !v)}
-            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800 cursor-pointer whitespace-nowrap"
+            className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800 cursor-pointer whitespace-nowrap"
           >
             <Plus className="h-4 w-4" />
             {showCreateForm ? 'Cerrar formulario' : 'Nueva publicación'}
@@ -253,7 +282,7 @@ export function NewsEventsTab({
         <PermissionDeniedBanner
           permission="noticias.publicar"
           compact
-          customText="Las noticias nuevas quedan en estado pendiente hasta su publicación oficial."
+          customText="Puedes guardar en borrador, enviar a revisión o dejar pendiente hasta aprobación de Presidencia o Secretaría."
         />
       )}
 
@@ -262,7 +291,7 @@ export function NewsEventsTab({
           onSubmit={handleCreateNews}
           className="rounded-2xl border border-emerald-200 dark:border-emerald-900/50 bg-emerald-50/30 dark:bg-slate-950 p-4 space-y-3"
         >
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
             <input
               type="text"
               required
@@ -274,13 +303,24 @@ export function NewsEventsTab({
             <select
               value={newsType}
               onChange={(e) => setNewsType(e.target.value as 'noticia' | 'evento')}
-              className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
+              className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
             >
               <option value="noticia">Noticia</option>
               <option value="evento">Evento</option>
             </select>
+            <select
+              value={newsStatus}
+              onChange={(e) => setNewsStatus(e.target.value as NewsStatusValue)}
+              aria-label="Estado editorial"
+              className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
+            >
+              {canPublishNews && <option value="publicado">Publicado</option>}
+              <option value="pendiente">Pendiente</option>
+              <option value="revision">En revisión</option>
+              <option value="borrador">Borrador</option>
+            </select>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
             <select
               value={newsComm}
               onChange={(e) => setNewsComm(e.target.value)}
@@ -293,18 +333,34 @@ export function NewsEventsTab({
                 </option>
               ))}
             </select>
-            <input
-              type="date"
-              value={newsDate}
-              onChange={(e) => setNewsDate(e.target.value)}
-              className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
-            />
+            <div>
+              <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                Fecha del evento (opcional)
+              </label>
+              <input
+                type="date"
+                value={newsDate}
+                onChange={(e) => setNewsDate(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                Publicar desde (programar)
+              </label>
+              <input
+                type="datetime-local"
+                value={newsPublishAt}
+                onChange={(e) => setNewsPublishAt(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs"
+              />
+            </div>
             <input
               type="text"
               value={newsLocation}
               onChange={(e) => setNewsLocation(e.target.value)}
               placeholder="Lugar (opcional)"
-              className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
+              className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs self-end"
             />
           </div>
           <input
@@ -362,7 +418,9 @@ export function NewsEventsTab({
             type="submit"
             className="min-h-[40px] rounded-xl bg-[var(--cmj-accent)] px-5 py-2.5 text-xs font-semibold text-[var(--cmj-accent-contrast)] hover:bg-[var(--cmj-accent-strong)] cursor-pointer whitespace-nowrap"
           >
-            {canPublishNews ? 'Publicar ahora' : 'Enviar para aprobación'}
+            {newsStatus === 'publicado' && canPublishNews
+              ? 'Publicar / Programar'
+              : 'Guardar publicación'}
           </button>
         </form>
       )}
@@ -387,6 +445,21 @@ export function NewsEventsTab({
           <option value="todos">Noticias y Eventos</option>
           <option value="noticia">Solo Noticias</option>
           <option value="evento">Solo Eventos</option>
+        </select>
+        <select
+          aria-label="Filtrar por estado"
+          value={statusFilter}
+          onChange={(e) => {
+            setStatusFilter(e.target.value as typeof statusFilter);
+            setPage(1);
+          }}
+          className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs"
+        >
+          <option value="todos">Todos los estados</option>
+          <option value="publicado">Publicado</option>
+          <option value="pendiente">Pendiente</option>
+          <option value="revision">En revisión</option>
+          <option value="borrador">Borrador</option>
         </select>
       </DataToolbar>
 
@@ -439,16 +512,24 @@ export function NewsEventsTab({
                         type="date"
                         value={editNewsDate}
                         onChange={(e) => setEditNewsDate(e.target.value)}
+                        aria-label="Fecha del evento"
                         className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
                       />
                       <input
-                        type="text"
-                        value={editNewsLocation}
-                        onChange={(e) => setEditNewsLocation(e.target.value)}
-                        placeholder="Lugar"
+                        type="datetime-local"
+                        value={editNewsPublishAt}
+                        onChange={(e) => setEditNewsPublishAt(e.target.value)}
+                        aria-label="Programar publicación"
                         className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
                       />
                     </div>
+                    <input
+                      type="text"
+                      value={editNewsLocation}
+                      onChange={(e) => setEditNewsLocation(e.target.value)}
+                      placeholder="Lugar"
+                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs"
+                    />
                     <input
                       type="text"
                       value={editNewsSummary}
@@ -491,21 +572,16 @@ export function NewsEventsTab({
                     </div>
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
-                        {canPublishNews && (
-                          <select
-                            value={editNewsStatus}
-                            onChange={(e) =>
-                              setEditNewsStatus(
-                                e.target.value as 'borrador' | 'pendiente' | 'publicado'
-                              )
-                            }
-                            className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs"
-                          >
-                            <option value="publicado">Publicado</option>
-                            <option value="pendiente">Pendiente</option>
-                            <option value="borrador">Borrador</option>
-                          </select>
-                        )}
+                        <select
+                          value={editNewsStatus}
+                          onChange={(e) => setEditNewsStatus(e.target.value as NewsStatusValue)}
+                          className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs"
+                        >
+                          {canPublishNews && <option value="publicado">Publicado</option>}
+                          <option value="pendiente">Pendiente</option>
+                          <option value="revision">En revisión</option>
+                          <option value="borrador">Borrador</option>
+                        </select>
                         {editNewsCoverUrl && (
                           <button
                             type="button"
@@ -523,14 +599,14 @@ export function NewsEventsTab({
                         <button
                           type="button"
                           onClick={() => setEditingNewsId(null)}
-                          className="rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1 font-semibold cursor-pointer"
+                          className="min-h-[36px] rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1 font-semibold cursor-pointer"
                         >
                           Cancelar
                         </button>
                         <button
                           type="button"
                           onClick={() => handleSaveEditNews(n)}
-                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-3 py-1 font-semibold text-white cursor-pointer"
+                          className="min-h-[36px] inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-3 py-1 font-semibold text-white cursor-pointer"
                         >
                           <Save className="h-3.5 w-3.5" /> Guardar cambios
                         </button>
@@ -539,12 +615,33 @@ export function NewsEventsTab({
                   </div>
                 ) : (
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div>
-                      <span className="font-bold uppercase text-emerald-700 dark:text-emerald-400">
-                        {n.type} · {n.status}
-                        {n.eventDate ? ` · ${n.eventDate}` : ''}
-                      </span>
-                      <p className="text-sm font-bold text-slate-900 dark:text-white">{n.title}</p>
+                    <div className="space-y-0.5 min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-400">
+                        <span>{n.type}</span>
+                        <span className="text-slate-300 dark:text-slate-700">·</span>
+                        <span>{NEWS_STATUS_LABELS[n.status] || n.status}</span>
+                        {n.eventDate && (
+                          <>
+                            <span className="text-slate-300 dark:text-slate-700">·</span>
+                            <span className="font-mono-num">{n.eventDate}</span>
+                          </>
+                        )}
+                        {n.publishAt && (
+                          <>
+                            <span className="text-slate-300 dark:text-slate-700">·</span>
+                            <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-400 font-mono-num">
+                              <CalendarClock className="h-3 w-3" />
+                              Programada {n.publishAt.replace('T', ' ')}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                      <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                        {n.title}
+                      </p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-1">
+                        {n.summary}
+                      </p>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
                       {canPublishNews && n.status !== 'publicado' && (
@@ -554,15 +651,20 @@ export function NewsEventsTab({
                             apiRequest(`/api/news/${encodeURIComponent(n.id)}`, {
                               method: 'PATCH',
                               body: { status: 'publicado' },
-                            }).catch((err) => {
-                              const msg =
-                                err instanceof ApiRequestError
-                                  ? err.message
-                                  : 'No se pudo aprobar';
-                              showToast(msg, 'error');
                             })
+                              .then(() => {
+                                triggerPortalRefresh();
+                                showToast('Publicación aprobada', 'success');
+                              })
+                              .catch((err) => {
+                                const msg =
+                                  err instanceof ApiRequestError
+                                    ? err.message
+                                    : 'No se pudo aprobar';
+                                showToast(msg, 'error');
+                              })
                           }
-                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-2.5 py-1 text-white font-semibold cursor-pointer"
+                          className="min-h-[36px] inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-2.5 py-1 text-white font-semibold cursor-pointer"
                         >
                           <CheckCircle2 className="h-3.5 w-3.5" /> Aprobar
                         </button>
@@ -573,7 +675,7 @@ export function NewsEventsTab({
                           onClick={() => startEditNews(n)}
                           title="Editar publicación"
                           aria-label="Editar publicación"
-                          className="rounded-lg border border-slate-200 dark:border-slate-700 p-1.5 hover:border-emerald-600 cursor-pointer"
+                          className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 p-1.5 hover:border-emerald-600 cursor-pointer"
                         >
                           <Edit3 className="h-3.5 w-3.5" />
                         </button>
@@ -583,7 +685,7 @@ export function NewsEventsTab({
                           type="button"
                           onClick={() => setDeleteTarget(n)}
                           aria-label="Eliminar publicación"
-                          className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                          className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>

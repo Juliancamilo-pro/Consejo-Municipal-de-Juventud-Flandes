@@ -6,6 +6,9 @@ import { hasPermission, isGrantActive } from '../../lib/permissions';
 import { formatBogotaDateTime, requiresCommissionForRole } from '../../lib/roleTerms';
 import { useBusyActivityGuard } from '../../lib/unsavedChanges';
 import type {
+  ActaEngagementSummary,
+  AgendaEventItem,
+  AgendaRsvpEntry,
   AttendanceHistoryEntry,
   AttendanceRecord,
   AuditLog,
@@ -53,6 +56,7 @@ import { ModuleErrorBoundary } from '../ErrorBoundary';
 import { OfflineIndicator } from '../PWAInstallButton';
 import { SkeletonBlock } from '../ui/AnimatedPrimitives';
 import { CustomizableDashboard } from './CustomizableDashboard';
+import type { AgendaPrefill } from './AgendaCalendarModule';
 import { PermissionProvider, type PermissionRequestPrefill } from './PermissionGate';
 import { GlobalSearchModal, type GlobalSearchHit } from './layout/GlobalSearchModal';
 import { MyProfileModal } from './layout/MyProfileModal';
@@ -143,6 +147,9 @@ export function PrivatePortal({
   documents,
   documentShares = [],
   actas = [],
+  actaEngagementMap: _actaEngagementMap = {},
+  agendaEvents = [],
+  agendaRsvps = [],
   callsSurveys,
   contactMessages,
   sessions,
@@ -195,6 +202,9 @@ export function PrivatePortal({
   documents: PortalDocument[];
   documentShares?: DocumentShareLink[];
   actas?: PortalActa[];
+  actaEngagementMap?: Record<string, ActaEngagementSummary>;
+  agendaEvents?: AgendaEventItem[];
+  agendaRsvps?: AgendaRsvpEntry[];
   callsSurveys: CallOrSurvey[];
   contactMessages: ContactMessage[];
   sessions: CouncilSession[];
@@ -247,6 +257,8 @@ export function PrivatePortal({
   const [permissionPrefill, setPermissionPrefill] = useState<PermissionRequestPrefill | null>(null);
   const [letterPrefill, setLetterPrefill] = useState<LetterComposerPrefill | null>(null);
   const [documentsPrefill, setDocumentsPrefill] = useState<DocumentsFilterPrefill | null>(null);
+  const [agendaPrefill, setAgendaPrefill] = useState<AgendaPrefill | null>(null);
+  const [preselectedCommissionId, setPreselectedCommissionId] = useState<string | null>(null);
 
   useEffect(() => {
     setLiveChatUnread(chatUnreadTotal);
@@ -413,6 +425,29 @@ export function PrivatePortal({
 
   const handleClearInitialRoom = useCallback(() => {
     setChatTargetRoomId(null);
+  }, []);
+
+  const handleScheduleAgenda = useCallback((prefill: AgendaPrefill) => {
+    setAgendaPrefill(prefill);
+    setActiveModule('agenda');
+  }, []);
+
+  const handleClearAgendaPrefill = useCallback(() => {
+    setAgendaPrefill(null);
+  }, []);
+
+  const handleOpenChatRoom = useCallback((roomId: string) => {
+    setChatTargetRoomId(roomId);
+    setActiveModule('chat');
+  }, []);
+
+  const handleOpenCommissionModule = useCallback((cid: string) => {
+    setPreselectedCommissionId(cid);
+    setActiveModule('comisiones');
+  }, []);
+
+  const handleClearPreselectedCommission = useCallback(() => {
+    setPreselectedCommissionId(null);
   }, []);
 
   const handleChatUnreadChange = useCallback((unread: number) => {
@@ -678,6 +713,22 @@ export function PrivatePortal({
       });
     }
 
+    const upcomingUnconfirmed = agendaEvents.filter((ev) => {
+      const startMs = Date.parse(`${ev.dateIso}T${ev.startTime || '09:00'}:00`);
+      const diff = startMs - Date.now();
+      const in48h = diff > 0 && diff <= 48 * 3600 * 1000;
+      const hasRsvp = agendaRsvps.some((r) => r.eventId === ev.id && r.userUid === uid);
+      return in48h && !hasRsvp;
+    });
+    if (upcomingUnconfirmed.length > 0) {
+      list.push({
+        id: 'agenda-unconfirmed-48h',
+        title: `${upcomingUnconfirmed.length} evento(s) próximo(s) sin confirmar asistencia`,
+        detail: `${upcomingUnconfirmed[0].title} (${upcomingUnconfirmed[0].dateIso})`,
+        module: 'agenda',
+      });
+    }
+
     return list;
   }, [
     portalNotifications,
@@ -697,6 +748,8 @@ export function PrivatePortal({
     roleTerms,
     internalAnnouncements,
     unverifiedUsersCount,
+    agendaEvents,
+    agendaRsvps,
   ]);
 
   const searchHits = useMemo<GlobalSearchHit[]>(() => {
@@ -983,6 +1036,24 @@ export function PrivatePortal({
       });
     }
 
+    agendaEvents.forEach((ev) => {
+      if (
+        !q ||
+        ev.title.toLowerCase().includes(q) ||
+        (ev.description || '').toLowerCase().includes(q) ||
+        (ev.location || '').toLowerCase().includes(q) ||
+        ev.dateIso.includes(q)
+      ) {
+        hits.push({
+          id: `ag-${ev.id}`,
+          title: ev.title,
+          subtitle: `${ev.dateIso} ${ev.startTime || ''} · ${ev.location || 'Agenda CMJ'}`,
+          module: 'agenda',
+          badge: 'Agenda',
+        });
+      }
+    });
+
     return hits.slice(0, 18);
   }, [
     searchQuery,
@@ -1006,6 +1077,7 @@ export function PrivatePortal({
     deptReports,
     issuedLetters,
     spreadsheets,
+    agendaEvents,
     can,
   ]);
 
@@ -1106,6 +1178,9 @@ export function PrivatePortal({
                         internalAnnouncements={internalAnnouncements}
                         certificates={certificates}
                         ideas={ideas}
+                        agendaEvents={agendaEvents}
+                        agendaRsvps={agendaRsvps}
+                        permissionRequests={permissionRequests}
                         chatUnreadCount={liveChatUnread}
                         auditLogs={auditLogs}
                         publicCouncilors={publicCouncilors}
@@ -1143,9 +1218,16 @@ export function PrivatePortal({
                         sessions={sessions}
                         attendanceRecords={attendanceRecords}
                         actas={actas}
+                        commitments={commitments}
+                        workPlans={workPlans}
                         roleTerms={roleTerms}
+                        preselectedCommissionId={preselectedCommissionId}
+                        onClearPreselectedCommission={handleClearPreselectedCommission}
                         onOpenDocuments={handleOpenDocumentsModule}
                         onEmitLetter={handleOpenLetterComposer}
+                        onOpenChatRoom={handleOpenChatRoom}
+                        onScheduleAgenda={handleScheduleAgenda}
+                        onNavigateModule={setActiveModule}
                       />
                     )}
 
@@ -1271,11 +1353,22 @@ export function PrivatePortal({
 
                     {activeModule === 'agenda' && (
                       <AgendaCalendarModule
+                        uid={uid}
+                        agendaEvents={agendaEvents}
+                        agendaRsvps={agendaRsvps}
                         sessions={sessions}
                         newsEvents={newsEvents}
                         commitments={commitments}
+                        votes={votes}
+                        callsSurveys={callsSurveys}
+                        actas={actas}
+                        commissions={commissions}
                         publicCouncilors={publicCouncilors}
                         roleTerms={roleTerms}
+                        prefill={agendaPrefill}
+                        onClearPrefill={handleClearAgendaPrefill}
+                        onNavigateModule={setActiveModule}
+                        onOpenActas={(aid) => handleOpenActasFromSession('', aid)}
                       />
                     )}
 
@@ -1395,10 +1488,18 @@ export function PrivatePortal({
                         initialRoomId={chatTargetRoomId}
                         onClearInitialRoom={handleClearInitialRoom}
                         onUnreadTotalChange={handleChatUnreadChange}
+                        onNavigateModule={setActiveModule}
+                        onOpenCommission={handleOpenCommissionModule}
                       />
                     )}
 
-                    {activeModule === 'guia' && <RoleGuideModule roleLabel={roleLabel} />}
+                    {activeModule === 'guia' && (
+                      <RoleGuideModule
+                        roleLabel={roleLabel}
+                        onNavigateModule={setActiveModule}
+                        rolePermissionOverrides={rolePermissionOverrides}
+                      />
+                    )}
                   </Suspense>
                 </motion.div>
               </AnimatePresence>

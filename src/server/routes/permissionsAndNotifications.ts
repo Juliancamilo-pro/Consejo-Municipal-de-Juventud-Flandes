@@ -546,8 +546,12 @@ export function registerPermissionsAndNotificationsRoutes(app: express.Express) 
   app.post('/api/permissions/requests/batch-decision', requireAuth, async (req: AuthedRequest, res) => {
     try {
       const me = req.authUser!;
-      const requestIds = Array.isArray(req.body?.requestIds)
-        ? Array.from(new Set(req.body.requestIds.map((x: unknown) => String(x || '').trim()).filter(Boolean))).slice(0, 40)
+      const requestIds: string[] = Array.isArray(req.body?.requestIds)
+        ? Array.from(
+            new Set<string>(
+              req.body.requestIds.map((x: unknown) => String(x || '').trim()).filter(Boolean)
+            )
+          ).slice(0, 40)
         : [];
       const decision = req.body?.decision === 'rechazar' ? 'rechazar' : 'aprobar';
       const comment = String(req.body?.comment || '').trim().slice(0, 800);

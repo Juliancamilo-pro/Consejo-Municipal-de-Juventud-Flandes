@@ -7,6 +7,7 @@ import {
   Award,
   Bell,
   Building2,
+  Calendar,
   CalendarClock,
   CheckCircle2,
   ClipboardCheck,
@@ -16,6 +17,7 @@ import {
   FileText,
   FolderKanban,
   Lightbulb,
+  MapPin,
   Megaphone,
   MessageCircle,
   MessageSquareText,
@@ -28,6 +30,9 @@ import {
 } from 'lucide-react';
 import { formatRelativeTime } from '../../../lib/formatters';
 import type {
+  AgendaEventItem,
+  AgendaRsvpEntry,
+  AgendaRsvpStatus,
   AuditLog,
   Commission,
   Commitment,
@@ -49,6 +54,11 @@ export const WIDGET_META: Record<
     subtitle: 'Acciones rápidas y atribuciones de tu rol en el CMJ Flandes',
     icon: <Sparkles className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />,
   },
+  agenda_upcoming: {
+    title: 'Próximos Eventos de Agenda',
+    subtitle: 'Citaciones institucionales, confirmaciones RSVP y recordatorios',
+    icon: <Calendar className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />,
+  },
   commitments: {
     title: 'Mis Compromisos',
     subtitle: 'Seguimiento de tareas asignadas y cumplimiento',
@@ -61,7 +71,7 @@ export const WIDGET_META: Record<
   },
   notifications: {
     title: 'Alertas y Pendientes',
-    subtitle: 'Votaciones abiertas, aprobaciones y avisos de tu cuenta',
+    subtitle: 'Votaciones abiertas, permisos, actas y avisos de tu cuenta',
     icon: <Bell className="h-4 w-4 text-amber-600 dark:text-amber-400" />,
   },
   commissions_activity: {
@@ -215,195 +225,195 @@ export function RoleQuickActionsWidget({
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-      {roleLabel === 'Presidente' && (
-        <>
-          <QuickActionButton
-            icon={<CalendarClock className="h-5 w-5 text-blue-600 shrink-0" />}
-            title="Convocar sesión"
-            subtitle={
-              liveSessionsCount > 0
-                ? `${liveSessionsCount} sesión en curso`
-                : 'Presidir y fijar agenda'
-            }
-            monoSubtitle={liveSessionsCount > 0}
-            onClick={() => onNavigate('sesiones')}
-          />
-          <QuickActionButton
-            icon={<FileCheck2 className="h-5 w-5 text-emerald-600 shrink-0" />}
-            title="Aprobar y firmar actas"
-            subtitle={`${pendingActasCount} actas · ${documents.filter((d) => !d.approvedByPresidente).length} docs`}
-            monoSubtitle
-            onClick={() => onNavigate(pendingActasCount > 0 ? 'actas' : 'documentos')}
-          />
-          <QuickActionButton
-            icon={<Sparkles className="h-5 w-5 text-pink-600 shrink-0" />}
-            title="Aprobar publicaciones"
-            subtitle="Noticias y temas del portal"
-            onClick={() => onNavigate('portal_editor')}
-          />
-          <QuickActionButton
-            icon={<FileSpreadsheet className="h-5 w-5 text-amber-600 shrink-0" />}
-            title="Planillas y Excel"
-            subtitle="Asistencia, votos y matriz"
-            onClick={() => onNavigate('planillas')}
-          />
-        </>
-      )}
+        {roleLabel === 'Presidente' && (
+          <>
+            <QuickActionButton
+              icon={<CalendarClock className="h-5 w-5 text-blue-600 shrink-0" />}
+              title="Convocar sesión"
+              subtitle={
+                liveSessionsCount > 0
+                  ? `${liveSessionsCount} sesión en curso`
+                  : 'Presidir y fijar agenda'
+              }
+              monoSubtitle={liveSessionsCount > 0}
+              onClick={() => onNavigate('sesiones')}
+            />
+            <QuickActionButton
+              icon={<FileCheck2 className="h-5 w-5 text-emerald-600 shrink-0" />}
+              title="Aprobar y firmar actas"
+              subtitle={`${pendingActasCount} actas · ${documents.filter((d) => !d.approvedByPresidente).length} docs`}
+              monoSubtitle
+              onClick={() => onNavigate(pendingActasCount > 0 ? 'actas' : 'documentos')}
+            />
+            <QuickActionButton
+              icon={<Sparkles className="h-5 w-5 text-pink-600 shrink-0" />}
+              title="Aprobar publicaciones"
+              subtitle="Noticias y temas del portal"
+              onClick={() => onNavigate('portal_editor')}
+            />
+            <QuickActionButton
+              icon={<FileSpreadsheet className="h-5 w-5 text-amber-600 shrink-0" />}
+              title="Planillas y Excel"
+              subtitle="Asistencia, votos y matriz"
+              onClick={() => onNavigate('planillas')}
+            />
+          </>
+        )}
 
-      {roleLabel === 'Vicepresidente' && (
-        <>
-          <QuickActionButton
-            icon={<FolderKanban className="h-5 w-5 text-blue-600 shrink-0" />}
-            title="Supervisar comisiones"
-            subtitle="Avance de Comisiones 1 a 5"
-            onClick={() => onNavigate('comisiones')}
-          />
-          <QuickActionButton
-            icon={<ClipboardCheck className="h-5 w-5 text-emerald-600 shrink-0" />}
-            title="Control de compromisos"
-            subtitle="Seguimiento por responsable"
-            onClick={() => onNavigate('votaciones')}
-          />
-          <QuickActionButton
-            icon={<FileSpreadsheet className="h-5 w-5 text-indigo-600 shrink-0" />}
-            title="Planillas consolidadas"
-            subtitle="Exportar reportes XLSX/PDF"
-            onClick={() => onNavigate('planillas')}
-          />
-          <QuickActionButton
-            icon={<CalendarClock className="h-5 w-5 text-pink-600 shrink-0" />}
-            title="Apoyar sesiones"
-            subtitle={
-              pendingExcusesCount > 0
-                ? `${pendingExcusesCount} excusa(s) por revisar`
-                : 'Asistencia y reemplazo'
-            }
-            monoSubtitle={pendingExcusesCount > 0}
-            onClick={() => onNavigate('sesiones')}
-          />
-        </>
-      )}
+        {roleLabel === 'Vicepresidente' && (
+          <>
+            <QuickActionButton
+              icon={<FolderKanban className="h-5 w-5 text-blue-600 shrink-0" />}
+              title="Supervisar comisiones"
+              subtitle="Avance de Comisiones 1 a 5"
+              onClick={() => onNavigate('comisiones')}
+            />
+            <QuickActionButton
+              icon={<ClipboardCheck className="h-5 w-5 text-emerald-600 shrink-0" />}
+              title="Control de compromisos"
+              subtitle="Seguimiento por responsable"
+              onClick={() => onNavigate('votaciones')}
+            />
+            <QuickActionButton
+              icon={<FileSpreadsheet className="h-5 w-5 text-indigo-600 shrink-0" />}
+              title="Planillas consolidadas"
+              subtitle="Exportar reportes XLSX/PDF"
+              onClick={() => onNavigate('planillas')}
+            />
+            <QuickActionButton
+              icon={<CalendarClock className="h-5 w-5 text-pink-600 shrink-0" />}
+              title="Apoyar sesiones"
+              subtitle={
+                pendingExcusesCount > 0
+                  ? `${pendingExcusesCount} excusa(s) por revisar`
+                  : 'Asistencia y reemplazo'
+              }
+              monoSubtitle={pendingExcusesCount > 0}
+              onClick={() => onNavigate('sesiones')}
+            />
+          </>
+        )}
 
-      {roleLabel === 'Secretario' && (
-        <>
-          <QuickActionButton
-            icon={<Users className="h-5 w-5 text-blue-600 shrink-0" />}
-            title="Usuarios y Mesa"
-            subtitle="Directorio y claves"
-            onClick={() => onNavigate('usuarios')}
-          />
-          <QuickActionButton
-            icon={<ClipboardCheck className="h-5 w-5 text-emerald-600 shrink-0" />}
-            title="Actas y asistencia"
-            subtitle={
-              draftActasCount > 0 || pendingExcusesCount > 0
-                ? `${draftActasCount} borradores · ${pendingExcusesCount} excusas`
-                : 'Quórum y firma digital'
-            }
-            monoSubtitle={draftActasCount > 0 || pendingExcusesCount > 0}
-            onClick={() => onNavigate('actas')}
-          />
-          <QuickActionButton
-            icon={<FileSpreadsheet className="h-5 w-5 text-amber-600 shrink-0" />}
-            title="Planillas e Importar"
-            subtitle="Matrices Excel y CSV"
-            onClick={() => onNavigate('planillas')}
-          />
-          <QuickActionButton
-            icon={<Plus className="h-5 w-5 text-pink-600 shrink-0" />}
-            title="Editor del Portal"
-            subtitle="Noticias, galería y temas"
-            onClick={() => onNavigate('portal_editor')}
-          />
-        </>
-      )}
+        {roleLabel === 'Secretario' && (
+          <>
+            <QuickActionButton
+              icon={<Users className="h-5 w-5 text-blue-600 shrink-0" />}
+              title="Usuarios y Mesa"
+              subtitle="Directorio y claves"
+              onClick={() => onNavigate('usuarios')}
+            />
+            <QuickActionButton
+              icon={<ClipboardCheck className="h-5 w-5 text-emerald-600 shrink-0" />}
+              title="Actas y asistencia"
+              subtitle={
+                draftActasCount > 0 || pendingExcusesCount > 0
+                  ? `${draftActasCount} borradores · ${pendingExcusesCount} excusas`
+                  : 'Quórum y firma digital'
+              }
+              monoSubtitle={draftActasCount > 0 || pendingExcusesCount > 0}
+              onClick={() => onNavigate('actas')}
+            />
+            <QuickActionButton
+              icon={<FileSpreadsheet className="h-5 w-5 text-amber-600 shrink-0" />}
+              title="Planillas e Importar"
+              subtitle="Matrices Excel y CSV"
+              onClick={() => onNavigate('planillas')}
+            />
+            <QuickActionButton
+              icon={<Plus className="h-5 w-5 text-pink-600 shrink-0" />}
+              title="Editor del Portal"
+              subtitle="Noticias, galería y temas"
+              onClick={() => onNavigate('portal_editor')}
+            />
+          </>
+        )}
 
-      {roleLabel === 'Consejero Departamental' && (
-        <>
-          <QuickActionButton
-            icon={<Building2 className="h-5 w-5 text-purple-600 shrink-0" />}
-            title="Gestión Departamental"
-            subtitle="Propuestas, veeduría e informes"
-            onClick={() => onNavigate('departamental')}
-          />
-          <QuickActionButton
-            icon={<CalendarClock className="h-5 w-5 text-blue-600 shrink-0" />}
-            title="Proponer punto en sesión"
-            subtitle="Orden del día y asistencia"
-            onClick={() => onNavigate('sesiones')}
-          />
-          <QuickActionButton
-            icon={<Vote className="h-5 w-5 text-emerald-600 shrink-0" />}
-            title="Votaciones"
-            subtitle="Participa en decisiones"
-            onClick={() => onNavigate('votaciones')}
-          />
-          <QuickActionButton
-            icon={<Lightbulb className="h-5 w-5 text-amber-600 shrink-0" />}
-            title="Banco de ideas"
-            subtitle="Iniciativas y estrategias"
-            onClick={() => onNavigate('buzon')}
-          />
-        </>
-      )}
+        {roleLabel === 'Consejero Departamental' && (
+          <>
+            <QuickActionButton
+              icon={<Building2 className="h-5 w-5 text-purple-600 shrink-0" />}
+              title="Gestión Departamental"
+              subtitle="Propuestas, veeduría e informes"
+              onClick={() => onNavigate('departamental')}
+            />
+            <QuickActionButton
+              icon={<CalendarClock className="h-5 w-5 text-blue-600 shrink-0" />}
+              title="Proponer punto en sesión"
+              subtitle="Orden del día y asistencia"
+              onClick={() => onNavigate('sesiones')}
+            />
+            <QuickActionButton
+              icon={<Vote className="h-5 w-5 text-emerald-600 shrink-0" />}
+              title="Votaciones"
+              subtitle="Participa en decisiones"
+              onClick={() => onNavigate('votaciones')}
+            />
+            <QuickActionButton
+              icon={<Lightbulb className="h-5 w-5 text-amber-600 shrink-0" />}
+              title="Banco de ideas"
+              subtitle="Iniciativas y estrategias"
+              onClick={() => onNavigate('buzon')}
+            />
+          </>
+        )}
 
-      {roleLabel === 'Consejero' && (
-        <>
-          <QuickActionButton
-            icon={<Upload className="h-5 w-5 text-blue-600 shrink-0" />}
-            title="Mi comisión y tareas"
-            subtitle="Evidencias y entregas"
-            onClick={() => onNavigate('comisiones')}
-          />
-          <QuickActionButton
-            icon={<Vote className="h-5 w-5 text-emerald-600 shrink-0" />}
-            title="Votaciones"
-            subtitle="Participa en decisiones"
-            onClick={() => onNavigate('votaciones')}
-          />
-          <QuickActionButton
-            icon={<Lightbulb className="h-5 w-5 text-amber-600 shrink-0" />}
-            title="Banco de ideas"
-            subtitle="Propón iniciativas nuevas"
-            onClick={() => onNavigate('buzon')}
-          />
-          <QuickActionButton
-            icon={<CalendarClock className="h-5 w-5 text-pink-600 shrink-0" />}
-            title="Sesiones y asistencia"
-            subtitle="Registrar ingreso QR"
-            onClick={() => onNavigate('sesiones')}
-          />
-        </>
-      )}
+        {roleLabel === 'Consejero' && (
+          <>
+            <QuickActionButton
+              icon={<Upload className="h-5 w-5 text-blue-600 shrink-0" />}
+              title="Mi comisión y tareas"
+              subtitle="Evidencias y entregas"
+              onClick={() => onNavigate('comisiones')}
+            />
+            <QuickActionButton
+              icon={<Vote className="h-5 w-5 text-emerald-600 shrink-0" />}
+              title="Votaciones"
+              subtitle="Participa en decisiones"
+              onClick={() => onNavigate('votaciones')}
+            />
+            <QuickActionButton
+              icon={<Lightbulb className="h-5 w-5 text-amber-600 shrink-0" />}
+              title="Banco de ideas"
+              subtitle="Propón iniciativas nuevas"
+              onClick={() => onNavigate('buzon')}
+            />
+            <QuickActionButton
+              icon={<CalendarClock className="h-5 w-5 text-pink-600 shrink-0" />}
+              title="Sesiones y asistencia"
+              subtitle="Registrar ingreso QR"
+              onClick={() => onNavigate('sesiones')}
+            />
+          </>
+        )}
 
-      {roleLabel === 'Administrador técnico' && (
-        <>
-          <QuickActionButton
-            icon={<Sparkles className="h-5 w-5 text-violet-600 shrink-0" />}
-            title="Editor del Portal"
-            subtitle="Temas festivos, noticias y emblema"
-            onClick={() => onNavigate('portal_editor')}
-          />
-          <QuickActionButton
-            icon={<Users className="h-5 w-5 text-blue-600 shrink-0" />}
-            title="Cuentas y Directorio"
-            subtitle="Soporte de usuarios (sin voto)"
-            onClick={() => onNavigate('usuarios')}
-          />
-          <QuickActionButton
-            icon={<ShieldCheck className="h-5 w-5 text-emerald-600 shrink-0" />}
-            title="Auditoría del sistema"
-            subtitle="Bitácora y trazabilidad"
-            onClick={() => onNavigate('auditoria')}
-          />
-          <QuickActionButton
-            icon={<FileText className="h-5 w-5 text-amber-600 shrink-0" />}
-            title="Plantillas de cartas"
-            subtitle="Formatos institucionales"
-            onClick={() => onNavigate('plantillas')}
-          />
-        </>
-      )}
+        {roleLabel === 'Administrador técnico' && (
+          <>
+            <QuickActionButton
+              icon={<Sparkles className="h-5 w-5 text-violet-600 shrink-0" />}
+              title="Editor del Portal"
+              subtitle="Temas festivos, noticias y emblema"
+              onClick={() => onNavigate('portal_editor')}
+            />
+            <QuickActionButton
+              icon={<Users className="h-5 w-5 text-blue-600 shrink-0" />}
+              title="Cuentas y Directorio"
+              subtitle="Soporte de usuarios (sin voto)"
+              onClick={() => onNavigate('usuarios')}
+            />
+            <QuickActionButton
+              icon={<ShieldCheck className="h-5 w-5 text-emerald-600 shrink-0" />}
+              title="Auditoría del sistema"
+              subtitle="Bitácora y trazabilidad"
+              onClick={() => onNavigate('auditoria')}
+            />
+            <QuickActionButton
+              icon={<FileText className="h-5 w-5 text-amber-600 shrink-0" />}
+              title="Plantillas de cartas"
+              subtitle="Formatos institucionales"
+              onClick={() => onNavigate('plantillas')}
+            />
+          </>
+        )}
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 pt-1 border-t border-slate-100 dark:border-slate-800">
@@ -504,6 +514,109 @@ function QuickActionButton({
   );
 }
 
+export function AgendaUpcomingWidget({
+  uid,
+  events,
+  rsvps,
+  onRsvp,
+  onNavigate,
+}: {
+  uid: string;
+  events: AgendaEventItem[];
+  rsvps: AgendaRsvpEntry[];
+  onRsvp: (eventId: string, status: AgendaRsvpStatus) => Promise<void>;
+  onNavigate: (mod: PrivateModule) => void;
+}) {
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const upcoming = events
+    .filter((ev) => ev.dateIso >= todayIso)
+    .slice()
+    .sort((a, b) =>
+      a.dateIso === b.dateIso ? a.startTime.localeCompare(b.startTime) : a.dateIso.localeCompare(b.dateIso)
+    )
+    .slice(0, 4);
+
+  if (upcoming.length === 0) {
+    return (
+      <div className="py-6 text-center space-y-2">
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          No hay eventos próximos programados en la agenda institucional.
+        </p>
+        <button
+          type="button"
+          onClick={() => onNavigate('agenda')}
+          className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
+        >
+          Ir al calendario completo
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="divide-y divide-slate-100 dark:divide-slate-800">
+      {upcoming.map((ev) => {
+        const myRsvp = rsvps.find((r) => r.eventId === ev.id && r.userUid === uid);
+        const yesCount = rsvps.filter((r) => r.eventId === ev.id && r.status === 'asistire').length;
+        return (
+          <div key={ev.id} className="py-3 first:pt-0 last:pb-0 space-y-2">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
+                  <span
+                    className="inline-block h-2 w-2 rounded-full shrink-0"
+                    style={{ backgroundColor: ev.colorHex || '#047857' }}
+                  />
+                  <span className="font-mono-num">
+                    {ev.dateIso} · {ev.startTime}–{ev.endTime}
+                  </span>
+                </p>
+                <p className="text-sm font-bold text-slate-900 dark:text-white truncate mt-0.5">
+                  {ev.title}
+                </p>
+                {ev.location && (
+                  <p className="text-[11px] text-slate-500 flex items-center gap-1 truncate">
+                    <MapPin className="h-3 w-3 shrink-0" />
+                    {ev.location}
+                  </p>
+                )}
+              </div>
+              <span className="text-[11px] font-mono-num text-slate-500 shrink-0">
+                {yesCount} conf.
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: 'asistire', label: 'Asistiré' },
+                  { id: 'tal_vez', label: 'Tal vez' },
+                  { id: 'no_puedo', label: 'No puedo' },
+                ] as { id: AgendaRsvpStatus; label: string }[]
+              ).map((opt) => {
+                const active = myRsvp?.status === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => void onRsvp(ev.id, opt.id)}
+                    className={`min-h-[30px] rounded-lg px-2.5 py-1 text-[11px] font-semibold border transition-colors cursor-pointer ${
+                      active
+                        ? 'border-emerald-700 bg-emerald-700 text-white'
+                        : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export function CommitmentsWidget({
   uid,
   commitments,
@@ -517,6 +630,7 @@ export function CommitmentsWidget({
   canUpdateOwn: boolean;
   onToggleDone: (c: Commitment) => void;
 }) {
+  const todayIso = new Date().toISOString().slice(0, 10);
   if (commitments.length === 0) {
     return (
       <p className="text-sm text-slate-500 dark:text-slate-400 py-6 text-center">
@@ -528,6 +642,7 @@ export function CommitmentsWidget({
     <div className="divide-y divide-slate-100 dark:divide-slate-800">
       {commitments.map((c) => {
         const canToggle = canEditAll || (c.responsibleUid === uid && canUpdateOwn);
+        const isOverdue = Boolean(c.dueDate && c.dueDate < todayIso && c.status !== 'cumplido');
         return (
           <div key={c.id} className="py-3 first:pt-0 last:pb-0 flex items-start justify-between gap-3">
             <div className="min-w-0 flex-1">
@@ -563,7 +678,13 @@ export function CommitmentsWidget({
                 {c.dueDate && (
                   <>
                     <span aria-hidden="true">·</span>
-                    <span className="font-mono-num">Límite: {c.dueDate}</span>
+                    <span
+                      className={`font-mono-num ${
+                        isOverdue ? 'font-bold text-rose-600 dark:text-rose-400' : ''
+                      }`}
+                    >
+                      {isOverdue ? `Vencido ${c.dueDate}` : `Límite: ${c.dueDate}`}
+                    </span>
                   </>
                 )}
                 <span aria-hidden="true">·</span>

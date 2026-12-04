@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  BarChart3,
   CheckCircle2,
   FileSignature,
   FileText,
@@ -37,6 +38,7 @@ import { ConfirmDialog, DataToolbar, PaginationBar } from '../ui/DataTableUI';
 import { ActaCreateModal } from './actas/ActaCreateModal';
 import { ActaDocumentPreview } from './actas/ActaDocumentPreview';
 import { ActaEditorWorkspace } from './actas/ActaEditorWorkspace';
+import { ActaModerationAndStatsPanel } from './actas/ActaModerationAndStatsPanel';
 import { ActaReviewAndHistoryPanel } from './actas/ActaReviewAndHistoryPanel';
 import { ACTA_TEMPLATES, PUBLIC_VISIBILITY_META, STATUS_STEPS } from './actas/actasShared';
 import { recordAudit } from './auditHelper';
@@ -88,6 +90,7 @@ export function ActasModule({
   const canCommentActa = can('actas.comentar');
   const canDeleteActa = can('actas.eliminar');
   const canExportActas = can('actas.exportar');
+  const canModerateComments = can('actas.moderar_comentarios');
 
   const activeCouncilors = useMemo(
     () => publicCouncilors.filter((c) => c.active),
@@ -105,7 +108,7 @@ export function ActasModule({
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(8);
 
-  const [workspaceTab, setWorkspaceTab] = useState<'editar' | 'vista_previa' | 'revision'>('editar');
+  const [workspaceTab, setWorkspaceTab] = useState<'editar' | 'vista_previa' | 'revision' | 'interaccion'>('editar');
   const [showCreateModal, setShowCreateModal] = useState(false);
 
   // Creación
@@ -570,6 +573,7 @@ export function ActasModule({
     publicVisibility: ActaPublicVisibility;
     publicPublishAt: string;
     redactSensitive: boolean;
+    allowComments: boolean;
   }) => {
     if (!selectedActa) return;
     try {
@@ -1033,6 +1037,17 @@ export function ActasModule({
                   >
                     <FileSignature className="h-3.5 w-3.5" /> Firmas y Revisión
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setWorkspaceTab('interaccion')}
+                    className={`min-h-[38px] inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-bold cursor-pointer ${
+                      workspaceTab === 'interaccion'
+                        ? 'bg-emerald-700 text-white'
+                        : 'border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                    }`}
+                  >
+                    <BarChart3 className="h-3.5 w-3.5" /> Interacción y Moderación
+                  </button>
                   {canExportActas && selectedActa && (
                     <ExportMenu
                       compact
@@ -1218,6 +1233,14 @@ export function ActasModule({
                   onSignActa={handleSignActa}
                   onSendSignReminder={handleSendSignReminder}
                   onAddComment={handleAddComment}
+                />
+              )}
+
+              {workspaceTab === 'interaccion' && (
+                <ActaModerationAndStatsPanel
+                  selectedActaId={selectedActa.id}
+                  selectedActaConsecutive={selectedActa.consecutive}
+                  canModerate={canModerateComments}
                 />
               )}
             </div>

@@ -1311,6 +1311,97 @@ export async function ensureDatabaseTables(): Promise<void> {
           updated_at TIMESTAMP NOT NULL DEFAULT NOW()
         )`,
       ],
+      [
+        'agenda_events',
+        `CREATE TABLE IF NOT EXISTS agenda_events (
+          id TEXT PRIMARY KEY,
+          title TEXT NOT NULL,
+          description TEXT NOT NULL DEFAULT '',
+          event_type TEXT NOT NULL DEFAULT 'actividad',
+          date_iso TEXT NOT NULL,
+          start_time TEXT NOT NULL DEFAULT '09:00',
+          end_time TEXT NOT NULL DEFAULT '11:00',
+          location TEXT NOT NULL DEFAULT '',
+          commission_id TEXT NOT NULL DEFAULT '',
+          linked_session_id TEXT NOT NULL DEFAULT '',
+          linked_acta_id TEXT NOT NULL DEFAULT '',
+          reminder_minutes INTEGER NOT NULL DEFAULT 60,
+          color_hex TEXT NOT NULL DEFAULT '#047857',
+          created_by_uid TEXT NOT NULL,
+          created_by_name TEXT NOT NULL DEFAULT '',
+          created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )`,
+      ],
+      [
+        'agenda_rsvps',
+        `CREATE TABLE IF NOT EXISTS agenda_rsvps (
+          id TEXT PRIMARY KEY,
+          event_id TEXT NOT NULL,
+          user_uid TEXT NOT NULL,
+          user_name TEXT NOT NULL,
+          role_label TEXT NOT NULL DEFAULT 'Consejero',
+          status TEXT NOT NULL DEFAULT 'asistire',
+          note TEXT NOT NULL DEFAULT '',
+          updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )`,
+      ],
+      [
+        'acta_views',
+        `CREATE TABLE IF NOT EXISTS acta_views (
+          id TEXT PRIMARY KEY,
+          acta_id TEXT NOT NULL,
+          viewer_key TEXT NOT NULL,
+          actor_type TEXT NOT NULL DEFAULT 'anonymous',
+          day_key TEXT NOT NULL,
+          created_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )`,
+      ],
+      [
+        'acta_hearts',
+        `CREATE TABLE IF NOT EXISTS acta_hearts (
+          id TEXT PRIMARY KEY,
+          acta_id TEXT NOT NULL,
+          voter_key TEXT NOT NULL,
+          actor_type TEXT NOT NULL,
+          created_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )`,
+      ],
+      [
+        'acta_comments',
+        `CREATE TABLE IF NOT EXISTS acta_comments (
+          id TEXT PRIMARY KEY,
+          acta_id TEXT NOT NULL,
+          parent_id TEXT NOT NULL DEFAULT '',
+          author_type TEXT NOT NULL,
+          author_uid TEXT NOT NULL,
+          author_name TEXT NOT NULL,
+          author_role_badge TEXT NOT NULL,
+          body TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'visible',
+          edited_at TEXT NOT NULL DEFAULT '',
+          reports_count INTEGER NOT NULL DEFAULT 0,
+          created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )`,
+      ],
+      [
+        'acta_comment_reports',
+        `CREATE TABLE IF NOT EXISTS acta_comment_reports (
+          id TEXT PRIMARY KEY,
+          comment_id TEXT NOT NULL,
+          acta_id TEXT NOT NULL,
+          reporter_type TEXT NOT NULL,
+          reporter_uid TEXT NOT NULL,
+          reporter_name TEXT NOT NULL,
+          reason TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'pendiente',
+          reviewed_by_uid TEXT NOT NULL DEFAULT '',
+          reviewed_by_name TEXT NOT NULL DEFAULT '',
+          reviewed_at TEXT NOT NULL DEFAULT '',
+          created_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )`,
+      ],
     ];
 
     try {
@@ -1444,6 +1535,46 @@ export async function ensureDatabaseTables(): Promise<void> {
         [
           'issued_letters_year_idx',
           `CREATE INDEX IF NOT EXISTS issued_letters_year_idx ON issued_letters (year, created_at)`,
+        ],
+        [
+          'agenda_events_date_idx',
+          `CREATE INDEX IF NOT EXISTS agenda_events_date_idx ON agenda_events (date_iso, commission_id)`,
+        ],
+        [
+          'agenda_rsvps_event_user_uidx',
+          `CREATE UNIQUE INDEX IF NOT EXISTS agenda_rsvps_event_user_uidx ON agenda_rsvps (event_id, user_uid)`,
+        ],
+        [
+          'agenda_rsvps_event_idx',
+          `CREATE INDEX IF NOT EXISTS agenda_rsvps_event_idx ON agenda_rsvps (event_id)`,
+        ],
+        [
+          'acta_views_unique_day_uidx',
+          `CREATE UNIQUE INDEX IF NOT EXISTS acta_views_unique_day_uidx ON acta_views (acta_id, viewer_key, day_key)`,
+        ],
+        [
+          'acta_views_acta_day_idx',
+          `CREATE INDEX IF NOT EXISTS acta_views_acta_day_idx ON acta_views (acta_id, day_key)`,
+        ],
+        [
+          'acta_hearts_unique_uidx',
+          `CREATE UNIQUE INDEX IF NOT EXISTS acta_hearts_unique_uidx ON acta_hearts (acta_id, voter_key)`,
+        ],
+        [
+          'acta_hearts_acta_idx',
+          `CREATE INDEX IF NOT EXISTS acta_hearts_acta_idx ON acta_hearts (acta_id)`,
+        ],
+        [
+          'acta_comments_acta_status_idx',
+          `CREATE INDEX IF NOT EXISTS acta_comments_acta_status_idx ON acta_comments (acta_id, status, created_at)`,
+        ],
+        [
+          'acta_comment_reports_unique_uidx',
+          `CREATE UNIQUE INDEX IF NOT EXISTS acta_comment_reports_unique_uidx ON acta_comment_reports (comment_id, reporter_type, reporter_uid)`,
+        ],
+        [
+          'acta_comment_reports_status_idx',
+          `CREATE INDEX IF NOT EXISTS acta_comment_reports_status_idx ON acta_comment_reports (status, created_at)`,
         ],
       ];
       for (const [idxName, idxSql] of chatIndexes) {
@@ -1623,6 +1754,15 @@ export async function ensureDatabaseTables(): Promise<void> {
         ['letter_templates.letterhead_config', `ALTER TABLE letter_templates ADD COLUMN IF NOT EXISTS letterhead_config JSONB NOT NULL DEFAULT '{}'::jsonb`],
         ['letter_templates.signature_image_url', `ALTER TABLE letter_templates ADD COLUMN IF NOT EXISTS signature_image_url TEXT NOT NULL DEFAULT ''`],
         ['letter_templates.is_system_default', `ALTER TABLE letter_templates ADD COLUMN IF NOT EXISTS is_system_default BOOLEAN NOT NULL DEFAULT false`],
+        ['users.suspension_reason', `ALTER TABLE users ADD COLUMN IF NOT EXISTS suspension_reason TEXT NOT NULL DEFAULT ''`],
+        ['public_councilors.suspension_reason', `ALTER TABLE public_councilors ADD COLUMN IF NOT EXISTS suspension_reason TEXT NOT NULL DEFAULT ''`],
+        ['news_events.publish_at', `ALTER TABLE news_events ADD COLUMN IF NOT EXISTS publish_at TEXT NOT NULL DEFAULT ''`],
+        ['gallery_items.alt_text', `ALTER TABLE gallery_items ADD COLUMN IF NOT EXISTS alt_text TEXT NOT NULL DEFAULT ''`],
+        ['actas.allow_comments', `ALTER TABLE actas ADD COLUMN IF NOT EXISTS allow_comments BOOLEAN NOT NULL DEFAULT true`],
+        ['audit_logs.severity', `ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS severity TEXT NOT NULL DEFAULT 'info'`],
+        ['audit_logs.diff_json', `ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS diff_json JSONB DEFAULT NULL`],
+        ['audit_logs.prev_hash', `ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS prev_hash TEXT NOT NULL DEFAULT ''`],
+        ['audit_logs.entry_hash', `ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS entry_hash TEXT NOT NULL DEFAULT ''`],
       ];
 
       for (const [key, alterSql] of columnPatches) {

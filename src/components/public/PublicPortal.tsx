@@ -17,6 +17,7 @@ import { useAppUpdate } from '../../lib/updateManager';
 import { FestiveSoundToggleButton, ThemeAmbientLayer } from '../theme/ThemeBackdrop';
 import { usePortalTheme } from '../theme/ThemeProvider';
 import type {
+  ActaEngagementSummary,
   CallOrSurvey,
   CitizenAccount,
   CitizenPortalConfig,
@@ -76,6 +77,7 @@ export function PublicPortal({
   galleryAlbums = [],
   documents,
   actas = [],
+  actaEngagementMap = {},
   publicDepartamental = { proposals: [], oversight: [], reports: [] },
   callsSurveys,
   publicVotes = [],
@@ -89,6 +91,7 @@ export function PublicPortal({
   darkMode,
   onToggleDarkMode,
   onOpenAuth,
+  onCitizenAuthChange,
   onEnterPrivatePortal,
 }: {
   settings: PortalSettings;
@@ -99,6 +102,7 @@ export function PublicPortal({
   galleryAlbums?: GalleryAlbum[];
   documents: PortalDocument[];
   actas?: PortalActa[];
+  actaEngagementMap?: Record<string, ActaEngagementSummary>;
   publicDepartamental?: PublicDepartamentalBundle;
   callsSurveys: CallOrSurvey[];
   publicVotes?: PublicVoteSummary[];
@@ -112,6 +116,7 @@ export function PublicPortal({
   darkMode: boolean;
   onToggleDarkMode: () => void;
   onOpenAuth: () => void;
+  onCitizenAuthChange?: () => void;
   onEnterPrivatePortal: () => void;
 }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -136,14 +141,17 @@ export function PublicPortal({
     try {
       const me = await citizenApiRequest<{ citizen?: CitizenAccount | null }>('/api/citizen/me');
       setCitizenAccount(me.citizen || null);
+      if (me.citizen) onCitizenAuthChange?.();
     } catch {
       setCitizenAccount(null);
     }
-  }, []);
+  }, [onCitizenAuthChange]);
 
   useEffect(() => {
     void loadCitizenContext();
   }, [loadCitizenContext]);
+
+  const canInteract = Boolean(isAuthenticated || citizenAccount);
 
   useEffect(() => {
     if (!initialVerifyCertCode) return;
@@ -423,6 +431,9 @@ export function PublicPortal({
           myHeartedUids={myHeartedUids}
           viewerUid={viewerUid}
           onHeartChange={onHeartChange}
+          canInteract={canInteract}
+          onOpenCitizenAuth={(mode) => setCitizenAuthMode(mode)}
+          onOpenAuth={onOpenAuth}
           isAuthenticated={isAuthenticated}
           onEnterPrivatePortal={onEnterPrivatePortal}
         />
@@ -443,10 +454,13 @@ export function PublicPortal({
           galleryAlbums={galleryAlbums}
           documents={documents}
           actas={actas}
+          actaEngagementMap={actaEngagementMap}
           publicDepartamental={publicDepartamental}
           publicIdeas={publicIdeas}
           callsSurveys={callsSurveys}
           isAuthenticated={isAuthenticated}
+          canInteract={canInteract}
+          onOpenAuth={onOpenAuth}
           onEnterPrivatePortal={onEnterPrivatePortal}
           citizenAccount={citizenAccount}
           portalConfig={citizenConfig}
@@ -466,6 +480,7 @@ export function PublicPortal({
           setCitizenAccount(citizen);
           setCitizenAuthMode(null);
           setCitizenWorkspaceTab('mensajes');
+          onCitizenAuthChange?.();
         }}
       />
 
@@ -481,6 +496,7 @@ export function PublicPortal({
           onLogout={() => {
             setCitizenAccount(null);
             setCitizenWorkspaceTab(null);
+            onCitizenAuthChange?.();
           }}
         />
       )}

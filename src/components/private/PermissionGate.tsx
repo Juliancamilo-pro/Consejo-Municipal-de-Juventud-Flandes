@@ -19,6 +19,7 @@ interface PermissionContextValue {
   roleLabel: RoleLabel;
   coordinatorCommissionIds: string[];
   grantedPermissions: GrantedPermission[];
+  rolePermissionOverrides?: Record<string, PermissionKey[]>;
   effectivePermissions: PermissionKey[];
   can: (permission: PermissionKey, targetCommissionId?: string) => boolean;
   isCoordinatorOf: (commissionId?: string) => boolean;
@@ -30,6 +31,7 @@ const PermissionContext = createContext<PermissionContextValue>({
   roleLabel: 'Consejero',
   coordinatorCommissionIds: [],
   grantedPermissions: [],
+  rolePermissionOverrides: undefined,
   effectivePermissions: [],
   can: () => false,
   isCoordinatorOf: () => false,
@@ -79,6 +81,7 @@ export function PermissionProvider({
         roleLabel,
         coordinatorCommissionIds,
         grantedPermissions,
+        rolePermissionOverrides,
         effectivePermissions,
         can,
         isCoordinatorOf,

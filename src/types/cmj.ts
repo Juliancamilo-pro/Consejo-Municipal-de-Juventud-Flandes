@@ -201,6 +201,7 @@ export interface PublicCouncilor {
   neighborhood?: string;
   birthDate?: string;
   displayOrder?: number;
+  suspensionReason?: string;
   updatedAt?: unknown;
 }
 
@@ -212,6 +213,7 @@ export interface CouncilorPrivate {
   roleLabel: RoleLabel;
   commissionId: string;
   active?: boolean;
+  suspensionReason?: string;
   verificado?: boolean;
   verificadoAt?: string;
   cargoDeclarado?: string;
@@ -275,10 +277,11 @@ export interface NewsEvent {
   storagePath?: string;
   commissionId: string;
   eventDate?: string;
+  publishAt?: string;
   location?: string;
   authorUid: string;
   authorName: string;
-  status: 'borrador' | 'pendiente' | 'publicado';
+  status: 'borrador' | 'revision' | 'pendiente' | 'publicado';
   themeTags?: string[];
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -303,6 +306,7 @@ export interface GalleryItem {
   id: string;
   title: string;
   description?: string;
+  altText?: string;
   mediaType: 'image' | 'video';
   videoSource?: 'upload' | 'youtube' | 'vimeo';
   url: string;
@@ -822,6 +826,7 @@ export interface PortalActa {
   publicPublishAt?: string;
   publicPublishedAt?: string;
   redactSensitive?: boolean;
+  allowComments?: boolean;
   scannedPdfUrl?: string;
   scannedPdfName?: string;
   aiGeneratedSections?: string[];
@@ -1070,6 +1075,14 @@ export interface CertificateEligibilityItem {
   reasons: string[];
 }
 
+export type AuditSeverity = 'info' | 'warning' | 'critical';
+
+export interface AuditDiffSnapshot {
+  before?: Record<string, unknown>;
+  after?: Record<string, unknown>;
+  changedFields?: string[];
+}
+
 export interface AuditLog {
   id: string;
   actorUid: string;
@@ -1078,6 +1091,10 @@ export interface AuditLog {
   action: string;
   module: string;
   targetTitle: string;
+  severity?: AuditSeverity;
+  diffJson?: AuditDiffSnapshot | null;
+  prevHash?: string;
+  entryHash?: string;
   createdAt?: unknown;
 }
 
@@ -1103,6 +1120,7 @@ export interface PortalSettings {
 
 export type DashboardWidgetId =
   | 'role_panel'
+  | 'agenda_upcoming'
   | 'commitments'
   | 'sessions'
   | 'notifications'
@@ -1189,6 +1207,8 @@ export type PermissionKey =
   | 'actas.aprobar'
   | 'actas.eliminar'
   | 'actas.exportar'
+  | 'actas.moderar_comentarios'
+  | 'agenda.gestionar'
   // Votaciones y Compromisos
   | 'votaciones.ver'
   | 'votaciones.crear'
@@ -1357,6 +1377,9 @@ export interface PortalNotification {
     | 'acta_publicada'
     | 'acta_mencion'
     | 'acta_comentario'
+    | 'acta_comentario_publico'
+    | 'acta_comentario_reportado'
+    | 'agenda_evento'
     | 'departamental_publicacion'
     | 'eleccion_resultado'
     | 'relevo_pendiente'
@@ -2035,3 +2058,103 @@ export interface RoleChangeHistoryEntry {
   reason?: string;
   createdAt: string;
 }
+
+export type AgendaEventType = 'plenaria' | 'comision' | 'actividad' | 'cierre';
+export type AgendaRsvpStatus = 'asistire' | 'tal_vez' | 'no_puedo';
+
+export interface AgendaEventItem {
+  id: string;
+  title: string;
+  description: string;
+  eventType: AgendaEventType;
+  dateIso: string;
+  startTime: string;
+  endTime: string;
+  location: string;
+  commissionId: string;
+  linkedSessionId: string;
+  linkedActaId: string;
+  reminderMinutes: number;
+  colorHex: string;
+  createdByUid: string;
+  createdByName: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface AgendaRsvpEntry {
+  id: string;
+  eventId: string;
+  userUid: string;
+  userName: string;
+  roleLabel: RoleLabel | string;
+  status: AgendaRsvpStatus;
+  note?: string;
+  updatedAt?: unknown;
+}
+
+export type ActaCommentActorType = 'councilor' | 'citizen';
+export type ActaPublicCommentStatus = 'visible' | 'oculto' | 'eliminado';
+
+export interface ActaEngagementSummary {
+  actaId: string;
+  views: number;
+  hearts: number;
+  commentsCount: number;
+  viewerHasHearted: boolean;
+  canInteract: boolean;
+  viewerActorType?: ActaCommentActorType;
+  allowComments: boolean;
+}
+
+export interface ActaPublicComment {
+  id: string;
+  actaId: string;
+  parentId: string;
+  authorType: ActaCommentActorType;
+  authorUid: string;
+  authorName: string;
+  authorRoleBadge: string;
+  authorPhotoUrl?: string;
+  body: string;
+  status: ActaPublicCommentStatus;
+  editedAt?: string;
+  reportsCount: number;
+  viewerHasReported?: boolean;
+  canEdit?: boolean;
+  canDelete?: boolean;
+  createdAt: string;
+}
+
+export interface ActaCommentReportItem {
+  id: string;
+  commentId: string;
+  actaId: string;
+  actaConsecutive?: string;
+  actaTitle?: string;
+  commentBody: string;
+  commentAuthorName: string;
+  commentAuthorType: ActaCommentActorType;
+  commentStatus: ActaPublicCommentStatus;
+  reporterType: ActaCommentActorType;
+  reporterUid: string;
+  reporterName: string;
+  reason: string;
+  status: 'pendiente' | 'resuelto' | 'descartado';
+  reviewedByName?: string;
+  reviewedAt?: string;
+  createdAt: string;
+}
+
+export interface ActaEngagementStatsResponse {
+  actaId: string;
+  viewsTotal: number;
+  viewsCitizenOrAnon: number;
+  viewsCouncilor: number;
+  heartsTotal: number;
+  commentsVisible: number;
+  commentsHidden: number;
+  pendingReports: number;
+  dailyViews14d: Array<{ dayKey: string; count: number }>;
+}
+

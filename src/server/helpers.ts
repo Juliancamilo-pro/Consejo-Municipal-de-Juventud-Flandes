@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
+import { db, ensureDatabaseTables } from '../db/index.ts';
 import {
   actaComments,
   actaHearts,

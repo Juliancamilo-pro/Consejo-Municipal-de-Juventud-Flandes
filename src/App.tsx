@@ -10,6 +10,7 @@ import {
   subscribePortalRefresh,
   type SessionUser,
 } from './lib/apiClient';
+import { publicActorRequest } from './lib/publicActorApi';
 import { EMPTY_PORTAL_SETTINGS, STRUCTURAL_COMMISSIONS } from './lib/seedData';
 import { UpdateProvider } from './lib/updateManager';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -18,6 +19,9 @@ import { ThemeProvider } from './components/theme/ThemeProvider';
 import { ToastProvider, useToast } from './components/ToastProvider';
 import { SkeletonBlock } from './components/ui/AnimatedPrimitives';
 import type {
+  ActaEngagementSummary,
+  AgendaEventItem,
+  AgendaRsvpEntry,
   AttendanceHistoryEntry,
   AttendanceRecord,
   AuditLog,
@@ -78,6 +82,7 @@ interface PublicStateResponse {
   galleryAlbums?: GalleryAlbum[];
   documents: PortalDocument[];
   actas?: PortalActa[];
+  actaEngagementMap?: Record<string, ActaEngagementSummary>;
   heartCounts?: Record<string, number>;
   myHeartedUids?: string[];
   publicDepartamental?: PublicDepartamentalBundle;
@@ -89,6 +94,8 @@ interface PublicStateResponse {
 }
 
 interface PrivateStateResponse extends PublicStateResponse {
+  agendaEvents?: AgendaEventItem[];
+  agendaRsvps?: AgendaRsvpEntry[];
   commissionTasks: CommissionTask[];
   privateCouncilors: CouncilorPrivate[];
   contactMessages: ContactMessage[];
@@ -215,6 +222,9 @@ function PortalOrchestrator() {
   const [chatUnreadTotal, setChatUnreadTotal] = useState<number>(0);
   const [heartCounts, setHeartCounts] = useState<Record<string, number>>({});
   const [myHeartedUids, setMyHeartedUids] = useState<string[]>([]);
+  const [actaEngagementMap, setActaEngagementMap] = useState<Record<string, ActaEngagementSummary>>({});
+  const [agendaEvents, setAgendaEvents] = useState<AgendaEventItem[]>([]);
+  const [agendaRsvps, setAgendaRsvps] = useState<AgendaRsvpEntry[]>([]);
   const [customThemes, setCustomThemes] = useState<CustomFestiveTheme[]>([]);
   const [themeSchedules, setThemeSchedules] = useState<ThemeScheduleEntry[]>([]);
 
@@ -229,9 +239,7 @@ function PortalOrchestrator() {
 
   const loadPublicState = useCallback(async () => {
     try {
-      const data = await apiRequest<PublicStateResponse>('/api/public/state', {
-        skipRefresh: true,
-      });
+      const data = await publicActorRequest<PublicStateResponse>('/api/public/state');
       if (data.settings) setSettings(data.settings);
       if (Array.isArray(data.commissions) && data.commissions.length > 0) {
         setCommissions(data.commissions);
@@ -254,6 +262,7 @@ function PortalOrchestrator() {
       if (Array.isArray(data.themeSchedules)) setThemeSchedules(data.themeSchedules);
       if (data.heartCounts) setHeartCounts(data.heartCounts);
       if (Array.isArray(data.myHeartedUids)) setMyHeartedUids(data.myHeartedUids);
+      if (data.actaEngagementMap) setActaEngagementMap(data.actaEngagementMap);
     } catch {
       // Silencioso en carga inicial pública
     }
@@ -390,6 +399,9 @@ function PortalOrchestrator() {
       }
       if (Array.isArray(data.customThemes)) setCustomThemes(data.customThemes);
       if (Array.isArray(data.themeSchedules)) setThemeSchedules(data.themeSchedules);
+      if (data.actaEngagementMap) setActaEngagementMap(data.actaEngagementMap);
+      if (Array.isArray(data.agendaEvents)) setAgendaEvents(data.agendaEvents);
+      if (Array.isArray(data.agendaRsvps)) setAgendaRsvps(data.agendaRsvps);
 
       const currentAuth = authUserRef.current;
       if (currentAuth) {
@@ -487,6 +499,7 @@ function PortalOrchestrator() {
     if (!authReady) return;
     if (authUserUid) {
       loadPrivateState();
+      void loadPublicState();
     }
     const unsub = subscribePortalRefresh(() => {
       if (authUserRef.current) {
@@ -604,6 +617,8 @@ function PortalOrchestrator() {
     setEffectivePermissions([]);
     setCoordinatorCommissionIds([]);
     setChatUnreadTotal(0);
+    setAgendaEvents([]);
+    setAgendaRsvps([]);
     setViewMode('public');
     await loadPublicState();
     showToast('Sesión cerrada', 'info');
@@ -632,6 +647,9 @@ function PortalOrchestrator() {
             galleryAlbums={galleryAlbums}
             documents={documents}
             actas={actas}
+            actaEngagementMap={actaEngagementMap}
+            agendaEvents={agendaEvents}
+            agendaRsvps={agendaRsvps}
             callsSurveys={callsSurveys}
             contactMessages={contactMessages}
             sessions={sessions}
@@ -692,6 +710,7 @@ function PortalOrchestrator() {
             galleryAlbums={galleryAlbums}
             documents={documents}
             actas={actas}
+            actaEngagementMap={actaEngagementMap}
             publicDepartamental={publicDepartamental}
             callsSurveys={callsSurveys}
             publicVotes={publicVotes}
@@ -708,6 +727,7 @@ function PortalOrchestrator() {
               setAuthModalTab('login');
               setAuthModalOpen(true);
             }}
+            onCitizenAuthChange={() => void loadPublicState()}
             onEnterPrivatePortal={() => setViewMode('private')}
           />
         )}
