@@ -76,7 +76,7 @@ export function AvatarBadge({
 
   const statusDotCls =
     statusIndicator === 'in_session'
-      ? 'bg-emerald-500 ring-2 ring-white dark:ring-slate-900 animate-pulse'
+      ? 'bg-emerald-500 ring-2 ring-white dark:ring-slate-900'
       : statusIndicator === 'active'
       ? 'bg-emerald-500 ring-2 ring-white dark:ring-slate-900'
       : statusIndicator === 'inactive'
@@ -101,7 +101,7 @@ export function AvatarBadge({
           {!loaded && (
             <div
               aria-hidden="true"
-              className="absolute inset-0 bg-gradient-to-br from-slate-200 to-slate-300 dark:from-slate-800 dark:to-slate-700 animate-pulse"
+              className="absolute inset-0 bg-slate-200 dark:bg-slate-800"
             />
           )}
           <img

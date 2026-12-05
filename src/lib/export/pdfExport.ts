@@ -101,15 +101,15 @@ function drawInstitutionalBanner(
   if (logo) {
     try {
       const ratio = logo.width / Math.max(1, logo.height);
-      const maxH = 13;
-      const maxW = 42;
+      const maxH = 14;
+      const maxW = 45;
       let drawW = maxH * ratio;
       let drawH = maxH;
       if (drawW > maxW) {
         drawW = maxW;
         drawH = maxW / ratio;
       }
-      const drawY = 13 + (14 - drawH) / 2;
+      const drawY = 12.5 + (14.5 - drawH) / 2;
       doc.addImage(logo.dataUrl, 'PNG', margin, drawY, drawW, drawH);
       logoUsedWidth = drawW;
     } catch {
@@ -393,19 +393,17 @@ function appendQrAndSignatures(
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(7.5);
         doc.setTextColor(15, 23, 42);
-        doc.text(slot.signatureTitle, centerX, lineY + 4, { align: 'center' });
+        const titleLine = doc.splitTextToSize(slot.signatureTitle, slotW - 6)[0] || slot.signatureTitle;
+        doc.text(titleLine, centerX, lineY + 4, { align: 'center' });
 
         doc.setFont('helvetica', 'normal');
-        doc.setFontSize(6.8);
+        doc.setFontSize(6.6);
         doc.setTextColor(51, 65, 85);
-        doc.text(
-          `${slot.hash ? `Sello: ${slot.hash.slice(0, 10)}` : ''} · ${
-            slot.signedAt ? formatBogotaDateTime(slot.signedAt) : ''
-          }`,
-          centerX,
-          lineY + 8,
-          { align: 'center' }
-        );
+        const metaText = `${slot.hash ? `Sello: ${slot.hash.slice(0, 8)}` : ''} · ${
+          slot.signedAt ? formatBogotaDateTime(slot.signedAt) : ''
+        }`;
+        const metaLine = doc.splitTextToSize(metaText, slotW - 6)[0] || metaText;
+        doc.text(metaLine, centerX, lineY + 8, { align: 'center' });
       } else if (slot.status === 'rechazado') {
         doc.setFillColor(254, 242, 242);
         doc.setDrawColor(254, 202, 202);
@@ -423,14 +421,15 @@ function appendQrAndSignatures(
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(7.5);
         doc.setTextColor(15, 23, 42);
-        doc.text(slot.signatureTitle, centerX, lineY + 4, { align: 'center' });
+        const titleLine = doc.splitTextToSize(slot.signatureTitle, slotW - 6)[0] || slot.signatureTitle;
+        doc.text(titleLine, centerX, lineY + 4, { align: 'center' });
 
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(6.8);
         doc.setTextColor(127, 29, 29);
-        doc.text(slot.signedByName || slot.assignedHolderName || '', centerX, lineY + 8, {
-          align: 'center',
-        });
+        const rejName = slot.signedByName || slot.assignedHolderName || '';
+        const rejLine = doc.splitTextToSize(rejName, slotW - 6)[0] || rejName;
+        doc.text(rejLine, centerX, lineY + 8, { align: 'center' });
       } else {
         doc.setFillColor(248, 250, 252);
         doc.setDrawColor(203, 213, 225);
@@ -448,17 +447,15 @@ function appendQrAndSignatures(
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(7.5);
         doc.setTextColor(15, 23, 42);
-        doc.text(slot.signatureTitle, centerX, lineY + 4, { align: 'center' });
+        const titleLine = doc.splitTextToSize(slot.signatureTitle, slotW - 6)[0] || slot.signatureTitle;
+        doc.text(titleLine, centerX, lineY + 4, { align: 'center' });
 
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(7);
         doc.setTextColor(71, 85, 105);
-        doc.text(
-          slot.assignedHolderName || 'Cargo por asignar en Mesa',
-          centerX,
-          lineY + 8,
-          { align: 'center' }
-        );
+        const holderText = slot.assignedHolderName || 'Cargo por asignar en Mesa';
+        const holderLine = doc.splitTextToSize(holderText, slotW - 6)[0] || holderText;
+        doc.text(holderLine, centerX, lineY + 8, { align: 'center' });
       }
     });
 

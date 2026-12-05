@@ -178,7 +178,7 @@ export function HeroBannerSection({
     <section
       id="inicio"
       style={isSpecialTheme ? { backgroundColor: 'var(--cmj-hero-bg)' } : undefined}
-      className="relative pt-8 pb-16 sm:pt-12 sm:pb-20 overflow-hidden transition-colors duration-300"
+      className="relative pt-8 pb-14 sm:pt-12 sm:pb-18 overflow-hidden transition-colors duration-200"
     >
       <TolimaLandscapeBackdrop />
       <ThemeSvgPattern
@@ -186,21 +186,21 @@ export function HeroBannerSection({
         className="text-[var(--cmj-accent)] opacity-60"
       />
 
-      <div className="relative z-10 mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
-          <div className="lg:col-span-6 space-y-6">
-            <div className="inline-flex flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--cmj-accent)]">
+      <div className="relative z-10 mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 space-y-8">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch">
+          <div className="lg:col-span-6 flex flex-col justify-center space-y-5">
+            <div className="inline-flex flex-wrap items-center gap-2 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
               <span className="inline-flex h-2 w-5 rounded-full cmj-tricolor-hairline" aria-hidden="true" />
               <MapPin className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
-              <span>Flandes, Tolima · Colombia</span>
-              <span className="text-slate-400 dark:text-slate-600">·</span>
-              <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+              <span>Flandes, Tolima · Puerta de Oro del Tolima</span>
+              <span aria-hidden="true" className="text-slate-400 dark:text-slate-600">·</span>
+              <span className="text-slate-600 dark:text-slate-400">
                 Ley 1622 y Ley 1885
               </span>
             </div>
 
             {isSpecialTheme && (
-              <p className="inline-flex items-center gap-2 rounded-xl border border-[var(--cmj-accent)]/25 bg-[var(--cmj-surface)]/90 px-3 py-1.5 text-xs font-semibold text-[var(--cmj-accent)]">
+              <p className="inline-flex w-fit items-center gap-2 rounded-xl border border-[var(--cmj-accent)]/25 bg-[var(--cmj-surface)]/90 px-3 py-1.5 text-xs font-semibold text-[var(--cmj-accent)]">
                 {resolvedTheme.emoji && <span aria-hidden="true">{resolvedTheme.emoji}</span>}
                 <span>{resolvedTheme.greeting}</span>
               </p>
@@ -217,60 +217,31 @@ export function HeroBannerSection({
             <div className="flex flex-wrap items-center gap-3 pt-1">
               <button
                 type="button"
-                onClick={() => onNavigate('consejeros')}
-                className="inline-flex items-center gap-2 rounded-xl bg-[var(--cmj-accent)] px-5 py-3 text-sm font-semibold text-[var(--cmj-accent-contrast)] hover:bg-[var(--cmj-accent-strong)] shadow-sm hover:shadow-md transition-all cursor-pointer"
+                onClick={() => onNavigate('documentos')}
+                className="min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-[var(--cmj-accent)] px-5 py-2.5 text-sm font-semibold text-[var(--cmj-accent-contrast)] hover:bg-[var(--cmj-accent-strong)] shadow-xs transition-all duration-150 cursor-pointer whitespace-nowrap shrink-0"
               >
-                Conocer a los consejeros
+                Explorar Actas Oficiales
                 <ArrowUpRight className="h-4 w-4" />
               </button>
               <button
                 type="button"
+                onClick={() => onNavigate('consejeros')}
+                className="min-h-[44px] inline-flex items-center gap-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 px-4 py-2.5 text-sm font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                Conocer a los consejeros
+              </button>
+              <button
+                type="button"
                 onClick={() => onNavigate('convocatorias')}
-                className="inline-flex items-center gap-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white/90 dark:bg-slate-900/90 px-5 py-3 text-sm font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                className="min-h-[44px] inline-flex items-center gap-1.5 px-2 py-2 text-sm font-semibold text-emerald-800 dark:text-emerald-300 hover:underline transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0"
               >
                 Participar y opinar
               </button>
             </div>
-
-            {/* Indicadores numéricos calculados desde datos reales */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-5 border-t border-slate-200/80 dark:border-slate-800/80">
-              <div className="rounded-2xl bg-white/90 dark:bg-slate-900/90 backdrop-blur-sm border border-slate-200/80 dark:border-slate-800 border-t-2 border-t-emerald-600 p-3.5 shadow-xs">
-                <p className="font-mono-num text-2xl font-extrabold text-slate-900 dark:text-white">
-                  <AnimatedCounter value={councilorsCount} />
-                </p>
-                <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-0.5">
-                  Consejeros activos
-                </p>
-              </div>
-              <div className="rounded-2xl bg-white/90 dark:bg-slate-900/90 backdrop-blur-sm border border-slate-200/80 dark:border-slate-800 border-t-2 border-t-amber-500 p-3.5 shadow-xs">
-                <p className="font-mono-num text-2xl font-extrabold text-slate-900 dark:text-white">
-                  <AnimatedCounter value={commissionsCount} />
-                </p>
-                <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-0.5">
-                  Comisiones
-                </p>
-              </div>
-              <div className="rounded-2xl bg-white/90 dark:bg-slate-900/90 backdrop-blur-sm border border-slate-200/80 dark:border-slate-800 border-t-2 border-t-blue-600 p-3.5 shadow-xs">
-                <p className="font-mono-num text-2xl font-extrabold text-slate-900 dark:text-white">
-                  <AnimatedCounter value={publishedCount} />
-                </p>
-                <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-0.5">
-                  Publicaciones y actas
-                </p>
-              </div>
-              <div className="rounded-2xl bg-white/90 dark:bg-slate-900/90 backdrop-blur-sm border border-slate-200/80 dark:border-slate-800 border-t-2 border-t-rose-500 p-3.5 shadow-xs">
-                <p className="font-mono-num text-2xl font-extrabold text-slate-900 dark:text-white">
-                  <AnimatedCounter value={openCallsCount} />
-                </p>
-                <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-0.5">
-                  Consultas abiertas
-                </p>
-              </div>
-            </div>
           </div>
 
-          <ParallaxHero className="lg:col-span-6">
-            <div className="relative rounded-3xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-950 aspect-[16/10] shadow-xl">
+          <ParallaxHero className="lg:col-span-6 flex">
+            <div className="relative w-full rounded-3xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 min-h-[290px] lg:h-full shadow-lg flex flex-col">
               {settings.heroImageUrl ? (
                 <>
                   <img
@@ -280,9 +251,9 @@ export function HeroBannerSection({
                     referrerPolicy="no-referrer"
                     className="h-full w-full object-cover"
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-slate-950/15 to-transparent pointer-events-none" />
-                  <div className="absolute bottom-4 left-4 right-4 flex items-center gap-3">
-                    <BrandLogo size="md" className="ring-2 ring-white/80" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/20 to-transparent pointer-events-none" />
+                  <div className="absolute bottom-4 left-4 right-4 flex flex-wrap items-center gap-3">
+                    <BrandLogo variant="acta" size="sm" />
                     <div className="text-white drop-shadow">
                       <p className="text-xs font-extrabold tracking-tight">CMJ Flandes · Tolima</p>
                       <p className="text-[11px] text-white/85">
@@ -292,56 +263,84 @@ export function HeroBannerSection({
                   </div>
                 </>
               ) : (
-                <div
-                  className={`relative h-full w-full bg-gradient-to-br ${
-                    themeGradient || 'from-emerald-800 via-emerald-950 to-slate-950'
-                  } p-6 sm:p-8 flex items-center`}
-                >
-                  {/* Silueta integrada del Nevado del Tolima + olas del Magdalena */}
+                <div className="relative h-full w-full bg-gradient-to-br from-white via-emerald-50/70 to-amber-50/75 dark:from-slate-900 dark:via-emerald-950/55 dark:to-slate-950 p-6 sm:p-8 flex flex-col justify-between gap-5">
+                  <div className="h-1 w-full rounded-full cmj-tricolor-hairline opacity-90" aria-hidden="true" />
+
+                  {/* Silueta geométrica del Nevado del Tolima y el Río Magdalena */}
                   <svg
                     aria-hidden="true"
-                    viewBox="0 0 600 360"
-                    className="absolute inset-0 h-full w-full opacity-20 pointer-events-none"
+                    viewBox="0 0 600 320"
+                    className="absolute inset-0 h-full w-full text-emerald-800/[0.06] dark:text-emerald-300/[0.07] pointer-events-none"
                   >
-                    <defs>
-                      <pattern id="cmj-grid" width="32" height="32" patternUnits="userSpaceOnUse">
-                        <path d="M 32 0 L 0 0 0 32" fill="none" stroke="white" strokeWidth="1" />
-                      </pattern>
-                    </defs>
-                    <rect width="600" height="360" fill="url(#cmj-grid)" />
                     <path
-                      d="M0 300 L110 220 L195 255 L320 145 L435 235 L515 190 L600 240 L600 360 L0 360 Z"
-                      fill="white"
-                      fillOpacity="0.18"
+                      d="M0 280 L110 205 L195 240 L315 135 L430 220 L515 175 L600 225 L600 320 L0 320 Z"
+                      fill="currentColor"
                     />
                     <path
-                      d="M0 295 C 140 250, 260 330, 380 280 C 470 242, 540 292, 600 265 L 600 360 L 0 360 Z"
-                      fill="white"
-                      fillOpacity="0.22"
+                      d="M0 278 C 140 242, 260 310, 380 266 C 470 232, 540 275, 600 250 L 600 320 L 0 320 Z"
+                      fill="#d97706"
+                      fillOpacity="0.08"
                     />
                   </svg>
 
-                  <div className="relative z-10 w-full flex flex-col sm:flex-row items-center gap-6 sm:gap-8">
-                    <BrandLogo
-                      size="hero"
-                      className="ring-4 ring-white/25 shadow-2xl"
-                    />
-                    <div className="space-y-2.5 text-center sm:text-left text-white">
-                      <p className="text-[11px] font-bold uppercase tracking-widest text-amber-200">
-                        Puerta de Oro del Tolima · Río Magdalena
-                      </p>
-                      <h2 className="text-xl sm:text-2xl font-extrabold leading-tight text-balance">
-                        Participación, control social y agenda juvenil en Flandes
-                      </h2>
-                      <p className="text-xs text-white/85 leading-relaxed max-w-sm">
-                        Espacio oficial de encuentro entre los consejeros municipales de juventud, instituciones y ciudadanía.
-                      </p>
+                  <div className="relative z-10 flex flex-col sm:flex-row items-center justify-center sm:justify-between gap-5 my-auto">
+                    <div className="flex items-center gap-3.5">
+                      <BrandLogo variant="portal" size="lg" className="ring-2 ring-emerald-700/15 dark:ring-white/15" />
+                      <BrandLogo variant="acta" size="lg" />
                     </div>
+                  </div>
+
+                  <div className="relative z-10 rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white/90 dark:bg-slate-950/85 backdrop-blur-sm p-4 space-y-1.5">
+                    <p className="text-[11px] font-bold text-amber-700 dark:text-amber-400">
+                      Puerta de Oro del Tolima · A orillas de los ríos Magdalena y Coello
+                    </p>
+                    <h2 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white leading-snug text-balance">
+                      Participación, control social y agenda juvenil en Flandes
+                    </h2>
+                    <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                      Transparencia pública, actas verificables con firma digital SHA-256 y diálogo directo entre juventud, Mesa Directiva y ciudadanía.
+                    </p>
                   </div>
                 </div>
               )}
             </div>
           </ParallaxHero>
+        </div>
+
+        {/* Fila horizontal de indicadores calculados desde datos reales */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-2">
+          <div className="rounded-2xl bg-white/95 dark:bg-slate-900/95 border border-slate-200/90 dark:border-slate-800 border-t-2 border-t-emerald-700 p-4 shadow-xs">
+            <p className="font-mono-num text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums">
+              <AnimatedCounter value={councilorsCount} />
+            </p>
+            <p className="text-xs font-medium text-slate-600 dark:text-slate-400 mt-0.5">
+              Consejeros activos
+            </p>
+          </div>
+          <div className="rounded-2xl bg-white/95 dark:bg-slate-900/95 border border-slate-200/90 dark:border-slate-800 border-t-2 border-t-amber-600 p-4 shadow-xs">
+            <p className="font-mono-num text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums">
+              <AnimatedCounter value={commissionsCount} />
+            </p>
+            <p className="text-xs font-medium text-slate-600 dark:text-slate-400 mt-0.5">
+              Comisiones de trabajo
+            </p>
+          </div>
+          <div className="rounded-2xl bg-white/95 dark:bg-slate-900/95 border border-slate-200/90 dark:border-slate-800 border-t-2 border-t-blue-700 p-4 shadow-xs">
+            <p className="font-mono-num text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums">
+              <AnimatedCounter value={publishedCount} />
+            </p>
+            <p className="text-xs font-medium text-slate-600 dark:text-slate-400 mt-0.5">
+              Publicaciones y actas
+            </p>
+          </div>
+          <div className="rounded-2xl bg-white/95 dark:bg-slate-900/95 border border-slate-200/90 dark:border-slate-800 border-t-2 border-t-rose-700 p-4 shadow-xs">
+            <p className="font-mono-num text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums">
+              <AnimatedCounter value={openCallsCount} />
+            </p>
+            <p className="text-xs font-medium text-slate-600 dark:text-slate-400 mt-0.5">
+              Consultas abiertas
+            </p>
+          </div>
         </div>
       </div>
     </section>

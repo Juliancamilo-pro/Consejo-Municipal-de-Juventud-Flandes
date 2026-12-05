@@ -1112,6 +1112,7 @@ export const BASE_ROLE_PERMISSIONS: Record<RoleLabel, PermissionKey[]> = {
     'comision.ver_todas',
     'sesiones.ver',
     'actas.ver',
+    'actas.eliminar',
     'votaciones.ver',
     'compromisos.ver',
     'documentos.ver',

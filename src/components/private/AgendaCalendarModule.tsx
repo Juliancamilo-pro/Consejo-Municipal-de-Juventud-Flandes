@@ -722,8 +722,8 @@ export function AgendaCalendarModule({
                         key={it.id}
                         type="button"
                         onClick={() => setDetailEvent(it)}
-                        style={{ borderLeftColor: it.colorHex }}
-                        className="w-full text-left rounded-xl border-l-4 bg-slate-50 dark:bg-slate-800/70 hover:bg-slate-100 dark:hover:bg-slate-800 p-2 space-y-0.5 cursor-pointer"
+                        style={{ borderTopColor: it.colorHex }}
+                        className="w-full text-left rounded-xl border border-slate-200 dark:border-slate-700 border-t-2 bg-slate-50 dark:bg-slate-800/70 hover:bg-slate-100 dark:hover:bg-slate-800 p-2 space-y-0.5 cursor-pointer transition-colors duration-150"
                       >
                         <p className="text-[10px] font-mono-num text-slate-500">
                           {it.startTime}–{it.endTime}
@@ -776,8 +776,8 @@ export function AgendaCalendarModule({
                       key={it.id}
                       type="button"
                       onClick={() => setDetailEvent(it)}
-                      style={{ borderLeftColor: it.colorHex }}
-                      className="w-full text-left rounded-2xl border border-slate-200 dark:border-slate-800 border-l-4 bg-slate-50/70 dark:bg-slate-950/60 hover:border-emerald-500 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer"
+                      style={{ borderTopColor: it.colorHex }}
+                      className="w-full text-left rounded-2xl border border-slate-200 dark:border-slate-800 border-t-2 bg-slate-50/70 dark:bg-slate-950/60 hover:border-emerald-500 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer transition-colors duration-150"
                     >
                       <div className="space-y-1 min-w-0">
                         <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 font-mono-num">

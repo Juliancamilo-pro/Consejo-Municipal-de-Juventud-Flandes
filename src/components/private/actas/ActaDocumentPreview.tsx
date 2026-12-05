@@ -174,6 +174,9 @@ export function ActaDocumentPreview({
             <p className="text-[11px] uppercase font-bold text-emerald-700">
               Estado: {acta.status}
               {acta.isCorrection ? ' · Adenda' : ''}
+              {acta.structuredData?.publishedFormatMode === 'original'
+                ? ' · Formato original'
+                : ''}
             </p>
           </div>
         </div>

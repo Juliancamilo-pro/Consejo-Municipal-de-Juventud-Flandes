@@ -854,6 +854,29 @@ export interface ActaClosingChecklist {
   commitmentsAssigned: boolean;
 }
 
+export interface ActaManualAttendee {
+  id: string;
+  fullName: string;
+  roleLabel: string;
+  entity?: string;
+  countsForQuorum?: boolean;
+  status: ActaAttendanceDetailStatus;
+  arrivalTime?: string;
+  departureTime?: string;
+  note?: string;
+}
+
+export interface ActaOriginalFormatBackup {
+  adaptedAt: string;
+  adaptedByName?: string;
+  title?: string;
+  agenda: string;
+  development: string;
+  propositions: string;
+  commitmentsSummary: string;
+  closingNotes: string;
+}
+
 export interface ActaStructuredData {
   agendaItems?: ActaAgendaItem[];
   agendaApproved?: boolean;
@@ -862,12 +885,16 @@ export interface ActaStructuredData {
   interventions?: ActaIntervention[];
   propositionsList?: ActaPropositionItem[];
   attendanceNotes?: Record<string, ActaAttendanceNote>;
+  manualAttendees?: ActaManualAttendee[];
+  excludedCouncilorUids?: string[];
   linkedCommitmentIds?: string[];
   closingTime?: string;
   nextSessionDate?: string;
   nextSessionLocation?: string;
   closingChecklist?: Partial<ActaClosingChecklist>;
   noVotesConfirmed?: boolean;
+  publishedFormatMode?: 'oficial' | 'original';
+  originalFormatBackup?: ActaOriginalFormatBackup;
   lastSavedAt?: string;
 }
 
@@ -930,6 +957,10 @@ export interface PortalActa {
   comments: ActaComment[];
   history: ActaHistoryEntry[];
   verificationHash?: string;
+  deletedAt?: string;
+  deletedByUid?: string;
+  deletedByName?: string;
+  deleteReason?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }

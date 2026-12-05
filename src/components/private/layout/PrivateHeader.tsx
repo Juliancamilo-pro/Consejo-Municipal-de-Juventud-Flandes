@@ -78,12 +78,19 @@ export function PrivateHeader({
           <Menu className="h-5 w-5" />
         </button>
         <div className="min-w-0">
-          <p className="text-sm font-bold truncate text-slate-900 dark:text-white">
+          <nav
+            aria-label="Ruta de navegación"
+            className="hidden sm:flex items-center gap-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate"
+          >
+            <span>Portal CMJ · Flandes</span>
+            <span aria-hidden="true">/</span>
+            <span className="text-emerald-700 dark:text-emerald-400 font-semibold truncate">
+              {activeModuleLabel}
+            </span>
+          </nav>
+          <h1 className="text-sm font-bold truncate text-slate-900 dark:text-white leading-tight">
             {activeModuleLabel}
-          </p>
-          <p className="hidden sm:block text-[11px] text-slate-500 dark:text-slate-400 truncate">
-            Consejo Municipal de Juventudes · Flandes, Tolima
-          </p>
+          </h1>
         </div>
       </div>
 

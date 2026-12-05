@@ -3,6 +3,8 @@ import type {
   ActaAttendanceDetailStatus,
   ActaClosingChecklist,
   ActaIntervention,
+  ActaManualAttendee,
+  ActaOriginalFormatBackup,
   ActaPropositionItem,
   ActaSignature,
   ActaSignatureStatus,
@@ -318,6 +320,7 @@ export interface ActaQuorumSnapshot {
   excusedCount: number;
   unexcusedCount: number;
   unmarkedCount: number;
+  guestCount: number;
   summaryText: string;
 }
 
@@ -328,9 +331,24 @@ export function computeActaQuorumSnapshot(params: {
   manualQuorumCount?: number;
   manualQuorumRequired?: number;
   attendanceNotes?: Record<string, { status?: ActaAttendanceDetailStatus }>;
+  manualAttendees?: ActaManualAttendee[];
+  excludedCouncilorUids?: string[];
 }): ActaQuorumSnapshot {
-  const { activeCouncilors, session, attendanceRecords, attendanceNotes } = params;
-  const totalMembers = activeCouncilors.length;
+  const {
+    activeCouncilors,
+    session,
+    attendanceRecords,
+    attendanceNotes,
+    manualAttendees = [],
+    excludedCouncilorUids = [],
+  } = params;
+
+  const excludedSet = new Set(excludedCouncilorUids);
+  const includedCouncilors = activeCouncilors.filter((c) => !excludedSet.has(c.uid));
+  const quorumManualAttendees = manualAttendees.filter((m) => m.countsForQuorum !== false);
+  const guestAttendees = manualAttendees.filter((m) => m.countsForQuorum === false);
+
+  const totalMembers = includedCouncilors.length + quorumManualAttendees.length;
   const fallbackRequired =
     totalMembers > 0 ? Math.floor(totalMembers / 2) + 1 : 0;
   const quorumRequired = Math.max(
@@ -347,45 +365,52 @@ export function computeActaQuorumSnapshot(params: {
   let unexcusedCount = 0;
   let unmarkedCount = 0;
 
+  const tallyStatus = (st?: ActaAttendanceDetailStatus | string) => {
+    if (st === 'presente') presenteCount += 1;
+    else if (st === 'tarde') tardeCount += 1;
+    else if (st === 'salio_antes') salioAntesCount += 1;
+    else if (st === 'excusa') excusedCount += 1;
+    else if (st === 'ausente') unexcusedCount += 1;
+    else unmarkedCount += 1;
+  };
+
   if (session) {
     const attMap = getEffectiveAttendanceMap(session, attendanceRecords);
-    for (const c of activeCouncilors) {
+    for (const c of includedCouncilors) {
       const override = attendanceNotes?.[c.uid]?.status;
-      const st = override || attMap[c.uid];
-      if (st === 'presente') presenteCount += 1;
-      else if (st === 'tarde') tardeCount += 1;
-      else if (st === 'salio_antes') salioAntesCount += 1;
-      else if (st === 'excusa') excusedCount += 1;
-      else if (st === 'ausente') unexcusedCount += 1;
-      else unmarkedCount += 1;
+      tallyStatus(override || attMap[c.uid]);
     }
   } else if (attendanceNotes && Object.keys(attendanceNotes).length > 0) {
-    for (const c of activeCouncilors) {
-      const st = attendanceNotes[c.uid]?.status;
-      if (st === 'presente') presenteCount += 1;
-      else if (st === 'tarde') tardeCount += 1;
-      else if (st === 'salio_antes') salioAntesCount += 1;
-      else if (st === 'excusa') excusedCount += 1;
-      else if (st === 'ausente') unexcusedCount += 1;
-      else unmarkedCount += 1;
+    for (const c of includedCouncilors) {
+      tallyStatus(attendanceNotes[c.uid]?.status);
     }
   } else {
-    unmarkedCount = totalMembers;
+    unmarkedCount = includedCouncilors.length;
+  }
+
+  for (const m of quorumManualAttendees) {
+    tallyStatus(m.status);
   }
 
   const computedFromList = presenteCount + tardeCount + salioAntesCount;
-  const validAttendees =
-    session || (attendanceNotes && Object.keys(attendanceNotes).length > 0)
-      ? computedFromList
-      : Math.max(0, Math.round(params.manualQuorumCount ?? 0));
+  const hasExplicitAttendance =
+    Boolean(session) ||
+    (attendanceNotes && Object.keys(attendanceNotes).length > 0) ||
+    quorumManualAttendees.length > 0;
+  const validAttendees = hasExplicitAttendance
+    ? computedFromList
+    : Math.max(0, Math.round(params.manualQuorumCount ?? 0));
 
   const denominator = totalMembers > 0 ? totalMembers : Math.max(quorumRequired, validAttendees);
-  const attendancePct = denominator > 0 ? Math.min(100, Math.round((validAttendees / denominator) * 100)) : 0;
+  const attendancePct =
+    denominator > 0 ? Math.min(100, Math.round((validAttendees / denominator) * 100)) : 0;
 
   // Ley 1622 / 1885: quórum deliberatorio >= 1/3 de integrantes (mínimo 1 cuando hay miembros);
   // quórum decisorio >= quorumRequired (mitad + 1)
   const deliberativeThreshold =
-    totalMembers > 0 ? Math.max(1, Math.ceil(totalMembers / 3)) : Math.max(1, Math.ceil(quorumRequired / 2));
+    totalMembers > 0
+      ? Math.max(1, Math.ceil(totalMembers / 3))
+      : Math.max(1, Math.ceil(quorumRequired / 2));
   const deliberativeMet = validAttendees > 0 && validAttendees >= deliberativeThreshold;
   const decisoryMet = quorumRequired > 0 ? validAttendees >= quorumRequired : validAttendees > 0;
 
@@ -404,6 +429,7 @@ export function computeActaQuorumSnapshot(params: {
     excusedCount,
     unexcusedCount,
     unmarkedCount,
+    guestCount: guestAttendees.length,
     summaryText,
   };
 }
@@ -732,4 +758,300 @@ export function buildActaVerificationUrl(hashOrCode?: string, origin?: string): 
     origin ||
     (typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '');
   return base ? `${base}/verificar/${encodeURIComponent(clean)}` : `/verificar/${encodeURIComponent(clean)}`;
+}
+
+export interface ActaFormatAnalysis {
+  isOfficialFormat: boolean;
+  score: number;
+  issues: string[];
+  detectedSections: string[];
+}
+
+export function analyzeActaOfficialFormat(acta: Pick<
+  PortalActa,
+  | 'title'
+  | 'meetingDate'
+  | 'location'
+  | 'quorumCount'
+  | 'quorumRequired'
+  | 'agenda'
+  | 'development'
+  | 'propositions'
+  | 'commitmentsSummary'
+  | 'closingNotes'
+  | 'linkedVoteIds'
+  | 'structuredData'
+>): ActaFormatAnalysis {
+  const sd = acta.structuredData || {};
+  const issues: string[] = [];
+  const detectedSections: string[] = [];
+
+  const hasHeader = Boolean(
+    acta.title?.trim() && acta.meetingDate?.trim() && acta.location?.trim()
+  );
+  if (hasHeader) detectedSections.push('1. Encabezado');
+  else issues.push('Falta completar los datos institucionales del encabezado.');
+
+  const hasQuorum =
+    (acta.quorumCount ?? 0) > 0 ||
+    Object.keys(sd.attendanceNotes || {}).length > 0 ||
+    (sd.manualAttendees || []).length > 0 ||
+    Boolean(sd.closingChecklist?.quorumVerified);
+  if (hasQuorum) detectedSections.push('2. Quórum y asistencia');
+  else issues.push('No se registra asistencia ni verificación de quórum.');
+
+  const agendaLen = (acta.agenda || '').trim().length;
+  const hasAgenda = agendaLen >= 8 || (sd.agendaItems || []).length > 0;
+  if (hasAgenda) detectedSections.push('3. Orden del día');
+  else issues.push('El orden del día está vacío o sin enumerar.');
+
+  const devText = (acta.development || '').trim();
+  const hasDev = devText.length >= 15 || (sd.interventions || []).length > 0;
+  if (hasDev) detectedSections.push('4. Desarrollo');
+  else issues.push('El desarrollo de la sesión requiere contenido estructurado.');
+
+  const hasProps =
+    (acta.propositions || '').trim().length >= 8 ||
+    (sd.propositionsList || []).length > 0 ||
+    (acta.linkedVoteIds || []).length > 0 ||
+    Boolean(sd.noVotesConfirmed);
+  if (hasProps) detectedSections.push('5. Proposiciones y votaciones');
+  else issues.push('No hay sección de proposiciones, votaciones o constancia.');
+
+  const hasCommitments =
+    (acta.commitmentsSummary || '').trim().length >= 8 ||
+    (sd.linkedCommitmentIds || []).length > 0;
+  if (hasCommitments) detectedSections.push('6. Compromisos');
+  else issues.push('Falta sección de compromisos y responsables.');
+
+  const hasClosing = (acta.closingNotes || '').trim().length >= 12;
+  if (hasClosing) detectedSections.push('7. Cierre y firmas');
+  else issues.push('Falta la constancia formal de cierre.');
+
+  // Detectar documentos pegados en bloque dentro de "Desarrollo" o "Orden del día"
+  const mixedHeadersInDev =
+    /(?:^|\n)\s*(?:\d+[\.\)]\s*)?(?:orden del d[ií]a|proposiciones|compromisos|clausura|cierre de la sesi[oó]n)\b/i.test(
+      devText
+    ) &&
+    (!hasAgenda || !hasProps || !hasCommitments || !hasClosing);
+  if (mixedHeadersInDev) {
+    issues.push('El texto combina secciones distintas en un solo bloque narrativo.');
+  }
+
+  const score = Math.round((detectedSections.length / 7) * 100);
+  const explicitlyAdapted = sd.publishedFormatMode === 'oficial' && issues.length === 0;
+  const isOfficialFormat =
+    (explicitlyAdapted || (detectedSections.length >= 6 && !mixedHeadersInDev)) &&
+    issues.length <= 1;
+
+  return {
+    isOfficialFormat,
+    score,
+    issues,
+    detectedSections,
+  };
+}
+
+export interface ActaAdaptedDraft {
+  agenda: string;
+  development: string;
+  propositions: string;
+  commitmentsSummary: string;
+  closingNotes: string;
+  structuredData: ActaStructuredData;
+  backup: ActaOriginalFormatBackup;
+  summaryChanges: string[];
+}
+
+export function adaptActaToOfficialFormat(
+  acta: Pick<
+    PortalActa,
+    | 'consecutive'
+    | 'title'
+    | 'meetingDate'
+    | 'location'
+    | 'quorumCount'
+    | 'quorumRequired'
+    | 'agenda'
+    | 'development'
+    | 'propositions'
+    | 'commitmentsSummary'
+    | 'closingNotes'
+    | 'structuredData'
+  >,
+  actorName = 'Mesa Directiva'
+): ActaAdaptedDraft {
+  const sd: ActaStructuredData = { ...(acta.structuredData || {}) };
+  const backup: ActaOriginalFormatBackup = sd.originalFormatBackup || {
+    adaptedAt: new Date().toISOString(),
+    adaptedByName: actorName,
+    title: acta.title || '',
+    agenda: acta.agenda || '',
+    development: acta.development || '',
+    propositions: acta.propositions || '',
+    commitmentsSummary: acta.commitmentsSummary || '',
+    closingNotes: acta.closingNotes || '',
+  };
+
+  const summaryChanges: string[] = [];
+  const agendaBucket: string[] = acta.agenda?.trim() ? [acta.agenda.trim()] : [];
+  const devBucket: string[] = [];
+  const propBucket: string[] = acta.propositions?.trim() ? [acta.propositions.trim()] : [];
+  const commBucket: string[] = acta.commitmentsSummary?.trim()
+    ? [acta.commitmentsSummary.trim()]
+    : [];
+  const closeBucket: string[] = acta.closingNotes?.trim() ? [acta.closingNotes.trim()] : [];
+
+  type AdaptTarget = 'agenda' | 'development' | 'propositions' | 'commitments' | 'closing';
+
+  // Analizar líneas del desarrollo por encabezados temáticos sin perder ni un carácter
+  const devLines = String(acta.development || '').split('\n');
+  let activeTarget: AdaptTarget = 'development';
+
+  const headingMatchers: Array<{
+    target: AdaptTarget;
+    re: RegExp;
+  }> = [
+    {
+      target: 'agenda',
+      re: /^\s*(?:\d+[\.\)]\s*)?(?:orden\s+del\s+d[ií]a|puntos\s+a\s+tratar)\s*[:.-]?\s*$/i,
+    },
+    {
+      target: 'propositions',
+      re: /^\s*(?:\d+[\.\)]\s*)?(?:proposiciones(?:\s+y\s+acuerdos)?|acuerdos|decisiones|votaciones)\s*[:.-]?\s*$/i,
+    },
+    {
+      target: 'commitments',
+      re: /^\s*(?:\d+[\.\)]\s*)?(?:compromisos(?:\s+y\s+tareas)?|tareas\s+asignadas|plan\s+de\s+acci[oó]n)\s*[:.-]?\s*$/i,
+    },
+    {
+      target: 'closing',
+      re: /^\s*(?:\d+[\.\)]\s*)?(?:cierre(?:\s+de\s+(?:la\s+)?sesi[oó]n)?|clausura|constancia\s+final)\s*[:.-]?\s*$/i,
+    },
+    {
+      target: 'development',
+      re: /^\s*(?:\d+[\.\)]\s*)?(?:desarrollo(?:\s+de\s+(?:la\s+)?sesi[oó]n)?|intervenciones|verificaci[oó]n\s+de\s+(?:qu[oó]rum|asistencia))\s*[:.-]?\s*$/i,
+    },
+  ];
+
+  const extractedAgendaLines: string[] = [];
+  const extractedDevLines: string[] = [];
+  const extractedPropLines: string[] = [];
+  const extractedCommLines: string[] = [];
+  const extractedCloseLines: string[] = [];
+
+  for (const rawLine of devLines) {
+    const line = rawLine.trimEnd();
+    const matchedHeading = headingMatchers.find((m) => m.re.test(line));
+    if (matchedHeading) {
+      activeTarget = matchedHeading.target;
+      // Conservar encabezado contextual en desarrollo o saltar solo etiqueta redundante cuando cambia a otra sección vacía
+      if (activeTarget === 'development') {
+        extractedDevLines.push(line);
+      } else {
+        summaryChanges.push(`Se clasificó el bloque "${line.trim()}" en su sección oficial.`);
+      }
+      continue;
+    }
+
+    if (activeTarget === 'agenda') extractedAgendaLines.push(line);
+    else if (activeTarget === 'propositions') extractedPropLines.push(line);
+    else if (activeTarget === 'commitments') extractedCommLines.push(line);
+    else if (activeTarget === 'closing') extractedCloseLines.push(line);
+    else extractedDevLines.push(line);
+  }
+
+  if (extractedAgendaLines.join('\n').trim()) {
+    agendaBucket.push(extractedAgendaLines.join('\n').trim());
+  }
+  if (extractedDevLines.join('\n').trim()) {
+    devBucket.push(extractedDevLines.join('\n').trim());
+  }
+  if (extractedPropLines.join('\n').trim()) {
+    propBucket.push(extractedPropLines.join('\n').trim());
+  }
+  if (extractedCommLines.join('\n').trim()) {
+    commBucket.push(extractedCommLines.join('\n').trim());
+  }
+  if (extractedCloseLines.join('\n').trim()) {
+    closeBucket.push(extractedCloseLines.join('\n').trim());
+  }
+
+  let nextAgenda = agendaBucket.join('\n\n').trim();
+  if (!nextAgenda) {
+    nextAgenda = [
+      '1. Verificación de quórum y apertura de sesión.',
+      `2. Desarrollo central: ${acta.title || 'Agenda institucional del CMJ Flandes'}.`,
+      '3. Proposiciones, compromisos y cierre.',
+    ].join('\n');
+    summaryChanges.push('Se generó la estructura base de Orden del día (Sección 3).');
+  } else {
+    // Asegurar numeración ordenada si eran líneas sueltas sin numerar
+    const agLines = nextAgenda.split('\n').filter((l) => l.trim());
+    const alreadyNumbered = agLines.every((l) => /^\d+[\.\)]/.test(l.trim()));
+    if (!alreadyNumbered && agLines.length > 1) {
+      nextAgenda = agLines
+        .map((l, idx) => (/^\d+[\.\)]/.test(l.trim()) ? l.trim() : `${idx + 1}. ${l.trim()}`))
+        .join('\n');
+      summaryChanges.push('Se numeraron los puntos del Orden del día.');
+    }
+  }
+
+  let nextDevelopment = devBucket.join('\n\n').trim();
+  if (!nextDevelopment) {
+    nextDevelopment = `Sesión documentada el ${acta.meetingDate || 'fecha registrada'} en ${
+      acta.location || 'Flandes, Tolima'
+    } correspondiente a "${acta.title || acta.consecutive}".`;
+    summaryChanges.push('Se incorporó encabezado narrativo en Desarrollo (Sección 4).');
+  }
+
+  let nextPropositions = propBucket.join('\n\n').trim();
+  if (!nextPropositions) {
+    nextPropositions =
+      'Constancia secretarial: No se registraron proposiciones o votaciones adicionales separadas durante esta sesión.';
+    sd.noVotesConfirmed = true;
+    summaryChanges.push('Se añadió constancia formal en Proposiciones y Votaciones (Sección 5).');
+  }
+
+  let nextCommitments = commBucket.join('\n\n').trim();
+  if (!nextCommitments) {
+    nextCommitments =
+      'Constancia secretarial: Sin compromisos adicionales pendientes asignados en esta sesión.';
+    summaryChanges.push('Se añadió constancia formal en Compromisos (Sección 6).');
+  }
+
+  let nextClosing = closeBucket.join('\n\n').trim();
+  if (!nextClosing) {
+    nextClosing = generateClosingTextFromTemplate({
+      consecutive: acta.consecutive,
+      meetingDate: acta.meetingDate,
+      closingTime: sd.closingTime,
+      location: acta.location,
+      quorumCount: acta.quorumCount,
+      quorumRequired: acta.quorumRequired,
+      nextSessionDate: sd.nextSessionDate,
+      nextSessionLocation: sd.nextSessionLocation,
+    });
+    summaryChanges.push('Se redactó la constancia oficial de cierre respetando la fecha original (Sección 7).');
+  }
+
+  if (!sd.agendaItems || sd.agendaItems.length === 0) {
+    sd.agendaItems = parseLegacyAgendaToItems(nextAgenda);
+  }
+  sd.originalFormatBackup = backup;
+  sd.publishedFormatMode = 'oficial';
+
+  return {
+    agenda: nextAgenda,
+    development: nextDevelopment,
+    propositions: nextPropositions,
+    commitmentsSummary: nextCommitments,
+    closingNotes: nextClosing,
+    structuredData: sd,
+    backup,
+    summaryChanges:
+      summaryChanges.length > 0
+        ? summaryChanges
+        : ['Contenido verificado y organizado en las 7 secciones oficiales del CMJ Flandes.'],
+  };
 }

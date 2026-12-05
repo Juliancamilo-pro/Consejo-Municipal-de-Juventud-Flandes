@@ -1238,6 +1238,7 @@ export function PublicMediaAndCivic({
                         </h3>
                         <p className="font-mono-num text-[11px] text-slate-500 dark:text-slate-400">
                           {a.meetingDate} · {a.location} · {a.signatures.length} firma(s)
+                          {a.structuredData?.publishedFormatMode === 'original' && ' · Formato original'}
                         </p>
                         {a.verificationHash && (
                           <p className="font-mono-num text-[10px] text-slate-400 truncate">
@@ -1815,6 +1816,8 @@ export function PublicMediaAndCivic({
                   <p className="text-xs text-slate-500">
                     {selectedPublicActa.meetingDate} · {selectedPublicActa.location} · Quórum{' '}
                     {selectedPublicActa.quorumCount}/{selectedPublicActa.quorumRequired}
+                    {selectedPublicActa.structuredData?.publishedFormatMode === 'original' &&
+                      ' · Formato original'}
                   </p>
                 </div>
               </div>

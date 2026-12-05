@@ -103,11 +103,11 @@ export function registerAgendaRoutes(app: express.Express) {
       }
       if (linkedActaId) {
         const [acta] = await db
-          .select({ id: actas.id })
+          .select({ id: actas.id, deletedAt: actas.deletedAt })
           .from(actas)
           .where(eq(actas.id, linkedActaId))
           .limit(1);
-        if (!acta) {
+        if (!acta || acta.deletedAt) {
           res.status(404).json({ error: 'El acta vinculada no existe.' });
           return;
         }

@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { ApiRequestError, apiRequest } from '../../lib/apiClient';
 import { buildActaPdfBlob, downloadActaDocx, downloadActaPdf } from '../../lib/actaDocxExport';
+import { analyzeActaOfficialFormat, type ActaFormatAnalysis } from '../../lib/actasLogic';
 import { ATTENDANCE_STATUS_META, getEffectiveAttendanceMap } from '../../lib/attendanceUtils';
 import { buildCleanExportFileName } from '../../lib/exportSignatures';
 import { uploadBlobToMedia } from '../../lib/mediaUploadHelper';
@@ -22,6 +23,7 @@ import { ExportMenu } from '../export/ExportMenu';
 import type {
   AccessTier,
   ActaAttendanceDetailStatus,
+  ActaOriginalFormatBackup,
   ActaPublicVisibility,
   ActaSectionKey,
   ActaStatus,
@@ -41,12 +43,15 @@ import type {
 } from '../../types/cmj';
 import { useToast } from '../ToastProvider';
 import { ConfettiBurst, EmptyState } from '../ui/AnimatedPrimitives';
-import { ConfirmDialog, DataToolbar, PaginationBar, ResponsiveModal } from '../ui/DataTableUI';
+import { DataToolbar, PaginationBar, ResponsiveModal } from '../ui/DataTableUI';
 import { ActaCreateModal } from './actas/ActaCreateModal';
+import { ActaDeleteModal } from './actas/ActaDeleteModal';
 import { ActaDocumentPreview } from './actas/ActaDocumentPreview';
 import { ActaEditorWorkspace } from './actas/ActaEditorWorkspace';
 import { ActaModerationAndStatsPanel } from './actas/ActaModerationAndStatsPanel';
 import { ActaReviewAndHistoryPanel } from './actas/ActaReviewAndHistoryPanel';
+import { ActaSmartPublishModal } from './actas/ActaSmartPublishModal';
+import { ActaTrashModal } from './actas/ActaTrashModal';
 import { ACTA_TEMPLATES, PUBLIC_VISIBILITY_META, STATUS_STEPS } from './actas/actasShared';
 import { recordAudit } from './auditHelper';
 import { PermissionDeniedBanner, usePermissions } from './PermissionGate';
@@ -99,6 +104,12 @@ export function ActasModule({
   const canExportActas = can('actas.exportar');
   const canModerateComments = can('actas.moderar_comentarios');
   const canCreateVote = can('votaciones.crear');
+  const canManageSessionAtt = can('sesiones.asistencia_gestionar');
+  const isAuthorizedActaManager =
+    ['Presidente', 'Secretario', 'Administrador técnico'].includes(actorRoleLabel) || canDeleteActa;
+  const isAuthorizedActaReopener =
+    ['Presidente', 'Secretario', 'Administrador técnico'].includes(actorRoleLabel) ||
+    canApproveActa;
 
   const activeCouncilors = useMemo(
     () => publicCouncilors.filter((c) => c.active),
@@ -174,8 +185,19 @@ export function ActasModule({
   const [confettiTrigger, setConfettiTrigger] = useState(0);
   const [deleteTarget, setDeleteTarget] = useState<PortalActa | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [showTrashModal, setShowTrashModal] = useState(false);
   const [showPublishModal, setShowPublishModal] = useState(false);
   const [publishingActaId, setPublishingActaId] = useState<string | null>(null);
+  const [smartPublishTarget, setSmartPublishTarget] = useState<{
+    acta: PortalActa;
+    analysis: ActaFormatAnalysis;
+    pendingPubOptions?: {
+      publicVisibility: ActaPublicVisibility;
+      publicPublishAt: string;
+      redactSensitive: boolean;
+      allowComments: boolean;
+    };
+  } | null>(null);
   const syncedActaIdRef = useRef<string>('');
   const isDirtyRef = useRef<boolean>(false);
 
@@ -210,7 +232,12 @@ export function ActasModule({
     let restored = false;
     try {
       const raw = window.localStorage.getItem(draftKey);
-      if (raw && selectedActa.status !== 'firmada' && selectedActa.status !== 'archivada') {
+      if (
+        raw &&
+        selectedActa.status !== 'aprobada' &&
+        selectedActa.status !== 'firmada' &&
+        selectedActa.status !== 'archivada'
+      ) {
         const parsed = JSON.parse(raw) as Partial<PortalActa>;
         setEditConsecutive(parsed.consecutive ?? selectedActa.consecutive);
         setEditTemplateType(parsed.templateType ?? selectedActa.templateType ?? 'plenaria_ordinaria');
@@ -276,7 +303,13 @@ export function ActasModule({
 
   const isDirty = useMemo(() => {
     if (!selectedActa) return false;
-    if (selectedActa.status === 'firmada' || selectedActa.status === 'archivada') return false;
+    if (
+      selectedActa.status === 'aprobada' ||
+      selectedActa.status === 'firmada' ||
+      selectedActa.status === 'archivada'
+    ) {
+      return false;
+    }
     return (
       editTitle !== selectedActa.title ||
       editConsecutive !== selectedActa.consecutive ||
@@ -460,15 +493,60 @@ export function ActasModule({
 
   const attendanceListForSelected = useMemo(() => {
     const sid = editSessionId || selectedActa?.sessionId;
-    if (!sid) return [];
-    const sess = sessions.find((s) => s.id === sid);
-    if (!sess) return [];
-    const effMap = getEffectiveAttendanceMap(sess, attendanceRecords);
-    return activeCouncilors.map((c) => ({
-      councilor: c,
-      status: ATTENDANCE_STATUS_META[effMap[c.uid] || 'ausente'].label,
-    }));
-  }, [editSessionId, selectedActa, sessions, attendanceRecords, activeCouncilors]);
+    const sess = sid ? sessions.find((s) => s.id === sid) : undefined;
+    const effMap = sess ? getEffectiveAttendanceMap(sess, attendanceRecords) : {};
+    const notes = editStructuredData.attendanceNotes || {};
+    const excluded = new Set(editStructuredData.excludedCouncilorUids || []);
+
+    const getDetailLabel = (st?: string): string => {
+      if (!st) return 'Sin marcar';
+      if (st === 'salio_antes') return 'Salió antes';
+      if (st === 'tarde') return 'Llegó tarde';
+      return (
+        (ATTENDANCE_STATUS_META as Record<string, { label?: string }>)[st]?.label || st
+      );
+    };
+
+    const councilorItems = activeCouncilors
+      .filter((c) => !excluded.has(c.uid))
+      .map((c) => {
+        const st = notes[c.uid]?.status || effMap[c.uid];
+        return {
+          councilor: c,
+          status: getDetailLabel(st),
+        };
+      });
+
+    const manualItems = (editStructuredData.manualAttendees || []).map((m) => {
+      const councilorObj: PublicCouncilor = {
+        id: m.id,
+        uid: m.id,
+        fullName: m.fullName,
+        roleLabel: m.roleLabel as RoleLabel,
+        active: true,
+        commissionId: '',
+        commissionName:
+          m.entity || (m.countsForQuorum === false ? 'Invitado externo' : 'Asistente manual'),
+        photoUrl: '',
+        photoThumbUrl: '',
+        bio: '',
+        affiliationType: 'independiente',
+        affiliationName: m.entity || '',
+        neighborhood: '',
+        email: '',
+        phone: '',
+        documentNumber: '',
+        birthDate: '',
+        displayOrder: 999,
+      };
+      return {
+        councilor: councilorObj,
+        status: getDetailLabel(m.status),
+      };
+    });
+
+    return [...councilorItems, ...manualItems];
+  }, [editSessionId, selectedActa, sessions, attendanceRecords, activeCouncilors, editStructuredData]);
 
   function handleSessionSelectForNew(sid: string) {
     setNewSessionId(sid);
@@ -698,107 +776,51 @@ export function ActasModule({
     };
   };
 
-  const handleSavePublication = async (payload: {
-    publicVisibility: ActaPublicVisibility;
-    publicPublishAt: string;
-    redactSensitive: boolean;
-    allowComments: boolean;
-  }) => {
-    if (!selectedActa) return;
-    setPublishingActaId(selectedActa.id);
-    try {
-      let extraPdf: { scannedPdfUrl?: string; scannedPdfName?: string } = {};
-      if (
-        (payload.publicVisibility === 'publicado' || payload.publicVisibility === 'programado') &&
-        !selectedActa.scannedPdfUrl
-      ) {
-        const exportPayload = buildSelectedActaPayload();
-        if (exportPayload) {
-          try {
-            const pdfBlob = await buildActaPdfBlob({
-              ...exportPayload,
-              watermark: '',
-              includeQr: true,
-            });
-            const fileName = buildCleanExportFileName(
-              'Acta',
-              'pdf',
-              exportPayload.acta.consecutive
-            );
-            const uploaded = await uploadBlobToMedia(
-              pdfBlob,
-              fileName,
-              'application/pdf',
-              `actas/generated/${selectedActa.id}`
-            );
-            extraPdf = {
-              scannedPdfUrl: uploaded.url,
-              scannedPdfName: fileName,
-            };
-          } catch {
-            // Publica aun si la subida automática del PDF falla
-          }
-        }
-      }
-
-      const unsavedBody =
-        !isImmutable && canEditContent && isDirty
-          ? {
-              consecutive: editConsecutive.trim(),
-              templateType: editTemplateType,
-              title: editTitle.trim(),
-              meetingDate: editMeetingDate,
-              timeRange: editTimeRange.trim(),
-              location: editLocation.trim(),
-              commissionId: editCommissionId,
-              sessionId: editSessionId,
-              quorumCount: editQuorumCount,
-              quorumRequired: editQuorumRequired,
-              agenda: editAgenda,
-              development: editDevelopment,
-              propositions: editPropositions,
-              commitmentsSummary: editCommitmentsSummary,
-              closingNotes: editClosingNotes,
-              linkedVoteIds: editLinkedVoteIds,
-              requiredSignatoryRoles: editRequiredRoles,
-              aiGeneratedSections: editAiSections,
-              structuredData: editStructuredData,
-            }
-          : {};
-
-      await apiRequest(`/api/actas/${selectedActa.id}`, {
-        method: 'PATCH',
-        body: { ...unsavedBody, ...payload, ...extraPdf },
-      });
-      if (Object.keys(unsavedBody).length > 0) {
-        window.localStorage.removeItem(`cmj_acta_draft_${selectedActa.id}`);
-        setHasLocalDraft(false);
-      }
-      showToast(
-        payload.publicVisibility === 'publicado'
-          ? 'Acta publicada en el portal público (Transparencia)'
-          : 'Configuración de Transparencia actualizada',
-        'success'
-      );
-    } catch (error) {
-      showToast(
-        error instanceof ApiRequestError ? error.message : 'No fue posible actualizar la publicación',
-        'error'
-      );
-    } finally {
-      setPublishingActaId(null);
+  const getEffectiveActaForAnalysis = (targetActa: PortalActa): PortalActa => {
+    if (selectedActa && targetActa.id === selectedActa.id) {
+      return {
+        ...targetActa,
+        consecutive: editConsecutive.trim() || targetActa.consecutive,
+        title: editTitle.trim() || targetActa.title,
+        meetingDate: editMeetingDate || targetActa.meetingDate,
+        location: editLocation.trim() || targetActa.location,
+        agenda: editAgenda,
+        development: editDevelopment,
+        propositions: editPropositions,
+        commitmentsSummary: editCommitmentsSummary,
+        closingNotes: editClosingNotes,
+        structuredData: editStructuredData,
+      };
     }
+    return targetActa;
   };
 
-  const handleQuickPublishToggle = async (
+  const executePublicationPatch = async (
     targetActa: PortalActa,
-    nextVisibility: ActaPublicVisibility
+    payload: Record<string, unknown>,
+    successMsg?: string
   ) => {
     setPublishingActaId(targetActa.id);
     try {
+      const nextVisibility = (payload.publicVisibility as ActaPublicVisibility | undefined) ?? targetActa.publicVisibility;
       let extraPdf: { scannedPdfUrl?: string; scannedPdfName?: string } = {};
-      if (nextVisibility === 'publicado' && !targetActa.scannedPdfUrl) {
-        const exportPayload = buildActaPayloadFor(targetActa);
+      if (
+        (nextVisibility === 'publicado' || nextVisibility === 'programado') &&
+        !targetActa.scannedPdfUrl
+      ) {
+        const exportPayload = buildActaPayloadFor({
+          ...targetActa,
+          ...(typeof payload.agenda === 'string' ? { agenda: payload.agenda } : {}),
+          ...(typeof payload.development === 'string' ? { development: payload.development } : {}),
+          ...(typeof payload.propositions === 'string' ? { propositions: payload.propositions } : {}),
+          ...(typeof payload.commitmentsSummary === 'string'
+            ? { commitmentsSummary: payload.commitmentsSummary }
+            : {}),
+          ...(typeof payload.closingNotes === 'string' ? { closingNotes: payload.closingNotes } : {}),
+          ...(payload.structuredData && typeof payload.structuredData === 'object'
+            ? { structuredData: payload.structuredData as ActaStructuredData }
+            : {}),
+        });
         if (exportPayload) {
           try {
             const pdfBlob = await buildActaPdfBlob({
@@ -827,10 +849,17 @@ export function ActasModule({
         }
       }
 
-      const targetImmutable = targetActa.status === 'firmada' || targetActa.status === 'archivada';
+      const targetImmutable =
+        targetActa.status === 'aprobada' ||
+        targetActa.status === 'firmada' ||
+        targetActa.status === 'archivada';
       const targetCanEditContent = !targetImmutable && (canEditActa || targetActa.authorUid === uid);
       const unsavedBody =
-        selectedActa && targetActa.id === selectedActa.id && targetCanEditContent && isDirty
+        !payload.isSmartPublishAdaptation &&
+        selectedActa &&
+        targetActa.id === selectedActa.id &&
+        targetCanEditContent &&
+        isDirty
           ? {
               consecutive: editConsecutive.trim(),
               templateType: editTemplateType,
@@ -856,22 +885,36 @@ export function ActasModule({
 
       await apiRequest(`/api/actas/${targetActa.id}`, {
         method: 'PATCH',
-        body: {
-          ...unsavedBody,
-          publicVisibility: nextVisibility,
-          ...extraPdf,
-        },
+        body: { ...unsavedBody, ...payload, ...extraPdf },
       });
-      if (Object.keys(unsavedBody).length > 0) {
+
+      if (selectedActa && targetActa.id === selectedActa.id) {
         window.localStorage.removeItem(`cmj_acta_draft_${targetActa.id}`);
         setHasLocalDraft(false);
+        if (payload.isSmartPublishAdaptation) {
+          if (typeof payload.agenda === 'string') setEditAgenda(payload.agenda);
+          if (typeof payload.development === 'string') setEditDevelopment(payload.development);
+          if (typeof payload.propositions === 'string') setEditPropositions(payload.propositions);
+          if (typeof payload.commitmentsSummary === 'string') {
+            setEditCommitmentsSummary(payload.commitmentsSummary);
+          }
+          if (typeof payload.closingNotes === 'string') setEditClosingNotes(payload.closingNotes);
+          if (payload.structuredData && typeof payload.structuredData === 'object') {
+            setEditStructuredData(payload.structuredData as ActaStructuredData);
+          }
+        } else if (payload.publishedFormatMode === 'original') {
+          setEditStructuredData((prev) => ({ ...prev, publishedFormatMode: 'original' }));
+        }
       }
+
       showToast(
-        nextVisibility === 'publicado'
-          ? `${targetActa.consecutive} ahora es visible al público sin alterar su fecha (${targetActa.meetingDate || 'sin fecha'})`
-          : `${targetActa.consecutive} ocultada del portal público`,
-        nextVisibility === 'publicado' ? 'success' : 'info'
+        successMsg ||
+          (nextVisibility === 'publicado'
+            ? `${targetActa.consecutive} publicada al portal ciudadano (fecha conservada: ${targetActa.meetingDate || 'sin fecha'})`
+            : 'Configuración de Transparencia actualizada'),
+        nextVisibility === 'oculto' ? 'info' : 'success'
       );
+      setSmartPublishTarget(null);
     } catch (error) {
       showToast(
         error instanceof ApiRequestError ? error.message : 'No fue posible actualizar la publicación',
@@ -880,6 +923,116 @@ export function ActasModule({
     } finally {
       setPublishingActaId(null);
     }
+  };
+
+  const handleSavePublication = async (payload: {
+    publicVisibility: ActaPublicVisibility;
+    publicPublishAt: string;
+    redactSensitive: boolean;
+    allowComments: boolean;
+  }) => {
+    if (!selectedActa) return;
+    if (
+      (payload.publicVisibility === 'publicado' || payload.publicVisibility === 'programado') &&
+      selectedActa.publicVisibility !== 'publicado'
+    ) {
+      const effectiveActa = getEffectiveActaForAnalysis(selectedActa);
+      const analysis = analyzeActaOfficialFormat(effectiveActa);
+      if (!analysis.isOfficialFormat) {
+        setSmartPublishTarget({
+          acta: effectiveActa,
+          analysis,
+          pendingPubOptions: payload,
+        });
+        return;
+      }
+    }
+    await executePublicationPatch(selectedActa, payload);
+  };
+
+  const handleQuickPublishToggle = async (
+    targetActa: PortalActa,
+    nextVisibility: ActaPublicVisibility
+  ) => {
+    if (nextVisibility === 'publicado') {
+      const effectiveActa = getEffectiveActaForAnalysis(targetActa);
+      const analysis = analyzeActaOfficialFormat(effectiveActa);
+      if (!analysis.isOfficialFormat) {
+        setSmartPublishTarget({
+          acta: effectiveActa,
+          analysis,
+          pendingPubOptions: {
+            publicVisibility: 'publicado',
+            publicPublishAt: targetActa.publicPublishAt || '',
+            redactSensitive: Boolean(targetActa.redactSensitive),
+            allowComments: targetActa.allowComments !== false,
+          },
+        });
+        return;
+      }
+    }
+    await executePublicationPatch(
+      targetActa,
+      { publicVisibility: nextVisibility },
+      nextVisibility === 'publicado'
+        ? `${targetActa.consecutive} ahora es visible al público sin alterar su fecha (${targetActa.meetingDate || 'sin fecha'})`
+        : `${targetActa.consecutive} ocultada del portal público`
+    );
+  };
+
+  const handlePublishAsIs = async (targetActa: PortalActa) => {
+    const opts = smartPublishTarget?.pendingPubOptions || {
+      publicVisibility: 'publicado' as ActaPublicVisibility,
+      publicPublishAt: targetActa.publicPublishAt || '',
+      redactSensitive: Boolean(targetActa.redactSensitive),
+      allowComments: targetActa.allowComments !== false,
+    };
+    await executePublicationPatch(
+      targetActa,
+      {
+        ...opts,
+        publishedFormatMode: 'original',
+      },
+      `${targetActa.consecutive} publicada manteniendo su formato original`
+    );
+  };
+
+  const handlePublishAdapted = async (
+    targetActa: PortalActa,
+    adapted: {
+      agenda: string;
+      development: string;
+      propositions: string;
+      commitmentsSummary: string;
+      closingNotes: string;
+      backup: ActaOriginalFormatBackup;
+    }
+  ) => {
+    const opts = smartPublishTarget?.pendingPubOptions || {
+      publicVisibility: 'publicado' as ActaPublicVisibility,
+      publicPublishAt: targetActa.publicPublishAt || '',
+      redactSensitive: Boolean(targetActa.redactSensitive),
+      allowComments: targetActa.allowComments !== false,
+    };
+    await executePublicationPatch(
+      targetActa,
+      {
+        ...opts,
+        isSmartPublishAdaptation: true,
+        publishedFormatMode: 'oficial',
+        agenda: adapted.agenda,
+        development: adapted.development,
+        propositions: adapted.propositions,
+        commitmentsSummary: adapted.commitmentsSummary,
+        closingNotes: adapted.closingNotes,
+        structuredData: {
+          ...(targetActa.structuredData || {}),
+          publishedFormatMode: 'oficial',
+          originalFormatBackup: adapted.backup,
+        },
+      },
+      `${targetActa.consecutive} adaptada al formato oficial y publicada en Transparencia`
+    );
   };
 
   const handleCreateCorrection = async (reason: string) => {
@@ -956,23 +1109,72 @@ export function ActasModule({
     }
   };
 
-  const handleQuickAttendanceSync = async (
-    sessionId: string,
-    councilorUid: string,
-    status: ActaAttendanceDetailStatus
-  ) => {
-    const mappedStatus = status === 'salio_antes' ? 'presente' : status;
+  const handleSaveAttendanceImmediate = async ({
+    structuredData,
+    quorumCount,
+    quorumRequired,
+    syncedCouncilor,
+  }: {
+    structuredData: ActaStructuredData;
+    quorumCount: number;
+    quorumRequired: number;
+    syncedCouncilor?: { uid: string; status: ActaAttendanceDetailStatus };
+  }): Promise<boolean> => {
+    if (!selectedActa) return false;
     try {
-      await apiRequest(`/api/sessions/${sessionId}/attendance`, {
-        method: 'POST',
+      await apiRequest(`/api/actas/${selectedActa.id}`, {
+        method: 'PATCH',
         body: {
-          targetUid: councilorUid,
-          status: mappedStatus,
-          reason: 'Actualización desde editor de acta',
+          structuredData,
+          quorumCount,
+          quorumRequired,
         },
       });
-    } catch {
-      // Mantiene registro en structuredData del acta si no tiene permiso de sesiones
+
+      const activeSid = editSessionId || selectedActa.sessionId;
+      if (activeSid && syncedCouncilor && canManageSessionAtt) {
+        const mappedStatus =
+          syncedCouncilor.status === 'salio_antes' ? 'presente' : syncedCouncilor.status;
+        try {
+          await apiRequest(`/api/sessions/${activeSid}/attendance`, {
+            method: 'POST',
+            body: {
+              targetUid: syncedCouncilor.uid,
+              status: mappedStatus,
+              reason: 'Actualización desde editor de acta',
+            },
+          });
+        } catch {
+          // El acta ya persistió la asistencia nominal aunque la sesión esté finalizada
+        }
+      }
+      return true;
+    } catch (error) {
+      showToast(
+        error instanceof ApiRequestError
+          ? error.message
+          : 'No fue posible guardar la asistencia en el servidor',
+        'error'
+      );
+      return false;
+    }
+  };
+
+  const handleReopenActa = async (reason?: string) => {
+    if (!selectedActa) return;
+    try {
+      await apiRequest(`/api/actas/${selectedActa.id}/reopen`, {
+        method: 'POST',
+        body: { reason: reason || 'Reapertura para ajustes' },
+      });
+      window.localStorage.removeItem(`cmj_acta_draft_${selectedActa.id}`);
+      setHasLocalDraft(false);
+      showToast(`${selectedActa.consecutive} reabierta en estado En revisión`, 'success');
+    } catch (error) {
+      showToast(
+        error instanceof ApiRequestError ? error.message : 'No fue posible reabrir el acta',
+        'error'
+      );
     }
   };
 
@@ -1056,17 +1258,31 @@ export function ActasModule({
     };
   };
 
-  const handleDeleteActa = async () => {
+  const handleDeleteActa = async ({
+    confirmText,
+    reason,
+    confirmSigned,
+  }: {
+    confirmText: string;
+    reason: string;
+    confirmSigned: boolean;
+  }) => {
     if (!deleteTarget) return;
     setDeleting(true);
     try {
-      await apiRequest(`/api/actas/${deleteTarget.id}`, { method: 'DELETE' });
+      await apiRequest(`/api/actas/${deleteTarget.id}`, {
+        method: 'DELETE',
+        body: { confirmText, reason, confirmSigned },
+      });
       if (selectedActaId === deleteTarget.id) setSelectedActaId('');
+      showToast(
+        `${deleteTarget.consecutive} movida a la papelera (recuperable por 30 días)`,
+        'info'
+      );
       setDeleteTarget(null);
-      showToast('Borrador de acta eliminado', 'info');
     } catch (error) {
       showToast(
-        error instanceof ApiRequestError ? error.message : 'No fue posible eliminar el acta',
+        error instanceof ApiRequestError ? error.message : 'No fue posible borrar el acta',
         'error'
       );
     } finally {
@@ -1075,10 +1291,15 @@ export function ActasModule({
   };
 
   const isImmutable = Boolean(
-    selectedActa && (selectedActa.status === 'firmada' || selectedActa.status === 'archivada')
+    selectedActa &&
+      (selectedActa.status === 'aprobada' ||
+        selectedActa.status === 'firmada' ||
+        selectedActa.status === 'archivada')
   );
   const canEditContent = Boolean(
-    selectedActa && !isImmutable && (canEditActa || selectedActa.authorUid === uid)
+    selectedActa &&
+      !isImmutable &&
+      (canEditActa || canManageSessionAtt || selectedActa.authorUid === uid)
   );
 
   return (
@@ -1146,6 +1367,15 @@ export function ActasModule({
                 };
               }}
             />
+          )}
+          {isAuthorizedActaManager && (
+            <button
+              type="button"
+              onClick={() => setShowTrashModal(true)}
+              className="min-h-[40px] inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-rose-400 cursor-pointer whitespace-nowrap"
+            >
+              <Trash2 className="h-3.5 w-3.5 text-rose-600" /> Papelera (30 días)
+            </button>
           )}
           {actas.length > 0 && (
             <button
@@ -1277,10 +1507,17 @@ export function ActasModule({
               {paginatedActas.map((a) => {
                 const stMeta = STATUS_STEPS.find((s) => s.id === a.status) || STATUS_STEPS[0];
                 return (
-                  <button
+                  <div
                     key={a.id}
-                    type="button"
+                    role="button"
+                    tabIndex={0}
                     onClick={() => setSelectedActaId(a.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setSelectedActaId(a.id);
+                      }
+                    }}
                     className={`w-full text-left rounded-2xl border p-4 transition-all cursor-pointer space-y-1.5 ${
                       selectedActa?.id === a.id
                         ? 'border-emerald-700 bg-emerald-50/70 dark:bg-emerald-950/30 shadow-sm'
@@ -1291,9 +1528,25 @@ export function ActasModule({
                       <span className="font-mono-num text-xs font-extrabold text-emerald-700 dark:text-emerald-400">
                         {a.consecutive}
                       </span>
-                      <span className={`rounded-lg px-2 py-0.5 text-[10px] font-bold ${stMeta.badgeCls}`}>
-                        {stMeta.label}
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className={`rounded-lg px-2 py-0.5 text-[10px] font-bold ${stMeta.badgeCls}`}>
+                          {stMeta.label}
+                        </span>
+                        {isAuthorizedActaManager && (
+                          <button
+                            type="button"
+                            aria-label={`Borrar acta ${a.consecutive}`}
+                            title="Borrar acta (enviar a papelera 30 días)"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setDeleteTarget(a);
+                            }}
+                            className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
                     </div>
                     <p className="text-sm font-bold text-slate-900 dark:text-white line-clamp-2">
                       {a.title}
@@ -1303,9 +1556,12 @@ export function ActasModule({
                       <span>
                         {a.signatures.length} firma(s) ·{' '}
                         {a.publicVisibility === 'publicado' ? 'Pública' : 'Interna'}
+                        {a.structuredData?.publishedFormatMode === 'original'
+                          ? ' · Formato original'
+                          : ''}
                       </span>
                     </div>
-                  </button>
+                  </div>
                 );
               })}
               <PaginationBar
@@ -1497,14 +1753,14 @@ export function ActasModule({
                       Anexos en Documentos
                     </button>
                   )}
-                  {canDeleteActa && !isImmutable && (
+                  {isAuthorizedActaManager && (
                     <button
                       type="button"
-                      aria-label="Eliminar borrador"
+                      aria-label="Borrar acta"
                       onClick={() => setDeleteTarget(selectedActa)}
-                      className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                      className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-rose-200 dark:border-rose-900 bg-rose-50/70 dark:bg-rose-950/30 px-3 py-1.5 text-xs font-bold text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-950/60 cursor-pointer"
                     >
-                      <Trash2 className="h-4 w-4" />
+                      <Trash2 className="h-3.5 w-3.5" /> Borrar acta
                     </button>
                   )}
                 </div>
@@ -1572,7 +1828,9 @@ export function ActasModule({
                   onClearAiBadge={() => setEditAiSections([])}
                   editStructuredData={editStructuredData}
                   onStructuredDataChange={setEditStructuredData}
-                  onQuickAttendanceSync={handleQuickAttendanceSync}
+                  onSaveAttendanceImmediate={handleSaveAttendanceImmediate}
+                  canReopenActa={isAuthorizedActaReopener}
+                  onReopenActa={handleReopenActa}
                   onSendForReviewOrSign={handleSendForReviewOrSign}
                   hasLocalDraft={hasLocalDraft}
                   lastAutosavedTs={lastAutosavedTs}
@@ -1801,15 +2059,25 @@ export function ActasModule({
         </div>
       </ResponsiveModal>
 
-      <ConfirmDialog
-        open={Boolean(deleteTarget)}
-        title="Eliminar borrador de acta"
-        description={`¿Deseas eliminar "${deleteTarget?.consecutive || ''}"? Solo los borradores no firmados pueden eliminarse.`}
-        confirmLabel="Eliminar borrador"
-        tone="danger"
-        loading={deleting}
-        onCancel={() => setDeleteTarget(null)}
+      <ActaDeleteModal
+        acta={deleteTarget}
+        deleting={deleting}
+        onClose={() => setDeleteTarget(null)}
         onConfirm={handleDeleteActa}
+      />
+
+      <ActaTrashModal
+        open={showTrashModal}
+        onClose={() => setShowTrashModal(false)}
+      />
+
+      <ActaSmartPublishModal
+        acta={smartPublishTarget?.acta || null}
+        analysis={smartPublishTarget?.analysis || null}
+        busy={Boolean(smartPublishTarget && publishingActaId === smartPublishTarget.acta.id)}
+        onClose={() => setSmartPublishTarget(null)}
+        onPublishAsIs={handlePublishAsIs}
+        onPublishAdapted={handlePublishAdapted}
       />
     </div>
   );

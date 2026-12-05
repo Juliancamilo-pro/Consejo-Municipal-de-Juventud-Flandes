@@ -127,6 +127,9 @@ export async function downloadActaDocx({
         ...(linkedSession
           ? [docxMetaRow('Sesión Vinculada', `${linkedSession.title} (${linkedSession.dateIso})`)]
           : []),
+        ...(acta.structuredData?.publishedFormatMode === 'original'
+          ? [docxMetaRow('Formato del documento', 'Formato original preservado')]
+          : []),
         docxMetaRow('Elaboró / Secretaría', acta.authorName),
       ],
     }),
@@ -347,6 +350,9 @@ export async function buildActaPdfBlob({
         },
         ...(linkedSession
           ? [{ label: 'Sesión Vinculada', value: `${linkedSession.title} (${linkedSession.dateIso})` }]
+          : []),
+        ...(acta.structuredData?.publishedFormatMode === 'original'
+          ? [{ label: 'Formato del documento', value: 'Formato original preservado' }]
           : []),
         { label: 'Elaboró / Secretaría', value: acta.authorName },
       ],

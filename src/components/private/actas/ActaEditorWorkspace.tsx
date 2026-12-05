@@ -12,6 +12,7 @@ import {
   PanelRightOpen,
   Save,
   Trash2,
+  Unlock,
 } from 'lucide-react';
 import {
   buildActaVerificationUrl,
@@ -119,7 +120,9 @@ export function ActaEditorWorkspace({
   onClearAiBadge,
   editStructuredData,
   onStructuredDataChange,
-  onQuickAttendanceSync,
+  onSaveAttendanceImmediate,
+  canReopenActa = false,
+  onReopenActa,
   onSendForReviewOrSign,
   // Autosave
   hasLocalDraft,
@@ -192,11 +195,14 @@ export function ActaEditorWorkspace({
   onClearAiBadge: () => void;
   editStructuredData: ActaStructuredData;
   onStructuredDataChange: (updater: (prev: ActaStructuredData) => ActaStructuredData) => void;
-  onQuickAttendanceSync?: (
-    sessionId: string,
-    councilorUid: string,
-    status: ActaAttendanceDetailStatus
-  ) => Promise<void> | void;
+  onSaveAttendanceImmediate?: (payload: {
+    structuredData: ActaStructuredData;
+    quorumCount: number;
+    quorumRequired: number;
+    syncedCouncilor?: { uid: string; status: ActaAttendanceDetailStatus };
+  }) => Promise<boolean>;
+  canReopenActa?: boolean;
+  onReopenActa?: (reason?: string) => Promise<void>;
   onSendForReviewOrSign?: () => Promise<void> | void;
   hasLocalDraft: boolean;
   lastAutosavedTs: number | null;
@@ -229,6 +235,7 @@ export function ActaEditorWorkspace({
   const [redactSensitive, setRedactSensitive] = useState(Boolean(acta.redactSensitive));
   const [allowComments, setAllowComments] = useState(acta.allowComments !== false);
   const [savingPub, setSavingPub] = useState(false);
+  const [reopening, setReopening] = useState(false);
   const [showLivePreview, setShowLivePreview] = useState(false);
   const [activeSectionId, setActiveSectionId] = useState<string>('acta-sec-1');
   const [nowTick, setNowTick] = useState(() => Date.now());
@@ -401,6 +408,11 @@ export function ActaEditorWorkspace({
                 >
                   {statusPillLabel}
                 </span>
+                {acta.structuredData?.publishedFormatMode === 'original' && (
+                  <span className="rounded-lg bg-slate-200 dark:bg-slate-800 px-2 py-0.5 text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                    Formato original
+                  </span>
+                )}
                 {!isImmutable && (
                   <span className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
                     <span className="inline-block h-2 w-2 rounded-full bg-emerald-500" />
@@ -472,25 +484,53 @@ export function ActaEditorWorkspace({
         </div>
       </div>
 
-      {/* Banner de inmutabilidad jurídica */}
+      {/* Banner de bloqueo por estado / inmutabilidad jurídica */}
       {isImmutable && (
         <div className="rounded-2xl border border-blue-200 dark:border-blue-900/60 bg-blue-50/70 dark:bg-blue-950/20 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-start gap-2.5 text-xs text-blue-900 dark:text-cyan-200">
             <Lock className="h-4 w-4 shrink-0 mt-0.5" />
             <div>
-              <p className="font-bold">Acta en estado {acta.status} — Documento Inmutable</p>
+              <p className="font-bold">
+                {acta.status === 'aprobada'
+                  ? 'Acta aprobada en recolección de firmas — Edición bloqueada'
+                  : `Acta en estado ${acta.status} — Documento Inmutable`}
+              </p>
               <p className="text-[11px] opacity-90">
-                Por integridad archivística y validez legal, el contenido redactado ya no puede editarse directamente. Puedes adjuntar el PDF escaneado, gestionar su publicación en Transparencia o crear una adenda de corrección.
+                {acta.status === 'aprobada'
+                  ? 'Mientras se recolectan firmas digitales, el texto y los asistentes no pueden modificarse. Solo Presidente, Secretario o Administrador técnico pueden reabrirla a revisión.'
+                  : 'Por integridad archivística y validez legal, el contenido redactado ya no puede editarse directamente. Solo Presidente, Secretario o Administrador técnico pueden reabrirla o crear una adenda.'}
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => setCorrectionModalOpen(true)}
-            className="min-h-[40px] shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-blue-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-blue-800 cursor-pointer"
-          >
-            <FilePlus2 className="h-3.5 w-3.5" /> Crear Adenda / Corrección
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {canReopenActa && onReopenActa && (
+              <button
+                type="button"
+                disabled={reopening}
+                onClick={async () => {
+                  setReopening(true);
+                  try {
+                    await onReopenActa('Reapertura desde editor');
+                  } finally {
+                    setReopening(false);
+                  }
+                }}
+                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 px-3.5 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+              >
+                <Unlock className="h-3.5 w-3.5" />
+                {reopening ? 'Reabriendo...' : 'Reabrir a revisión'}
+              </button>
+            )}
+            {(acta.status === 'firmada' || acta.status === 'archivada') && (
+              <button
+                type="button"
+                onClick={() => setCorrectionModalOpen(true)}
+                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-blue-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-blue-800 cursor-pointer"
+              >
+                <FilePlus2 className="h-3.5 w-3.5" /> Crear Adenda / Corrección
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -747,6 +787,10 @@ export function ActaEditorWorkspace({
             <div id="acta-sec-2">
               <ActaQuorumSection
                 locked={locked}
+                actaStatus={acta.status}
+                canEditContent={canEditContent}
+                canReopenActa={canReopenActa}
+                onReopenActa={onReopenActa}
                 sessions={sessions}
                 attendanceRecords={attendanceRecords}
                 activeCouncilors={activeCouncilors}
@@ -758,7 +802,7 @@ export function ActaEditorWorkspace({
                 onQuorumRequiredChange={onQuorumRequiredChange}
                 structuredData={editStructuredData}
                 onUpdateStructuredData={onStructuredDataChange}
-                onQuickAttendanceSync={onQuickAttendanceSync}
+                onSaveAttendanceImmediate={onSaveAttendanceImmediate}
               />
             </div>
 

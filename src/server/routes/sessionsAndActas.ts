@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import type express from 'express';
-import { desc, eq, inArray } from 'drizzle-orm';
+import { desc, eq, inArray, ne } from 'drizzle-orm';
 import { GoogleGenAI, Type } from '@google/genai';
 import { db } from '../../db/index.ts';
 import {
@@ -1134,18 +1134,176 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
     }
   });
 
-  app.patch('/api/actas/:id', requireAuth, async (req: AuthedRequest, res) => {
+  const isAuthorizedActaManager = (me: NonNullable<AuthedRequest['authUser']>) =>
+    ['Presidente', 'Secretario', 'Administrador técnico'].includes(me.roleLabel) ||
+    userHasPermission(me, 'actas.eliminar');
+
+  const isAuthorizedActaReopener = (me: NonNullable<AuthedRequest['authUser']>) =>
+    ['Presidente', 'Secretario', 'Administrador técnico'].includes(me.roleLabel) ||
+    userHasPermission(me, 'actas.aprobar');
+
+  app.get('/api/actas/trash', requireAuth, async (req: AuthedRequest, res) => {
     try {
+      const me = req.authUser!;
+      if (!isAuthorizedActaManager(me)) {
+        sendPermissionDenied(
+          res,
+          'actas.eliminar',
+          undefined,
+          'Solo Presidente, Secretario o Administrador técnico pueden consultar la papelera de actas.'
+        );
+        return;
+      }
+
+      const trashed = await db
+        .select()
+        .from(actas)
+        .where(ne(actas.deletedAt, ''))
+        .orderBy(desc(actas.deletedAt));
+
+      const nowMs = Date.now();
+      const maxRetentionMs = 30 * 86400_000;
+      const expiredIds: string[] = [];
+      const activeTrash: Array<typeof trashed[number] & { daysRemaining: number }> = [];
+
+      for (const row of trashed) {
+        const deletedMs = Date.parse(row.deletedAt);
+        if (!Number.isNaN(deletedMs) && nowMs - deletedMs >= maxRetentionMs) {
+          expiredIds.push(row.id);
+        } else {
+          const elapsedDays = Number.isNaN(deletedMs)
+            ? 0
+            : Math.floor((nowMs - deletedMs) / 86400_000);
+          activeTrash.push({
+            ...row,
+            daysRemaining: Math.max(0, 30 - elapsedDays),
+          });
+        }
+      }
+
+      if (expiredIds.length > 0) {
+        await db.delete(actas).where(inArray(actas.id, expiredIds));
+      }
+
+      res.json({ ok: true, trashedActas: activeTrash });
+    } catch (error) {
+      console.error('GET /api/actas/trash error:', error);
+      res.status(500).json({ error: 'No fue posible cargar la papelera de actas.' });
+    }
+  });
+
+  app.post('/api/actas/:id/restore', requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const me = req.authUser!;
+      if (!isAuthorizedActaManager(me)) {
+        sendPermissionDenied(
+          res,
+          'actas.eliminar',
+          undefined,
+          'Solo Presidente, Secretario o Administrador técnico pueden restaurar actas.'
+        );
+        return;
+      }
       const id = String(req.params.id);
       const [existing] = await db.select().from(actas).where(eq(actas.id, id)).limit(1);
       if (!existing) {
         res.status(404).json({ error: 'Acta no encontrada.' });
         return;
       }
+      if (!existing.deletedAt) {
+        res.json({ ok: true, alreadyActive: true });
+        return;
+      }
+
+      const nowIso = new Date().toISOString();
+      await db
+        .update(actas)
+        .set({
+          deletedAt: '',
+          deletedByUid: '',
+          deletedByName: '',
+          deleteReason: '',
+          history: [
+            {
+              at: nowIso,
+              actorName: me.fullName,
+              action: 'Restauró el acta desde la papelera',
+              changedFields: ['restauracion'],
+            },
+            ...(existing.history || []),
+          ].slice(0, 50),
+          updatedAt: new Date(),
+        })
+        .where(eq(actas.id, id));
+
+      await logServerAudit(me, 'Restauró acta desde papelera', 'Actas', existing.consecutive);
+      res.json({ ok: true });
+    } catch (error) {
+      console.error('Restore acta failed:', error);
+      res.status(500).json({ error: 'No fue posible restaurar el acta.' });
+    }
+  });
+
+  app.post('/api/actas/:id/reopen', requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const me = req.authUser!;
+      if (!isAuthorizedActaReopener(me)) {
+        sendPermissionDenied(
+          res,
+          'actas.aprobar',
+          undefined,
+          'Solo Presidente, Secretario o Administrador técnico pueden reabrir un acta bloqueada para edición.'
+        );
+        return;
+      }
+      const id = String(req.params.id);
+      const [existing] = await db.select().from(actas).where(eq(actas.id, id)).limit(1);
+      if (!existing || existing.deletedAt) {
+        res.status(404).json({ error: 'Acta no encontrada.' });
+        return;
+      }
+      const reason = String(req.body?.reason || '').trim().slice(0, 400);
+      const nowIso = new Date().toISOString();
+      await db
+        .update(actas)
+        .set({
+          status: 'revision',
+          history: [
+            {
+              at: nowIso,
+              actorName: me.fullName,
+              action: `Reabrió el acta a estado En revisión${reason ? `: ${reason}` : ''}`,
+              changedFields: ['estado'],
+            },
+            ...(existing.history || []),
+          ].slice(0, 50),
+          updatedAt: new Date(),
+        })
+        .where(eq(actas.id, id));
+
+      await logServerAudit(me, 'Reabrió acta bloqueada a revisión', 'Actas', existing.consecutive, {
+        severity: 'warning',
+      });
+      res.json({ ok: true, status: 'revision' });
+    } catch (error) {
+      console.error('Reopen acta failed:', error);
+      res.status(500).json({ error: 'No fue posible reabrir el acta.' });
+    }
+  });
+
+  app.patch('/api/actas/:id', requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const id = String(req.params.id);
+      const [existing] = await db.select().from(actas).where(eq(actas.id, id)).limit(1);
+      if (!existing || existing.deletedAt) {
+        res.status(404).json({ error: 'Acta no encontrada o enviada a la papelera.' });
+        return;
+      }
 
       const me = req.authUser!;
       const canEdit = userHasPermission(me, 'actas.editar');
       const canApprove = userHasPermission(me, 'actas.aprobar');
+      const canManageAttendance = userHasPermission(me, 'sesiones.asistencia_gestionar');
       const body = req.body || {};
       const PUB_AND_PDF_KEYS = new Set([
         'publicVisibility',
@@ -1154,17 +1312,34 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
         'allowComments',
         'scannedPdfUrl',
         'scannedPdfName',
+        'publishedFormatMode',
       ]);
+      const ATTENDANCE_KEYS = new Set(['structuredData', 'quorumCount', 'quorumRequired']);
       const bodyKeys = Object.keys(body).filter((k) => body[k] !== undefined);
       const onlyPubOrPdf = bodyKeys.length > 0 && bodyKeys.every((k) => PUB_AND_PDF_KEYS.has(k));
+      const onlyAttendanceKeys = bodyKeys.length > 0 && bodyKeys.every((k) => ATTENDANCE_KEYS.has(k));
+      const isSmartPublishAdaptation =
+        body.isSmartPublishAdaptation === true &&
+        (body.publicVisibility !== undefined || body.publishedFormatMode !== undefined);
 
-      if (!me.active || (!onlyPubOrPdf && !canEdit && !canApprove && existing.authorUid !== me.uid)) {
+      if (
+        !me.active ||
+        (!onlyPubOrPdf &&
+          !isSmartPublishAdaptation &&
+          !(onlyAttendanceKeys && canManageAttendance) &&
+          !canEdit &&
+          !canApprove &&
+          existing.authorUid !== me.uid)
+      ) {
         sendPermissionDenied(res, 'actas.editar');
         return;
       }
-      const isImmutable = existing.status === 'firmada' || existing.status === 'archivada';
+      const isImmutable =
+        existing.status === 'aprobada' ||
+        existing.status === 'firmada' ||
+        existing.status === 'archivada';
 
-      if (isImmutable) {
+      if (isImmutable && !isSmartPublishAdaptation) {
         const contentAttempted =
           body.title !== undefined ||
           body.consecutive !== undefined ||
@@ -1181,13 +1356,20 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
           body.propositions !== undefined ||
           body.commitmentsSummary !== undefined ||
           body.closingNotes !== undefined ||
+          body.structuredData !== undefined ||
           body.linkedVoteIds !== undefined ||
           body.requiredSignatoryRoles !== undefined ||
-          (typeof body.status === 'string' && body.status !== existing.status && body.status !== 'archivada');
+          (typeof body.status === 'string' &&
+            body.status !== existing.status &&
+            body.status !== 'archivada' &&
+            !(body.status === 'revision' && isAuthorizedActaReopener(me)));
 
         if (contentAttempted) {
           res.status(403).json({
-            error: 'Las actas firmadas o archivadas son inmutables. Usa "Crear Adenda / Acta de corrección" para rectificar.',
+            error:
+              existing.status === 'aprobada'
+                ? 'Esta acta está aprobada en recolección de firmas y no permite editar asistentes ni texto. Solo Presidente, Secretario o Administrador técnico pueden reabrirla a revisión.'
+                : 'Esta acta está firmada o archivada y no permite edición directa. Solo Presidente, Secretario o Administrador técnico pueden reabrirla a revisión o crear una adenda.',
           });
           return;
         }
@@ -1250,6 +1432,10 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
         }
         if (body.structuredData && typeof body.structuredData === 'object' && !Array.isArray(body.structuredData)) {
           patch.structuredData = body.structuredData as Record<string, unknown>;
+          if (onlyAttendanceKeys) {
+            changedFields.push('asistencia');
+            actions.push('Actualizó asistencia y quórum del acta');
+          }
         }
         if (Array.isArray(body.linkedVoteIds)) {
           patch.linkedVoteIds = body.linkedVoteIds.map(String).slice(0, 25);
@@ -1260,6 +1446,24 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
         if (Array.isArray(body.requiredSignatoryRoles)) {
           patch.requiredSignatoryRoles = body.requiredSignatoryRoles.map(String).slice(0, 6) as RoleLabel[];
         }
+      }
+
+      if (body.publishedFormatMode === 'original' || body.publishedFormatMode === 'oficial') {
+        const baseStructured =
+          (patch.structuredData as Record<string, unknown> | undefined) ??
+          ((existing.structuredData && typeof existing.structuredData === 'object'
+            ? existing.structuredData
+            : {}) as Record<string, unknown>);
+        patch.structuredData = {
+          ...baseStructured,
+          publishedFormatMode: body.publishedFormatMode,
+        };
+        actions.push(
+          body.publishedFormatMode === 'original'
+            ? 'Publicación manteniendo formato original'
+            : 'Adaptó al formato oficial del sistema'
+        );
+        changedFields.push('formato_publicacion');
       }
 
       if (typeof body.scannedPdfUrl === 'string') {
@@ -1969,22 +2173,93 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
     }
   });
 
-  app.delete('/api/actas/:id', requireAuth, requirePermission('actas.eliminar'), async (req: AuthedRequest, res) => {
+  app.delete('/api/actas/:id', requireAuth, async (req: AuthedRequest, res) => {
     try {
+      const me = req.authUser!;
+      if (!isAuthorizedActaManager(me)) {
+        sendPermissionDenied(
+          res,
+          'actas.eliminar',
+          undefined,
+          'Solo Presidente, Secretario o Administrador técnico pueden borrar actas.'
+        );
+        return;
+      }
+
       const id = String(req.params.id);
       const [existing] = await db.select().from(actas).where(eq(actas.id, id)).limit(1);
-      if (existing && (existing.status === 'firmada' || existing.status === 'archivada')) {
-        res.status(403).json({
-          error: 'No se pueden eliminar actas firmadas o archivadas para preservar la trazabilidad histórica del CMJ.',
+      if (!existing) {
+        res.status(404).json({ error: 'Acta no encontrada.' });
+        return;
+      }
+
+      const body = req.body || {};
+      const permanent = body.permanent === true || req.query.permanent === 'true';
+      const confirmText = String(body.confirmText || '').trim().toUpperCase();
+      const confirmSigned = body.confirmSigned === true;
+      const reason = String(body.reason || '').trim().slice(0, 400);
+
+      const expectedConsecutive = existing.consecutive.trim().toUpperCase();
+      if (confirmText !== 'BORRAR' && confirmText !== expectedConsecutive) {
+        res.status(400).json({
+          error: `Para confirmar, escribe BORRAR o el consecutivo exacto (${existing.consecutive}).`,
         });
         return;
       }
-      await db.delete(actas).where(eq(actas.id, id));
-      await logServerAudit(req.authUser!, 'Eliminó borrador de acta', 'Actas', existing?.consecutive || id);
-      res.json({ ok: true });
+
+      if ((existing.status === 'firmada' || existing.status === 'archivada') && !confirmSigned) {
+        res.status(400).json({
+          error: 'Esta acta ya cuenta con firmas oficiales. Marca la confirmación adicional para continuar.',
+        });
+        return;
+      }
+
+      if (permanent) {
+        await db.delete(actas).where(eq(actas.id, id));
+        await logServerAudit(
+          me,
+          'Eliminó definitivamente acta',
+          'Actas',
+          `${existing.consecutive}${reason ? ` · Motivo: ${reason}` : ''}`,
+          { severity: 'warning' }
+        );
+        res.json({ ok: true, permanent: true });
+        return;
+      }
+
+      const nowIso = new Date().toISOString();
+      await db
+        .update(actas)
+        .set({
+          deletedAt: nowIso,
+          deletedByUid: me.uid,
+          deletedByName: me.fullName,
+          deleteReason: reason,
+          publicVisibility: 'oculto',
+          history: [
+            {
+              at: nowIso,
+              actorName: me.fullName,
+              action: `Envió el acta a la papelera (recuperable 30 días)${reason ? `: ${reason}` : ''}`,
+              changedFields: ['papelera'],
+            },
+            ...(existing.history || []),
+          ].slice(0, 50),
+          updatedAt: new Date(),
+        })
+        .where(eq(actas.id, id));
+
+      await logServerAudit(
+        me,
+        'Envió acta a papelera (30 días)',
+        'Actas',
+        `${existing.consecutive}${reason ? ` · Motivo: ${reason}` : ''}`,
+        { severity: 'warning' }
+      );
+      res.json({ ok: true, deletedAt: nowIso, softDeleted: true });
     } catch (error) {
       console.error('Acta delete failed:', error);
-      res.status(500).json({ error: 'No fue posible eliminar el acta.' });
+      res.status(500).json({ error: 'No fue posible borrar el acta.' });
     }
   });
 

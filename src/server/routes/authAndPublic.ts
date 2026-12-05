@@ -1321,7 +1321,7 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
         db
           .select()
           .from(actas)
-          .where(inArray(actas.publicVisibility, ['publicado', 'programado']))
+          .where(and(inArray(actas.publicVisibility, ['publicado', 'programado']), eq(actas.deletedAt, '')))
           .orderBy(desc(actas.year), desc(actas.createdAt)),
         db
           .select()
@@ -1385,6 +1385,7 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
 
       const nowIso = new Date().toISOString();
       const isPublicActa = (a: typeof publicActaRows[number]) => {
+        if (a.deletedAt) return false;
         if (a.publicVisibility === 'publicado') return true;
         if (a.publicVisibility === 'programado' && a.publicPublishAt && a.publicPublishAt <= nowIso) {
           return true;
@@ -1496,6 +1497,7 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
 
       const nowIso = new Date().toISOString();
       const match = candidates.find((a) => {
+        if (a.deletedAt) return false;
         const isPub =
           a.publicVisibility === 'publicado' ||
           (a.publicVisibility === 'programado' && Boolean(a.publicPublishAt) && a.publicPublishAt <= nowIso);

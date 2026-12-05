@@ -293,7 +293,7 @@ export function PublicTransparencySection({
                 return (
                   <article
                     key={v.id}
-                    className="cmj-card p-6 space-y-4 border-l-4 border-l-amber-500"
+                    className="cmj-card p-6 space-y-4 border-t-2 border-t-amber-500"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                       <span className="font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400 inline-flex items-center gap-1.5">

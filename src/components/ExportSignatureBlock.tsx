@@ -215,7 +215,7 @@ export function ExportSignatureBlock({
                       forceLightPaper ? 'text-slate-700' : 'text-slate-600 dark:text-slate-300'
                     }`}
                   >
-                    <Clock className="h-3 w-3 animate-pulse shrink-0" />
+                    <Clock className="h-3 w-3 shrink-0" />
                     Pendiente
                   </span>
                 )}

@@ -1205,8 +1205,10 @@ export async function buildPrivatePayload(user: AuthedUser) {
     db.select().from(agendaRsvps),
   ]);
 
+  const activeActaRows = actaRows.filter((a) => !a.deletedAt);
+
   const actaEngagementMap = await computeActaEngagementSummaries(
-    actaRows.map((a) => a.id),
+    activeActaRows.map((a) => a.id),
     `uid:${user.uid}`,
     true,
     'councilor'
@@ -1340,7 +1342,7 @@ export async function buildPrivatePayload(user: AuthedUser) {
     attendanceRecords: attendanceRecordRows,
     attendanceHistory: attendanceHistoryRows,
     sessionAgendaProposals: agendaPropRows,
-    actas: actaRows,
+    actas: activeActaRows,
     actaEngagementMap,
     agendaEvents: agendaEventRows,
     agendaRsvps: agendaRsvpRows,

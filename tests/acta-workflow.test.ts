@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  adaptActaToOfficialFormat,
+  analyzeActaOfficialFormat,
   buildActaVerificationUrl,
   computeActaQuorumSnapshot,
   computeCommitmentDisplayStatus,
@@ -252,3 +254,93 @@ test('Checklist Sección 7 y hash SHA-256: bloquea envío incompleto y detecta a
     'vencido'
   );
 });
+
+test('Quórum con asistentes manuales y excluidos: recalcula válidos e invitados correctamente', () => {
+  const councilors: PublicCouncilor[] = [
+    makeCouncilor('c-1', 'Laura Díaz', 'Presidente'),
+    makeCouncilor('c-2', 'Mateo Ríos', 'Vicepresidente'),
+    makeCouncilor('c-3', 'Sofía Castro', 'Secretario'),
+  ];
+
+  // Excluir c-3 y agregar 2 asistentes manuales (1 consejero que cuenta en quórum y 1 invitado externo)
+  const snap = computeActaQuorumSnapshot({
+    activeCouncilors: councilors,
+    excludedCouncilorUids: ['c-3'],
+    manualQuorumRequired: 2,
+    manualAttendees: [
+      {
+        id: 'manual-1',
+        fullName: 'Camila Rojas',
+        roleLabel: 'Consejera Suplente',
+        status: 'presente',
+        countsForQuorum: true,
+      },
+      {
+        id: 'manual-2',
+        fullName: 'Delegado Personería',
+        roleLabel: 'Invitado',
+        status: 'presente',
+        countsForQuorum: false,
+      },
+    ],
+    attendanceNotes: {
+      'c-1': { status: 'presente' },
+      'c-2': { status: 'salio_antes' },
+    },
+  });
+
+  // c-1 presente (1) + c-2 salio_antes (1) + manual-1 presente (1) = 3 válidos; manual-2 es invitado
+  assert.equal(snap.validAttendees, 3);
+  assert.equal(snap.guestCount, 1);
+  assert.equal(snap.totalMembers, 3);
+  assert.equal(snap.salioAntesCount, 1);
+  assert.equal(snap.decisoryMet, true);
+});
+
+test('Publicación inteligente: detecta formato distinto y adapta sin perder contenido ni alterar fecha', () => {
+  const unstructuredActa = {
+    consecutive: 'ACTA-2026-014',
+    title: 'Mesa Juvenil Barrio Las Quintas',
+    meetingDate: '2026-04-18',
+    location: 'Casa de la Cultura de Flandes',
+    quorumCount: 4,
+    quorumRequired: 5,
+    agenda: '',
+    development: [
+      'Orden del día:',
+      '1. Lectura de solicitud comunitaria.',
+      'Desarrollo:',
+      'Los jóvenes del barrio expusieron la necesidad de iluminación en el polideportivo.',
+      'Proposiciones:',
+      'Se propone oficiar a Secretaría de Planeación.',
+      'Compromisos:',
+      'Entregar oficio el lunes — Responsable: Laura Díaz.',
+    ].join('\n'),
+    propositions: '',
+    commitmentsSummary: '',
+    closingNotes: '',
+    linkedVoteIds: [],
+    structuredData: {},
+  };
+
+  const analysis = analyzeActaOfficialFormat(unstructuredActa);
+  assert.equal(analysis.isOfficialFormat, false);
+  assert.ok(analysis.issues.length > 0);
+
+  const adapted = adaptActaToOfficialFormat(unstructuredActa, 'Secretaría CMJ');
+  assert.equal(adapted.structuredData.publishedFormatMode, 'oficial');
+  assert.ok(adapted.structuredData.originalFormatBackup);
+  assert.equal(adapted.backup.development, unstructuredActa.development);
+  assert.ok(adapted.agenda.includes('Lectura de solicitud comunitaria'));
+  assert.ok(adapted.development.includes('polideportivo'));
+  assert.ok(adapted.propositions.includes('Secretaría de Planeación'));
+  assert.ok(adapted.commitmentsSummary.includes('Laura Díaz'));
+  assert.ok(adapted.closingNotes.includes('2026-04-18'));
+
+  const recheck = analyzeActaOfficialFormat({
+    ...unstructuredActa,
+    ...adapted,
+  });
+  assert.equal(recheck.isOfficialFormat, true);
+});
+

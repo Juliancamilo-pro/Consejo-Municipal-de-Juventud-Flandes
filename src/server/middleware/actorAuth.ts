@@ -51,7 +51,9 @@ export function isPublicActaPublished(row: {
   status?: string;
   publicVisibility?: string;
   publicPublishAt?: string;
+  deletedAt?: string;
 }): boolean {
+  if (row.deletedAt) return false;
   if (row.publicVisibility === 'publicado') return true;
   if (row.publicVisibility === 'programado' && row.publicPublishAt) {
     const publishMs = Date.parse(row.publicPublishAt);

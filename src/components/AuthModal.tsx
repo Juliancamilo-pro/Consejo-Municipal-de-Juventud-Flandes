@@ -279,13 +279,13 @@ export function AuthModal({
             className="w-full sm:max-w-lg h-[100dvh] sm:h-auto sm:max-h-[92dvh] overflow-y-auto rounded-none sm:rounded-3xl border-0 sm:border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-7 pb-safe-bottom shadow-2xl my-0 sm:my-auto"
           >
             <div className="flex items-start justify-between gap-4">
-              <div className="flex items-center gap-3">
-                <BrandLogo size="md" />
-                <div>
+              <div className="flex items-center gap-3 min-w-0">
+                <BrandLogo variant="acta" size="sm" />
+                <div className="min-w-0">
                   <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                     Portal Privado · CMJ Flandes
                   </p>
-                  <h2 className="mt-0.5 text-xl font-bold text-slate-900 dark:text-white">
+                  <h2 className="mt-0.5 text-xl font-bold text-slate-900 dark:text-white text-balance">
                     {tab === 'login'
                       ? 'Iniciar sesión'
                       : tab === 'register'

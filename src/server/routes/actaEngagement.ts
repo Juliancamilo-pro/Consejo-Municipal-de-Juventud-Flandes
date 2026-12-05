@@ -696,7 +696,7 @@ export function registerActaEngagementRoutes(app: express.Express) {
       }
       const actaId = String(req.params.id || '').trim();
       const [acta] = await db.select().from(actas).where(eq(actas.id, actaId)).limit(1);
-      if (!acta) {
+      if (!acta || acta.deletedAt) {
         res.status(404).json({ error: 'Acta no encontrada.' });
         return;
       }

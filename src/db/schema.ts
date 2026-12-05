@@ -501,6 +501,10 @@ export const actas = pgTable('actas', {
     .notNull()
     .default([]),
   verificationHash: text('verification_hash').notNull().default(''),
+  deletedAt: text('deleted_at').notNull().default(''),
+  deletedByUid: text('deleted_by_uid').notNull().default(''),
+  deletedByName: text('deleted_by_name').notNull().default(''),
+  deleteReason: text('delete_reason').notNull().default(''),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });

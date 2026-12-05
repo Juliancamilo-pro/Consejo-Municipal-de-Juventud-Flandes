@@ -48,10 +48,9 @@ import { PublicTransparencySection } from './PublicTransparencySection';
 
 const DESKTOP_NAV_ITEMS: { id: PublicSection; label: string }[] = [
   { id: 'inicio', label: 'Inicio' },
-  { id: 'quienes_somos', label: 'Consejo' },
   { id: 'consejeros', label: 'Consejeros' },
   { id: 'transparencia', label: 'Resultados' },
-  { id: 'noticias', label: 'Actualidad' },
+  { id: 'documentos', label: 'Actas' },
   { id: 'convocatorias', label: 'Participa' },
 ];
 
@@ -281,30 +280,25 @@ export function PublicPortal({
       {/* Barra de navegación de 3 zonas con línea tricolor sutil y glassmorphism */}
       <header className="sticky top-0 z-40 border-b border-slate-200/80 dark:border-slate-800/80 cmj-glass">
         <div className="h-0.5 w-full cmj-tricolor-hairline opacity-90" aria-hidden="true" />
-        <div className="mx-auto max-w-7xl px-3 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2 sm:gap-4">
+        <div className="mx-auto max-w-7xl px-3 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4 sm:gap-8">
           <button
             type="button"
             onClick={() => scrollToSection('inicio')}
-            className="flex items-center gap-2.5 sm:gap-3 text-left cursor-pointer min-w-0"
+            className="flex items-center gap-2.5 text-left cursor-pointer shrink-0 whitespace-nowrap"
           >
-            <BrandLogo size="md" />
-            <div className="min-w-0">
-              <p className="text-sm font-extrabold tracking-tight text-slate-900 dark:text-white leading-none truncate">
-                CMJ Flandes
-              </p>
-              <p className="hidden xs:block sm:block text-[11px] font-medium text-[var(--cmj-accent)] mt-0.5 truncate">
-                Consejo Municipal de Juventudes
-              </p>
-            </div>
+            <BrandLogo variant="acta" size="sm" />
+            <span className="hidden sm:inline text-sm font-extrabold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0">
+              CMJ Flandes
+            </span>
           </button>
 
-          <nav aria-label="Navegación principal" className="hidden lg:flex items-center gap-1">
+          <nav aria-label="Navegación principal" className="hidden lg:flex items-center gap-5">
             {DESKTOP_NAV_ITEMS.map((item) => (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => scrollToSection(item.id)}
-                className="rounded-lg px-3.5 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer whitespace-nowrap"
+                className="py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:underline underline-offset-4 transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0"
               >
                 {item.label}
               </button>
@@ -533,7 +527,10 @@ export function PublicPortal({
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-12 space-y-8">
           <div className="grid grid-cols-1 md:grid-cols-12 gap-8 items-start">
             <div className="md:col-span-5 flex items-start gap-4">
-              <BrandLogo size="lg" />
+              <div className="flex flex-col gap-2 shrink-0">
+                <BrandLogo variant="portal" size="md" />
+                <BrandLogo variant="acta" size="sm" />
+              </div>
               <div className="space-y-1.5">
                 <p className="text-sm font-extrabold text-slate-900 dark:text-white">
                   Consejo Municipal de Juventudes de Flandes
