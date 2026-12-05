@@ -9,10 +9,7 @@ import {
   ExternalLink,
   FileCheck2,
   Lock,
-  Mail,
   MapPin,
-  MessageCircle,
-  Phone,
   Plus,
   RefreshCw,
   Share2,
@@ -62,18 +59,6 @@ function buildSocialHref(raw: string | undefined, network: 'instagram' | 'facebo
   return network === 'instagram'
     ? `https://www.instagram.com/${encodeURIComponent(cleanHandle)}`
     : `https://www.facebook.com/${encodeURIComponent(cleanHandle)}`;
-}
-
-function buildWhatsappHref(phone?: string): string | null {
-  const digits = (phone || '').replace(/\D/g, '');
-  if (digits.length < 7) return null;
-  const fullNumber = digits.length === 10 && digits.startsWith('3') ? `57${digits}` : digits;
-  return `https://wa.me/${fullNumber}`;
-}
-
-function buildTelHref(phone?: string): string | null {
-  const cleaned = (phone || '').replace(/[^\d+]/g, '');
-  return cleaned.length >= 7 ? `tel:${cleaned}` : null;
 }
 
 function formatAffiliationLabel(type?: string): string {
@@ -195,7 +180,6 @@ export function CouncilorProfileModal({
   const [profileData, setProfileData] = useState<CouncilorPublicProfileResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
-  const [copiedEmail, setCopiedEmail] = useState(false);
   const [copiedShareLink, setCopiedShareLink] = useState(false);
 
   // Filtro de logros
@@ -278,16 +262,6 @@ export function CouncilorProfileModal({
         : prev
     );
     onHeartChange(res);
-  };
-
-  const handleCopyEmail = async (email: string) => {
-    try {
-      await navigator.clipboard.writeText(email);
-      setCopiedEmail(true);
-      window.setTimeout(() => setCopiedEmail(false), 1800);
-    } catch {
-      // ignore
-    }
   };
 
   const handleCopyShareLink = async () => {
@@ -429,8 +403,6 @@ export function CouncilorProfileModal({
 
   const igHref = buildSocialHref(activeCouncilor.instagram, 'instagram');
   const fbHref = buildSocialHref(activeCouncilor.facebook, 'facebook');
-  const waHref = buildWhatsappHref(activeCouncilor.phone);
-  const telHref = buildTelHref(activeCouncilor.phone);
 
   return (
     <div
@@ -585,54 +557,9 @@ export function CouncilorProfileModal({
               </p>
             )}
 
-            {/* Canales de contacto directo */}
-            {(activeCouncilor.phone || activeCouncilor.email || igHref || fbHref) && (
+            {/* Redes sociales públicas (sin datos personales de contacto) */}
+            {(igHref || fbHref) && (
               <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-200/70 dark:border-slate-800">
-                {waHref && (
-                  <a
-                    href={waHref}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 transition-colors"
-                  >
-                    <MessageCircle className="h-3.5 w-3.5" />
-                    WhatsApp
-                  </a>
-                )}
-                {telHref && (
-                  <a
-                    href={telHref}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 font-mono-num"
-                  >
-                    <Phone className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                    {activeCouncilor.phone}
-                  </a>
-                )}
-                {activeCouncilor.email && (
-                  <div className="inline-flex items-center rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden">
-                    <a
-                      href={`mailto:${activeCouncilor.email}`}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-blue-700 dark:text-cyan-400 hover:underline"
-                    >
-                      <Mail className="h-3.5 w-3.5 shrink-0" />
-                      <span className="truncate max-w-[200px] sm:max-w-xs">
-                        {activeCouncilor.email}
-                      </span>
-                    </a>
-                    <button
-                      type="button"
-                      onClick={() => handleCopyEmail(activeCouncilor.email!)}
-                      aria-label="Copiar correo"
-                      className="px-2.5 py-1.5 border-l border-slate-200 dark:border-slate-700 text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
-                    >
-                      {copiedEmail ? (
-                        <Check className="h-3.5 w-3.5 text-emerald-600" />
-                      ) : (
-                        <Copy className="h-3.5 w-3.5" />
-                      )}
-                    </button>
-                  </div>
-                )}
                 {igHref && (
                   <a
                     href={igHref}

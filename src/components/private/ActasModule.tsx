@@ -1,17 +1,22 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
   CheckCircle2,
+  Edit3,
+  EyeOff,
+  FileDown,
   FileSignature,
   FileText,
-  History,
+  Globe,
   Lock,
   Plus,
   Trash2,
 } from 'lucide-react';
 import { ApiRequestError, apiRequest } from '../../lib/apiClient';
-import { downloadActaDocx, downloadActaPdf } from '../../lib/actaDocxExport';
+import { buildActaPdfBlob, downloadActaDocx, downloadActaPdf } from '../../lib/actaDocxExport';
 import { ATTENDANCE_STATUS_META, getEffectiveAttendanceMap } from '../../lib/attendanceUtils';
+import { buildCleanExportFileName } from '../../lib/exportSignatures';
+import { uploadBlobToMedia } from '../../lib/mediaUploadHelper';
 import { useUnsavedChangesGuard } from '../../lib/unsavedChanges';
 import { ExportMenu } from '../export/ExportMenu';
 import type {
@@ -34,7 +39,7 @@ import type {
 } from '../../types/cmj';
 import { useToast } from '../ToastProvider';
 import { ConfettiBurst, EmptyState } from '../ui/AnimatedPrimitives';
-import { ConfirmDialog, DataToolbar, PaginationBar } from '../ui/DataTableUI';
+import { ConfirmDialog, DataToolbar, PaginationBar, ResponsiveModal } from '../ui/DataTableUI';
 import { ActaCreateModal } from './actas/ActaCreateModal';
 import { ActaDocumentPreview } from './actas/ActaDocumentPreview';
 import { ActaEditorWorkspace } from './actas/ActaEditorWorkspace';
@@ -112,6 +117,8 @@ export function ActasModule({
   const [showCreateModal, setShowCreateModal] = useState(false);
 
   // Creación
+  const [createMode, setCreateMode] = useState<'redactar' | 'pdf'>('redactar');
+  const [newConsecutive, setNewConsecutive] = useState('');
   const [newTemplateId, setNewTemplateId] = useState<ActaTemplateType>('plenaria_ordinaria');
   const [newYear, setNewYear] = useState(() => new Date().getFullYear());
   const [newSessionId, setNewSessionId] = useState('');
@@ -119,7 +126,12 @@ export function ActasModule({
   const [newTitle, setNewTitle] = useState('');
   const [newDate, setNewDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [newLocation, setNewLocation] = useState('Recinto CMJ — Alcaldía de Flandes');
+  const [newScannedPdfUrl, setNewScannedPdfUrl] = useState('');
+  const [newScannedPdfName, setNewScannedPdfName] = useState('');
+  const [newPublishImmediately, setNewPublishImmediately] = useState(false);
+  const [newRedactImmediately, setNewRedactImmediately] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [generatingPdf, setGeneratingPdf] = useState(false);
 
   // Edición
   const selectedActa = actas.find((a) => a.id === selectedActaId) || actas[0] || null;
@@ -154,6 +166,10 @@ export function ActasModule({
   const [confettiTrigger, setConfettiTrigger] = useState(0);
   const [deleteTarget, setDeleteTarget] = useState<PortalActa | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [showPublishModal, setShowPublishModal] = useState(false);
+  const [publishingActaId, setPublishingActaId] = useState<string | null>(null);
+  const syncedActaIdRef = useRef<string>('');
+  const isDirtyRef = useRef<boolean>(false);
 
   useEffect(() => {
     if (preselectedActaId && actas.some((a) => a.id === preselectedActaId)) {
@@ -173,9 +189,15 @@ export function ActasModule({
     }
   }, [preselectedSessionId, preselectedActaId, actas, canCreateActa]);
 
-  // Cargar campos desde selectedActa o borrador local
+  // Cargar campos desde selectedActa o borrador local (sin sobrescribir cambios locales en curso como la fecha)
   useEffect(() => {
     if (!selectedActa) return;
+    const isSameActa = syncedActaIdRef.current === selectedActa.id;
+    if (isSameActa && isDirtyRef.current) {
+      return;
+    }
+    syncedActaIdRef.current = selectedActa.id;
+
     const draftKey = `cmj_acta_draft_${selectedActa.id}`;
     let restored = false;
     try {
@@ -242,6 +264,14 @@ export function ActasModule({
     return (
       editTitle !== selectedActa.title ||
       editConsecutive !== selectedActa.consecutive ||
+      editTemplateType !== (selectedActa.templateType || 'plenaria_ordinaria') ||
+      editMeetingDate !== selectedActa.meetingDate ||
+      editTimeRange !== (selectedActa.timeRange || '') ||
+      editLocation !== selectedActa.location ||
+      editCommissionId !== (selectedActa.commissionId || '') ||
+      editSessionId !== (selectedActa.sessionId || '') ||
+      editQuorumCount !== selectedActa.quorumCount ||
+      editQuorumRequired !== selectedActa.quorumRequired ||
       editAgenda !== selectedActa.agenda ||
       editDevelopment !== selectedActa.development ||
       editPropositions !== selectedActa.propositions ||
@@ -252,12 +282,21 @@ export function ActasModule({
     selectedActa,
     editTitle,
     editConsecutive,
+    editTemplateType,
+    editMeetingDate,
+    editTimeRange,
+    editLocation,
+    editCommissionId,
+    editSessionId,
+    editQuorumCount,
+    editQuorumRequired,
     editAgenda,
     editDevelopment,
     editPropositions,
     editCommitmentsSummary,
     editClosingNotes,
   ]);
+  isDirtyRef.current = isDirty;
 
   useUnsavedChangesGuard('actas-editor', isDirty);
 
@@ -429,38 +468,65 @@ export function ActasModule({
   const handleCreateActa = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTitle.trim()) return;
+    if (createMode === 'pdf' && !newScannedPdfUrl) {
+      showToast('Debes subir el archivo PDF del acta antes de continuar.', 'error');
+      return;
+    }
     setCreating(true);
     try {
       const tpl = ACTA_TEMPLATES.find((t) => t.id === newTemplateId) || ACTA_TEMPLATES[0];
+      const isPdfMode = createMode === 'pdf';
       const resp = await apiRequest<{ id: string; consecutive: string }>('/api/actas', {
         method: 'POST',
         body: {
           title: newTitle.trim(),
-          templateType: newTemplateId,
+          consecutive: newConsecutive.trim() || undefined,
+          templateType: isPdfMode && newCommissionId ? 'comision' : newTemplateId,
           year: newYear,
           sessionId: newSessionId,
           commissionId: newCommissionId,
           meetingDate: newDate,
           location: newLocation.trim(),
-          agenda: tpl.agenda,
-          development: newSessionId ? '' : tpl.developmentIntro,
-          closingNotes: tpl.closingIntro,
+          agenda: isPdfMode ? 'Ver orden del día en documento PDF oficial adjunto.' : tpl.agenda,
+          development: isPdfMode
+            ? `Acta oficial adjunta en archivo PDF (${newScannedPdfName || 'documento.pdf'}).`
+            : newSessionId
+              ? ''
+              : tpl.developmentIntro,
+          closingNotes: isPdfMode ? '' : tpl.closingIntro,
+          scannedPdfUrl: isPdfMode ? newScannedPdfUrl : '',
+          scannedPdfName: isPdfMode ? newScannedPdfName : '',
+          publicVisibility: newPublishImmediately ? 'publicado' : 'oculto',
+          redactSensitive: Boolean(newPublishImmediately && newRedactImmediately),
         },
       });
       await recordAudit({
         uid,
         actorName,
         actorRoleLabel,
-        action: `Creó ${resp.consecutive}`,
+        action: newPublishImmediately
+          ? `Creó y publicó ${resp.consecutive}`
+          : `Creó ${resp.consecutive}`,
         module: 'Actas',
         targetTitle: newTitle.trim(),
       });
       setShowCreateModal(false);
+      setCreateMode('redactar');
+      setNewConsecutive('');
       setNewTitle('');
       setNewSessionId('');
+      setNewScannedPdfUrl('');
+      setNewScannedPdfName('');
+      setNewPublishImmediately(false);
+      setNewRedactImmediately(false);
       setSelectedActaId(resp.id);
       setWorkspaceTab('editar');
-      showToast(`${resp.consecutive} creada correctamente`, 'success');
+      showToast(
+        newPublishImmediately
+          ? `${resp.consecutive} creada y publicada en Transparencia`
+          : `${resp.consecutive} creada correctamente`,
+        'success'
+      );
     } catch (error) {
       showToast(
         error instanceof ApiRequestError ? error.message : 'No fue posible crear el acta',
@@ -569,6 +635,48 @@ export function ActasModule({
     }
   };
 
+  const handleGenerateSelectedPdf = async () => {
+    const p = buildSelectedActaPayload();
+    if (!p) return;
+    setGeneratingPdf(true);
+    try {
+      await downloadActaPdf({
+        ...p,
+        includeQr: Boolean(selectedActa?.verificationHash),
+      });
+      showToast(`PDF generado para ${p.acta.consecutive}`, 'success');
+    } catch {
+      showToast('No fue posible generar el PDF del acta.', 'error');
+    } finally {
+      setGeneratingPdf(false);
+    }
+  };
+
+  const buildActaPayloadFor = (targetActa: PortalActa) => {
+    if (selectedActa && targetActa.id === selectedActa.id) {
+      return buildSelectedActaPayload();
+    }
+    const commId = targetActa.commissionId || '';
+    const sid = targetActa.sessionId || '';
+    const sess = sid ? sessions.find((s) => s.id === sid) : undefined;
+    const effMap = sess ? getEffectiveAttendanceMap(sess, attendanceRecords) : {};
+    const attList = sess
+      ? activeCouncilors.map((c) => ({
+          councilor: c,
+          status: ATTENDANCE_STATUS_META[effMap[c.uid] || 'ausente'].label,
+        }))
+      : [];
+    return {
+      acta: targetActa,
+      commissionName: commId ? commissions.find((c) => c.id === commId)?.name : undefined,
+      attendanceList: attList,
+      votes: votes.filter((v) => (targetActa.linkedVoteIds || []).includes(v.id)),
+      roleTerms,
+      publicCouncilors,
+      commissions,
+    };
+  };
+
   const handleSavePublication = async (payload: {
     publicVisibility: ActaPublicVisibility;
     publicPublishAt: string;
@@ -576,17 +684,178 @@ export function ActasModule({
     allowComments: boolean;
   }) => {
     if (!selectedActa) return;
+    setPublishingActaId(selectedActa.id);
     try {
+      let extraPdf: { scannedPdfUrl?: string; scannedPdfName?: string } = {};
+      if (
+        (payload.publicVisibility === 'publicado' || payload.publicVisibility === 'programado') &&
+        !selectedActa.scannedPdfUrl
+      ) {
+        const exportPayload = buildSelectedActaPayload();
+        if (exportPayload) {
+          try {
+            const pdfBlob = await buildActaPdfBlob({
+              ...exportPayload,
+              watermark: '',
+              includeQr: true,
+            });
+            const fileName = buildCleanExportFileName(
+              'Acta',
+              'pdf',
+              exportPayload.acta.consecutive
+            );
+            const uploaded = await uploadBlobToMedia(
+              pdfBlob,
+              fileName,
+              'application/pdf',
+              `actas/generated/${selectedActa.id}`
+            );
+            extraPdf = {
+              scannedPdfUrl: uploaded.url,
+              scannedPdfName: fileName,
+            };
+          } catch {
+            // Publica aun si la subida automática del PDF falla
+          }
+        }
+      }
+
+      const unsavedBody =
+        !isImmutable && canEditContent && isDirty
+          ? {
+              consecutive: editConsecutive.trim(),
+              templateType: editTemplateType,
+              title: editTitle.trim(),
+              meetingDate: editMeetingDate,
+              timeRange: editTimeRange.trim(),
+              location: editLocation.trim(),
+              commissionId: editCommissionId,
+              sessionId: editSessionId,
+              quorumCount: editQuorumCount,
+              quorumRequired: editQuorumRequired,
+              agenda: editAgenda,
+              development: editDevelopment,
+              propositions: editPropositions,
+              commitmentsSummary: editCommitmentsSummary,
+              closingNotes: editClosingNotes,
+              linkedVoteIds: editLinkedVoteIds,
+              requiredSignatoryRoles: editRequiredRoles,
+              aiGeneratedSections: editAiSections,
+            }
+          : {};
+
       await apiRequest(`/api/actas/${selectedActa.id}`, {
         method: 'PATCH',
-        body: payload,
+        body: { ...unsavedBody, ...payload, ...extraPdf },
       });
-      showToast('Configuración de Transparencia actualizada', 'success');
+      if (Object.keys(unsavedBody).length > 0) {
+        window.localStorage.removeItem(`cmj_acta_draft_${selectedActa.id}`);
+        setHasLocalDraft(false);
+      }
+      showToast(
+        payload.publicVisibility === 'publicado'
+          ? 'Acta publicada en el portal público (Transparencia)'
+          : 'Configuración de Transparencia actualizada',
+        'success'
+      );
     } catch (error) {
       showToast(
         error instanceof ApiRequestError ? error.message : 'No fue posible actualizar la publicación',
         'error'
       );
+    } finally {
+      setPublishingActaId(null);
+    }
+  };
+
+  const handleQuickPublishToggle = async (
+    targetActa: PortalActa,
+    nextVisibility: ActaPublicVisibility
+  ) => {
+    setPublishingActaId(targetActa.id);
+    try {
+      let extraPdf: { scannedPdfUrl?: string; scannedPdfName?: string } = {};
+      if (nextVisibility === 'publicado' && !targetActa.scannedPdfUrl) {
+        const exportPayload = buildActaPayloadFor(targetActa);
+        if (exportPayload) {
+          try {
+            const pdfBlob = await buildActaPdfBlob({
+              ...exportPayload,
+              watermark: '',
+              includeQr: true,
+            });
+            const fileName = buildCleanExportFileName(
+              'Acta',
+              'pdf',
+              exportPayload.acta.consecutive
+            );
+            const uploaded = await uploadBlobToMedia(
+              pdfBlob,
+              fileName,
+              'application/pdf',
+              `actas/generated/${targetActa.id}`
+            );
+            extraPdf = {
+              scannedPdfUrl: uploaded.url,
+              scannedPdfName: fileName,
+            };
+          } catch {
+            // Publica aun si la subida automática del PDF falla
+          }
+        }
+      }
+
+      const targetImmutable = targetActa.status === 'firmada' || targetActa.status === 'archivada';
+      const targetCanEditContent = !targetImmutable && (canEditActa || targetActa.authorUid === uid);
+      const unsavedBody =
+        selectedActa && targetActa.id === selectedActa.id && targetCanEditContent && isDirty
+          ? {
+              consecutive: editConsecutive.trim(),
+              templateType: editTemplateType,
+              title: editTitle.trim(),
+              meetingDate: editMeetingDate,
+              timeRange: editTimeRange.trim(),
+              location: editLocation.trim(),
+              commissionId: editCommissionId,
+              sessionId: editSessionId,
+              quorumCount: editQuorumCount,
+              quorumRequired: editQuorumRequired,
+              agenda: editAgenda,
+              development: editDevelopment,
+              propositions: editPropositions,
+              commitmentsSummary: editCommitmentsSummary,
+              closingNotes: editClosingNotes,
+              linkedVoteIds: editLinkedVoteIds,
+              requiredSignatoryRoles: editRequiredRoles,
+              aiGeneratedSections: editAiSections,
+            }
+          : {};
+
+      await apiRequest(`/api/actas/${targetActa.id}`, {
+        method: 'PATCH',
+        body: {
+          ...unsavedBody,
+          publicVisibility: nextVisibility,
+          ...extraPdf,
+        },
+      });
+      if (Object.keys(unsavedBody).length > 0) {
+        window.localStorage.removeItem(`cmj_acta_draft_${targetActa.id}`);
+        setHasLocalDraft(false);
+      }
+      showToast(
+        nextVisibility === 'publicado'
+          ? `${targetActa.consecutive} ahora es visible al público sin alterar su fecha (${targetActa.meetingDate || 'sin fecha'})`
+          : `${targetActa.consecutive} ocultada del portal público`,
+        nextVisibility === 'publicado' ? 'success' : 'info'
+      );
+    } catch (error) {
+      showToast(
+        error instanceof ApiRequestError ? error.message : 'No fue posible actualizar la publicación',
+        'error'
+      );
+    } finally {
+      setPublishingActaId(null);
     }
   };
 
@@ -809,11 +1078,20 @@ export function ActasModule({
               }}
             />
           )}
+          {actas.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowPublishModal(true)}
+              className="min-h-[40px] inline-flex items-center gap-2 rounded-xl border border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 px-4 py-2 text-sm font-semibold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 cursor-pointer whitespace-nowrap"
+            >
+              <Globe className="h-4 w-4" /> Publicar actas
+            </button>
+          )}
           {canCreateActa && (
             <button
               type="button"
               onClick={() => setShowCreateModal(true)}
-              className="min-h-[40px] inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 cursor-pointer"
+              className="min-h-[40px] inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 cursor-pointer whitespace-nowrap"
             >
               <Plus className="h-4 w-4" /> Nueva Acta
             </button>
@@ -1024,7 +1302,7 @@ export function ActasModule({
                         : 'border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
                     }`}
                   >
-                    Vista previa y Word
+                    Vista previa y PDF
                   </button>
                   <button
                     type="button"
@@ -1048,10 +1326,50 @@ export function ActasModule({
                   >
                     <BarChart3 className="h-3.5 w-3.5" /> Interacción y Moderación
                   </button>
+                  {selectedActa && (
+                    <button
+                      type="button"
+                      disabled={publishingActaId === selectedActa.id}
+                      onClick={() =>
+                        void handleQuickPublishToggle(
+                          selectedActa,
+                          selectedActa.publicVisibility === 'publicado' ? 'oculto' : 'publicado'
+                        )
+                      }
+                      className={`min-h-[38px] inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold cursor-pointer disabled:opacity-60 whitespace-nowrap ${
+                        selectedActa.publicVisibility === 'publicado'
+                          ? 'border border-emerald-600 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50'
+                          : 'bg-sky-700 hover:bg-sky-800 text-white'
+                      }`}
+                      title={
+                        selectedActa.publicVisibility === 'publicado'
+                          ? 'Ya visible al público · Haz clic para ocultar (puedes modificarla en cualquier momento sin afectar su fecha)'
+                          : 'Mostrar esta acta al público en Transparencia sin cambiar su fecha'
+                      }
+                    >
+                      <Globe className="h-3.5 w-3.5" />
+                      {publishingActaId === selectedActa.id
+                        ? 'Actualizando...'
+                        : selectedActa.publicVisibility === 'publicado'
+                          ? 'Publicada · Ocultar'
+                          : 'Publicar acta'}
+                    </button>
+                  )}
+                  {selectedActa && (
+                    <button
+                      type="button"
+                      disabled={generatingPdf}
+                      onClick={() => void handleGenerateSelectedPdf()}
+                      className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3 py-1.5 text-xs font-bold text-white cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                    >
+                      <FileDown className="h-3.5 w-3.5" />
+                      {generatingPdf ? 'Generando PDF...' : 'Generar PDF'}
+                    </button>
+                  )}
                   {canExportActas && selectedActa && (
                     <ExportMenu
                       compact
-                      label="Descargar"
+                      label="Word / Más"
                       formats={['pdf', 'docx', 'print']}
                       defaultWatermarkDraft={selectedActa.status === 'borrador'}
                       defaultIncludeQr={Boolean(selectedActa.verificationHash)}
@@ -1187,6 +1505,8 @@ export function ActasModule({
                   generatingAi={generatingAi}
                   onRunAiMode={handleRunAiMode}
                   saving={saving}
+                  generatingPdf={generatingPdf}
+                  onGeneratePdf={handleGenerateSelectedPdf}
                   onSaveEdits={handleSaveEdits}
                   onSaveScannedPdf={handleSaveScannedPdf}
                   onSavePublication={handleSavePublication}
@@ -1255,6 +1575,10 @@ export function ActasModule({
         attendanceRecords={attendanceRecords}
         votes={votes}
         commissions={commissions}
+        createMode={createMode}
+        onCreateModeChange={setCreateMode}
+        newConsecutive={newConsecutive}
+        onConsecutiveChange={setNewConsecutive}
         newTemplateId={newTemplateId}
         onTemplateChange={(tplId) => {
           setNewTemplateId(tplId);
@@ -1275,9 +1599,124 @@ export function ActasModule({
         onDateChange={setNewDate}
         newLocation={newLocation}
         onLocationChange={setNewLocation}
+        newScannedPdfUrl={newScannedPdfUrl}
+        newScannedPdfName={newScannedPdfName}
+        onScannedPdfChange={(url, name) => {
+          setNewScannedPdfUrl(url);
+          setNewScannedPdfName(name);
+        }}
+        newPublishImmediately={newPublishImmediately}
+        onPublishImmediatelyChange={setNewPublishImmediately}
+        newRedactImmediately={newRedactImmediately}
+        onRedactImmediatelyChange={setNewRedactImmediately}
         creating={creating}
         onSubmit={handleCreateActa}
       />
+
+      <ResponsiveModal
+        open={showPublishModal}
+        onClose={() => setShowPublishModal(false)}
+        title="Publicar Actas en el Portal Público"
+        subtitle="Muestra u oculta actas en Transparencia en cualquier momento. Editar o publicar nunca modifica la fecha que registraste."
+        maxWidthClass="sm:max-w-3xl"
+      >
+        <div className="space-y-3">
+          <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/20 px-3.5 py-2.5 text-xs text-emerald-900 dark:text-emerald-200">
+            Cualquier acta publicada aparece de inmediato en <strong>Transparencia → Actas Oficiales</strong> y puedes seguir editando su contenido o fecha cuando lo necesites (salvo actas ya firmadas/archivadas).
+          </div>
+          {actas.length === 0 ? (
+            <p className="text-xs text-slate-500 py-6 text-center">No hay actas registradas aún.</p>
+          ) : (
+            <div className="max-h-[60vh] overflow-y-auto divide-y divide-slate-200 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-800">
+              {actas.map((a) => {
+                const isPub = a.publicVisibility === 'publicado';
+                const isBusy = publishingActaId === a.id;
+                const actaImmutable = a.status === 'firmada' || a.status === 'archivada';
+                return (
+                  <div
+                    key={a.id}
+                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 bg-white dark:bg-slate-900"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span className="font-mono-num font-extrabold text-emerald-700 dark:text-emerald-400">
+                          {a.consecutive}
+                        </span>
+                        <span className="font-mono-num text-[11px] text-slate-500">
+                          Fecha del acta: <strong>{a.meetingDate || 'Sin fecha'}</strong>
+                        </span>
+                        <span
+                          className={`inline-flex items-center gap-1 text-[11px] font-bold ${
+                            isPub
+                              ? 'text-emerald-700 dark:text-emerald-400'
+                              : 'text-slate-500'
+                          }`}
+                        >
+                          {isPub ? (
+                            <>
+                              <CheckCircle2 className="h-3.5 w-3.5" /> Visible al público
+                            </>
+                          ) : (
+                            <>
+                              <EyeOff className="h-3.5 w-3.5" /> Solo uso interno
+                            </>
+                          )}
+                        </span>
+                      </div>
+                      <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                        {a.title}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {!actaImmutable && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedActaId(a.id);
+                            setWorkspaceTab('editar');
+                            setShowPublishModal(false);
+                          }}
+                          className="min-h-[36px] inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-emerald-500 cursor-pointer whitespace-nowrap"
+                        >
+                          <Edit3 className="h-3.5 w-3.5" /> Modificar
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() =>
+                          void handleQuickPublishToggle(a, isPub ? 'oculto' : 'publicado')
+                        }
+                        className={`min-h-[36px] inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold cursor-pointer disabled:opacity-60 whitespace-nowrap ${
+                          isPub
+                            ? 'border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 hover:bg-amber-100'
+                            : 'bg-emerald-700 text-white hover:bg-emerald-800'
+                        }`}
+                      >
+                        <Globe className="h-3.5 w-3.5" />
+                        {isBusy
+                          ? 'Guardando...'
+                          : isPub
+                            ? 'Ocultar del público'
+                            : 'Publicar acta'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          <div className="flex justify-end pt-1">
+            <button
+              type="button"
+              onClick={() => setShowPublishModal(false)}
+              className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-1.5 text-xs font-semibold cursor-pointer"
+            >
+              Cerrar
+            </button>
+          </div>
+        </div>
+      </ResponsiveModal>
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}

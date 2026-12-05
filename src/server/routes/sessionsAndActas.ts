@@ -925,8 +925,41 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
           ? ['Presidente', 'Secretario']
           : ['Presidente', 'Secretario'];
 
+      const rawScannedPdfUrl = typeof body.scannedPdfUrl === 'string' ? body.scannedPdfUrl.trim() : '';
+      if (rawScannedPdfUrl && !isSafeUrl(rawScannedPdfUrl)) {
+        res.status(400).json({ error: 'La URL del PDF escaneado no es válida.' });
+        return;
+      }
+      const cleanScannedPdfName =
+        typeof body.scannedPdfName === 'string' ? body.scannedPdfName.trim().slice(0, 180) : '';
+
+      const rawVisibility = typeof body.publicVisibility === 'string' ? body.publicVisibility : 'oculto';
+      const initialVisibility: ActaPublicVisibility = VALID_PUBLIC_VISIBILITY.includes(
+        rawVisibility as ActaPublicVisibility
+      )
+        ? (rawVisibility as ActaPublicVisibility)
+        : 'oculto';
+      const initialPublishAt =
+        typeof body.publicPublishAt === 'string' ? body.publicPublishAt.trim().slice(0, 40) : '';
       const id = newId('acta');
       const nowIso = new Date().toISOString();
+      const initialPublishedAt = initialVisibility === 'publicado' ? nowIso : '';
+      const cleanClosingNotes = String(body.closingNotes || '').slice(0, 4000);
+      const initialHash =
+        initialVisibility === 'publicado' || initialVisibility === 'programado'
+          ? computeActaVerificationHash({
+              id,
+              consecutive,
+              title: title.slice(0, 200),
+              meetingDate: sessionMeta.meetingDate.slice(0, 40),
+              agenda: sessionMeta.agenda.slice(0, 4000),
+              development: autoDevelopment.slice(0, 16000),
+              propositions: autoPropositions.slice(0, 8000),
+              commitmentsSummary: autoCommitments.slice(0, 8000),
+              closingNotes: cleanClosingNotes,
+            })
+          : '';
+
       await db.insert(actas).values({
         id,
         consecutive,
@@ -944,19 +977,19 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
         development: autoDevelopment.slice(0, 16000),
         propositions: autoPropositions.slice(0, 8000),
         commitmentsSummary: autoCommitments.slice(0, 8000),
-        closingNotes: String(body.closingNotes || '').slice(0, 4000),
+        closingNotes: cleanClosingNotes,
         linkedVoteIds: autoVoteIds,
         status: 'borrador',
         parentActaId: '',
         isCorrection: false,
         correctionReason: '',
-        publicVisibility: 'oculto',
-        publicPublishAt: '',
-        publicPublishedAt: '',
+        publicVisibility: initialVisibility,
+        publicPublishAt: initialPublishAt,
+        publicPublishedAt: initialPublishedAt,
         redactSensitive: Boolean(body.redactSensitive),
         allowComments: body.allowComments !== false,
-        scannedPdfUrl: '',
-        scannedPdfName: '',
+        scannedPdfUrl: rawScannedPdfUrl,
+        scannedPdfName: cleanScannedPdfName,
         aiGeneratedSections: [],
         requiredSignatoryRoles,
         authorUid: me.uid,
@@ -967,13 +1000,45 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
           {
             at: nowIso,
             actorName: me.fullName,
-            action: `Creó ${consecutive} en estado borrador${sessionId ? ' (autocompletada desde sesión)' : ''}`,
-            changedFields: ['creacion'],
+            action: `Creó ${consecutive}${rawScannedPdfUrl ? ' con PDF adjunto' : ' en estado borrador'}${
+              sessionId ? ' (autocompletada desde sesión)' : ''
+            }${initialVisibility === 'publicado' ? ' y publicó en Transparencia' : ''}`,
+            changedFields: [
+              'creacion',
+              ...(rawScannedPdfUrl ? ['pdf_escaneado'] : []),
+              ...(initialVisibility !== 'oculto' ? ['visibilidad_publica'] : []),
+            ],
           },
         ],
-        verificationHash: '',
+        verificationHash: initialHash,
       });
-      await logServerAudit(me, 'Creó borrador de acta', 'Actas', consecutive);
+
+      if (initialVisibility === 'publicado') {
+        const activeUsers = await db.select({ uid: users.uid }).from(users).where(eq(users.active, true));
+        await Promise.all(
+          activeUsers
+            .filter((u) => u.uid !== me.uid)
+            .map((u) =>
+              createPortalNotification({
+                userUid: u.uid,
+                type: 'acta_publicada',
+                title: 'Acta publicada en Transparencia',
+                message: `${consecutive} ya es visible en el portal público de Transparencia.`,
+                linkModule: 'actas',
+                relatedId: id,
+              })
+            )
+        );
+      }
+
+      await logServerAudit(
+        me,
+        initialVisibility === 'publicado'
+          ? 'Creó y publicó acta en Transparencia'
+          : 'Creó borrador de acta',
+        'Actas',
+        consecutive
+      );
       res.json({ id, consecutive, ok: true });
     } catch (error) {
       console.error('Acta create failed:', error);
@@ -1072,12 +1137,22 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
       const me = req.authUser!;
       const canEdit = userHasPermission(me, 'actas.editar');
       const canApprove = userHasPermission(me, 'actas.aprobar');
-      if (!canEdit && !canApprove && existing.authorUid !== me.uid) {
+      const body = req.body || {};
+      const PUB_AND_PDF_KEYS = new Set([
+        'publicVisibility',
+        'publicPublishAt',
+        'redactSensitive',
+        'allowComments',
+        'scannedPdfUrl',
+        'scannedPdfName',
+      ]);
+      const bodyKeys = Object.keys(body).filter((k) => body[k] !== undefined);
+      const onlyPubOrPdf = bodyKeys.length > 0 && bodyKeys.every((k) => PUB_AND_PDF_KEYS.has(k));
+
+      if (!me.active || (!onlyPubOrPdf && !canEdit && !canApprove && existing.authorUid !== me.uid)) {
         sendPermissionDenied(res, 'actas.editar');
         return;
       }
-
-      const body = req.body || {};
       const isImmutable = existing.status === 'firmada' || existing.status === 'archivada';
 
       if (isImmutable) {
@@ -1131,7 +1206,13 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
         if (typeof body.sessionId === 'string') patch.sessionId = body.sessionId.trim().slice(0, 64);
         if (typeof body.commissionId === 'string') patch.commissionId = body.commissionId.trim().slice(0, 64);
         if (typeof body.location === 'string') patch.location = body.location.trim().slice(0, 180);
-        if (typeof body.meetingDate === 'string') patch.meetingDate = body.meetingDate.trim().slice(0, 40);
+        if (typeof body.meetingDate === 'string' && body.meetingDate.trim()) {
+          const nextMeetingDate = body.meetingDate.trim().slice(0, 40);
+          if (nextMeetingDate !== existing.meetingDate) {
+            patch.meetingDate = nextMeetingDate;
+            changedFields.push('fecha_reunion');
+          }
+        }
         if (typeof body.timeRange === 'string') patch.timeRange = body.timeRange.trim().slice(0, 64);
         if (typeof body.quorumCount === 'number') patch.quorumCount = Math.max(0, Math.round(body.quorumCount));
         if (typeof body.quorumRequired === 'number') {
@@ -1182,21 +1263,14 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
       }
 
       let becamePublicNow = false;
+      let becameHiddenNow = false;
+      let becameScheduledNow = false;
       if (
         body.publicVisibility !== undefined ||
         body.publicPublishAt !== undefined ||
         body.redactSensitive !== undefined ||
         body.allowComments !== undefined
       ) {
-        if (!canApprove && !(canEdit && body.allowComments !== undefined && body.publicVisibility === undefined && body.publicPublishAt === undefined && body.redactSensitive === undefined)) {
-          sendPermissionDenied(
-            res,
-            'actas.aprobar',
-            undefined,
-            'Solo Presidencia o Secretaría autorizada (actas.aprobar) puede publicar actas en el portal ciudadano.'
-          );
-          return;
-        }
         if (
           typeof body.publicVisibility === 'string' &&
           VALID_PUBLIC_VISIBILITY.includes(body.publicVisibility as ActaPublicVisibility)
@@ -1205,6 +1279,13 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
           if (body.publicVisibility === 'publicado' && existing.publicVisibility !== 'publicado') {
             patch.publicPublishedAt = new Date().toISOString();
             becamePublicNow = true;
+          } else if (body.publicVisibility === 'oculto' && existing.publicVisibility !== 'oculto') {
+            becameHiddenNow = true;
+          } else if (
+            body.publicVisibility === 'programado' &&
+            existing.publicVisibility !== 'programado'
+          ) {
+            becameScheduledNow = true;
           }
           actions.push(`Visibilidad pública: ${body.publicVisibility}`);
           changedFields.push('visibilidad_publica');
@@ -1221,6 +1302,35 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
           actions.push(body.allowComments ? 'Habilitó comentarios públicos' : 'Deshabilitó comentarios públicos');
           changedFields.push('comentarios_publicos');
         }
+      }
+
+      const resultingVisibility =
+        (patch.publicVisibility as ActaPublicVisibility | undefined) ?? existing.publicVisibility;
+      const hashContentChanged =
+        patch.consecutive !== undefined ||
+        patch.title !== undefined ||
+        patch.meetingDate !== undefined ||
+        patch.agenda !== undefined ||
+        patch.development !== undefined ||
+        patch.propositions !== undefined ||
+        patch.commitmentsSummary !== undefined ||
+        patch.closingNotes !== undefined;
+      if (
+        (resultingVisibility === 'publicado' || resultingVisibility === 'programado') &&
+        (!existing.verificationHash || hashContentChanged) &&
+        !patch.verificationHash
+      ) {
+        patch.verificationHash = computeActaVerificationHash({
+          id: existing.id,
+          consecutive: (patch.consecutive as string) ?? existing.consecutive,
+          title: (patch.title as string) ?? existing.title,
+          meetingDate: (patch.meetingDate as string) ?? existing.meetingDate,
+          agenda: (patch.agenda as string) ?? existing.agenda,
+          development: (patch.development as string) ?? existing.development,
+          propositions: (patch.propositions as string) ?? existing.propositions,
+          commitmentsSummary: (patch.commitmentsSummary as string) ?? existing.commitmentsSummary,
+          closingNotes: (patch.closingNotes as string) ?? existing.closingNotes,
+        });
       }
 
       let statusNotificationType: 'acta_revision' | 'acta_aprobada' | null = null;
@@ -1339,6 +1449,10 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
             )
         );
         await logServerAudit(me, 'Publicó acta en portal ciudadano', 'Actas', existing.consecutive);
+      } else if (becameHiddenNow) {
+        await logServerAudit(me, 'Ocultó acta de Transparencia', 'Actas', existing.consecutive);
+      } else if (becameScheduledNow) {
+        await logServerAudit(me, 'Programó publicación de acta', 'Actas', existing.consecutive);
       }
 
       res.json({ ok: true });

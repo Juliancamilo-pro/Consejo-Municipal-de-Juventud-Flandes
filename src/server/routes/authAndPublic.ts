@@ -1317,7 +1317,7 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
         db
           .select()
           .from(actas)
-          .where(inArray(actas.status, ['aprobada', 'firmada', 'archivada']))
+          .where(inArray(actas.publicVisibility, ['publicado', 'programado']))
           .orderBy(desc(actas.year), desc(actas.createdAt)),
         db
           .select()
@@ -1433,7 +1433,15 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
         customThemes: typedCustom,
         themeSchedules: typedSchedules,
         commissions: commRows.sort((a, b) => a.number - b.number),
-        publicCouncilors: pubRows,
+        publicCouncilors: pubRows.map((c) => ({
+          ...c,
+          email: '',
+          phone: '',
+          documentNumber: '',
+          neighborhood: '',
+          birthDate: '',
+          suspensionReason: '',
+        })),
         newsEvents: publishedNews,
         galleryItems: sortedGallery,
         galleryAlbums: albumRows,
@@ -1478,7 +1486,7 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
       const candidates = await db
         .select()
         .from(actas)
-        .where(inArray(actas.status, ['aprobada', 'firmada', 'archivada']));
+        .where(inArray(actas.publicVisibility, ['publicado', 'programado']));
 
       const nowIso = new Date().toISOString();
       const match = candidates.find((a) => {

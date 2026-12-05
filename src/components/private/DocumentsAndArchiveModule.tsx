@@ -516,10 +516,8 @@ export function DocumentsAndArchiveModule({
           category: editForm.category,
           version: editForm.version.trim() || 'v1.0',
           commissionId: editForm.commissionId,
-          accessScope:
-            editForm.accessScope === 'publico' && !canApproveOrPublish
-              ? editingDoc.accessScope || 'todos_consejeros'
-              : editForm.accessScope,
+          visibility: editForm.accessScope === 'publico' ? 'publico' : 'privado',
+          accessScope: editForm.accessScope,
           tags,
         },
       });
@@ -1202,6 +1200,25 @@ export function DocumentsAndArchiveModule({
                       >
                         <Share2 className="h-3 w-3" /> Compartir
                       </button>
+                      {d.status !== 'papelera' && (
+                        <button
+                          type="button"
+                          onClick={() => void handleToggleVisibility(d)}
+                          title="Cambiar visibilidad pública/privada"
+                          className={`min-h-[32px] rounded-lg px-2 py-1 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                            d.visibility === 'publico'
+                              ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                              : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                          }`}
+                        >
+                          {d.visibility === 'publico' ? (
+                            <Globe className="h-3 w-3" />
+                          ) : (
+                            <Lock className="h-3 w-3" />
+                          )}
+                          {d.visibility}
+                        </button>
+                      )}
                       {canEditMeta && (
                         <button
                           type="button"
@@ -1373,37 +1390,36 @@ export function DocumentsAndArchiveModule({
                               <Edit3 className="h-3.5 w-3.5" />
                             </button>
                           )}
+                          <button
+                            type="button"
+                            onClick={() => void handleToggleVisibility(d)}
+                            title="Cambiar visibilidad pública o privada"
+                            className={`min-h-[34px] rounded-lg px-2 py-1 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                              d.visibility === 'publico'
+                                ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                                : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                            }`}
+                          >
+                            {d.visibility === 'publico' ? (
+                              <Globe className="h-3 w-3" />
+                            ) : (
+                              <Lock className="h-3 w-3" />
+                            )}
+                            {d.visibility}
+                          </button>
                           {canApproveOrPublish && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => void handleToggleVisibility(d)}
-                                className={`min-h-[34px] rounded-lg px-2 py-1 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
-                                  d.visibility === 'publico'
-                                    ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
-                                    : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
-                                }`}
-                              >
-                                {d.visibility === 'publico' ? (
-                                  <Globe className="h-3 w-3" />
-                                ) : (
-                                  <Lock className="h-3 w-3" />
-                                )}
-                                {d.visibility}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => void handleToggleApprove(d)}
-                                className={`min-h-[34px] rounded-lg px-2 py-1 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
-                                  d.approvedByPresidente
-                                    ? 'bg-blue-600 text-white'
-                                    : 'border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-                                }`}
-                              >
-                                <CheckCircle2 className="h-3 w-3" />
-                                {d.approvedByPresidente ? 'Aprobado' : 'Aprobar'}
-                              </button>
-                            </>
+                            <button
+                              type="button"
+                              onClick={() => void handleToggleApprove(d)}
+                              className={`min-h-[34px] rounded-lg px-2 py-1 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                                d.approvedByPresidente
+                                  ? 'bg-blue-600 text-white'
+                                  : 'border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                              }`}
+                            >
+                              <CheckCircle2 className="h-3 w-3" />
+                              {d.approvedByPresidente ? 'Aprobado' : 'Aprobar'}
+                            </button>
                           )}
                         </>
                       )}
@@ -1532,16 +1548,11 @@ export function DocumentsAndArchiveModule({
                 }
                 className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5"
               >
-                {(Object.keys(ACCESS_SCOPE_META) as DocumentAccessScope[]).map((sc) => {
-                  if (sc === 'publico' && !canApproveOrPublish && editingDoc.visibility !== 'publico') {
-                    return null;
-                  }
-                  return (
-                    <option key={sc} value={sc}>
-                      {ACCESS_SCOPE_META[sc].label}
-                    </option>
-                  );
-                })}
+                {(Object.keys(ACCESS_SCOPE_META) as DocumentAccessScope[]).map((sc) => (
+                  <option key={sc} value={sc}>
+                    {ACCESS_SCOPE_META[sc].label}
+                  </option>
+                ))}
               </select>
               <select
                 value={editForm.commissionId}

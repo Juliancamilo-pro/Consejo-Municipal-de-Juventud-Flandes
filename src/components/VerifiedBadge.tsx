@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ShieldCheck } from 'lucide-react';
-import { CMJ_LOGO_SRC } from './BrandLogo';
+import { CMJ_PORTAL_LOGO_SRC } from './BrandLogo';
 
 export function VerifiedBadge({
   size = 'sm',
@@ -22,13 +22,13 @@ export function VerifiedBadge({
     <span
       title="Consejero verificado del CMJ Flandes"
       aria-label="Consejero verificado del CMJ Flandes"
-      className={`inline-flex shrink-0 items-center justify-center rounded-full overflow-hidden ring-2 ring-emerald-500/80 dark:ring-emerald-400/80 bg-emerald-800 shadow-sm align-middle ${dims} ${className}`}
+      className={`inline-flex shrink-0 items-center justify-center rounded-full overflow-hidden ring-2 ring-emerald-600/80 dark:ring-emerald-400/80 bg-emerald-950 shadow-sm align-middle ${dims} ${className}`}
     >
       {imgFailed ? (
-        <ShieldCheck className="h-3 w-3 text-white" />
+        <ShieldCheck className="h-3 w-3 text-emerald-400" />
       ) : (
         <img
-          src={CMJ_LOGO_SRC}
+          src={CMJ_PORTAL_LOGO_SRC}
           alt="Consejero verificado del CMJ Flandes"
           onError={() => setImgFailed(true)}
           referrerPolicy="no-referrer"

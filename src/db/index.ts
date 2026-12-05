@@ -227,6 +227,8 @@ export async function ensureDatabaseTables(): Promise<void> {
           cover_url TEXT NOT NULL DEFAULT '',
           storage_path TEXT NOT NULL DEFAULT '',
           description TEXT NOT NULL,
+          objective TEXT NOT NULL DEFAULT '',
+          goals JSONB NOT NULL DEFAULT '[]'::jsonb,
           coordinator_name TEXT NOT NULL,
           coordinator_uid TEXT NOT NULL DEFAULT '',
           work_plan_summary TEXT NOT NULL DEFAULT '',
@@ -1763,6 +1765,8 @@ export async function ensureDatabaseTables(): Promise<void> {
         ['audit_logs.diff_json', `ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS diff_json JSONB DEFAULT NULL`],
         ['audit_logs.prev_hash', `ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS prev_hash TEXT NOT NULL DEFAULT ''`],
         ['audit_logs.entry_hash', `ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS entry_hash TEXT NOT NULL DEFAULT ''`],
+        ['commissions.objective', `ALTER TABLE commissions ADD COLUMN IF NOT EXISTS objective TEXT NOT NULL DEFAULT ''`],
+        ['commissions.goals', `ALTER TABLE commissions ADD COLUMN IF NOT EXISTS goals JSONB NOT NULL DEFAULT '[]'::jsonb`],
       ];
 
       for (const [key, alterSql] of columnPatches) {

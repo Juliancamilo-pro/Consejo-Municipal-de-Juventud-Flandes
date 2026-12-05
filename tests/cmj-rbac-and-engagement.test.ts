@@ -8,7 +8,8 @@ import {
   resolveEffectivePermissions,
   validatePermissionJustification,
 } from '../src/lib/permissions.ts';
-import { computeAuditEntryHash } from '../src/server/helpers.ts';
+import { computeAuditEntryHash, STRUCTURAL_COMMISSIONS_BASE } from '../src/server/helpers.ts';
+import { STRUCTURAL_COMMISSIONS } from '../src/lib/seedData.ts';
 import {
   containsProfanityOrSpam,
   isBotUserAgent,
@@ -166,6 +167,10 @@ test('Actas públicas: Visibilidad programada y sanitización/antispam de coment
   );
   assert.equal(
     isPublicActaPublished({ status: 'borrador', publicVisibility: 'publicado' }),
+    true
+  );
+  assert.equal(
+    isPublicActaPublished({ status: 'borrador', publicVisibility: 'oculto' }),
     false
   );
   assert.equal(
@@ -227,4 +232,22 @@ test('Auditoría: Cadena SHA-256 es determinista y detecta alteraciones en regis
     action: 'Alterar acta ACT-001',
   });
   assert.notEqual(hashA, tampered);
+});
+
+test('Comisiones: Las 5 comisiones oficiales de Flandes conservan nombres exactos y orden 1..5', () => {
+  const expectedNames = [
+    'Comisión 1 - Educación, Emprendimiento y Empleo',
+    'Comisión 2 - Libertad Religiosa, Inclusión Social y Medio Ambiente',
+    'Comisión 3 - Equidad de Género, Salud y Deporte',
+    'Comisión 4 - Cultura, Turismo, Arte y Tecnologías de la Información',
+    'Comisión 5 - Participación Política, Agendas Públicas y Liderazgo',
+  ];
+  assert.equal(STRUCTURAL_COMMISSIONS.length, 5);
+  assert.equal(STRUCTURAL_COMMISSIONS_BASE.length, 5);
+  expectedNames.forEach((name, idx) => {
+    assert.equal(STRUCTURAL_COMMISSIONS[idx].number, idx + 1);
+    assert.equal(STRUCTURAL_COMMISSIONS[idx].name, name);
+    assert.equal(STRUCTURAL_COMMISSIONS_BASE[idx].number, idx + 1);
+    assert.equal(STRUCTURAL_COMMISSIONS_BASE[idx].name, name);
+  });
 });

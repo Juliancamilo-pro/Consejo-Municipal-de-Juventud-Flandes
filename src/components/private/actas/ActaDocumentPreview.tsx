@@ -1,5 +1,5 @@
-import React from 'react';
-import { ExternalLink, FileText, QrCode, ShieldCheck } from 'lucide-react';
+import React, { useState } from 'react';
+import { ExternalLink, FileDown, FileText, QrCode, ShieldCheck } from 'lucide-react';
 import { downloadActaDocx, downloadActaPdf } from '../../../lib/actaDocxExport';
 import type {
   Commission,
@@ -57,6 +57,8 @@ export function ActaDocumentPreview({
   roleTerms?: RoleTerm[];
   canExport?: boolean;
 }) {
+  const [generatingPdf, setGeneratingPdf] = useState(false);
+
   const buildActaInput = () => ({
     acta: {
       ...acta,
@@ -89,6 +91,18 @@ export function ActaDocumentPreview({
       ? publicCouncilors
       : attendanceList.map((a) => a.councilor);
 
+  const handleQuickPdf = async () => {
+    setGeneratingPdf(true);
+    try {
+      await downloadActaPdf({
+        ...buildActaInput(),
+        includeQr: Boolean(acta.verificationHash),
+      });
+    } finally {
+      setGeneratingPdf(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
       {canExport && (
@@ -101,11 +115,20 @@ export function ActaDocumentPreview({
               className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/30 px-3.5 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300"
             >
               <FileText className="h-3.5 w-3.5" />
-              {acta.scannedPdfName || 'PDF Escaneado'} <ExternalLink className="h-3 w-3" />
+              {acta.scannedPdfName || 'PDF Adjunto'} <ExternalLink className="h-3 w-3" />
             </a>
           )}
+          <button
+            type="button"
+            disabled={generatingPdf}
+            onClick={() => void handleQuickPdf()}
+            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3.5 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-60 whitespace-nowrap"
+          >
+            <FileDown className="h-3.5 w-3.5" />
+            {generatingPdf ? 'Generando PDF...' : 'Generar PDF'}
+          </button>
           <ExportMenu
-            label="Exportar Acta"
+            label="Word / Más"
             formats={['pdf', 'docx', 'print']}
             allowColumnPicker={false}
             defaultWatermarkDraft={acta.status === 'borrador'}
@@ -129,10 +152,11 @@ export function ActaDocumentPreview({
       )}
 
       <div className="rounded-3xl border border-slate-200 bg-white text-slate-900 p-6 sm:p-10 space-y-6 shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b-2 border-emerald-700 pb-4">
-          <div className="flex items-center gap-3">
-            <BrandLogo size="md" />
-            <div>
+        <div className="h-1 w-full rounded-full cmj-tricolor-hairline" aria-hidden="true" />
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b-2 border-emerald-700 pb-4">
+          <div className="flex flex-wrap items-center gap-3.5">
+            <BrandLogo variant="acta" size="md" className="ring-0 shadow-none px-0 bg-transparent" />
+            <div className="border-l border-slate-200 pl-3.5">
               <p className="text-xs font-extrabold uppercase tracking-wider text-emerald-800">
                 Consejo Municipal de Juventudes de Flandes, Tolima
               </p>
@@ -141,7 +165,7 @@ export function ActaDocumentPreview({
               </p>
             </div>
           </div>
-          <div className="text-right">
+          <div className="sm:text-right shrink-0">
             <p className="font-mono-num text-sm font-extrabold text-slate-900">{editConsecutive}</p>
             <p className="text-[11px] uppercase font-bold text-emerald-700">
               Estado: {acta.status}

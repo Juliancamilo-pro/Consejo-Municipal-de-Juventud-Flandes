@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { usePortalTheme } from './theme/ThemeProvider';
 
-export const CMJ_LOGO_SRC =
+export const CMJ_PORTAL_LOGO_SRC =
   '/assets/aistudio/751360231_18083936480402166_5535085692637315625_n__1__996feb43.jpg';
+export const CMJ_ACTAS_LOGO_SRC = '/assets/aistudio/image_d9250c04.png';
+export const CMJ_LOGO_SRC = CMJ_ACTAS_LOGO_SRC;
 
 function FlandesShieldSvg({ size }: { size: 'sm' | 'md' | 'lg' | 'xl' | 'hero' }) {
   const isHero = size === 'hero' || size === 'xl';
@@ -66,22 +68,27 @@ function FlandesShieldSvg({ size }: { size: 'sm' | 'md' | 'lg' | 'xl' | 'hero' }
 
 export function BrandLogo({
   size = 'md',
+  variant = 'portal',
   src,
   className = '',
 }: {
   size?: 'sm' | 'md' | 'lg' | 'xl' | 'hero';
+  variant?: 'portal' | 'acta';
   src?: string;
   className?: string;
 }) {
   const { customEmblemUrl } = usePortalTheme();
-  const effectiveSrc = (src || customEmblemUrl || CMJ_LOGO_SRC).trim();
+  const effectiveSrc =
+    variant === 'acta'
+      ? (src || CMJ_ACTAS_LOGO_SRC).trim()
+      : (src || customEmblemUrl || CMJ_PORTAL_LOGO_SRC).trim();
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     setFailed(false);
   }, [effectiveSrc]);
 
-  const sizeCls =
+  const portalSizeCls =
     size === 'sm'
       ? 'h-9 w-9 rounded-xl'
       : size === 'lg'
@@ -89,27 +96,54 @@ export function BrandLogo({
       : size === 'xl'
       ? 'h-24 w-24 rounded-2xl'
       : size === 'hero'
-      ? 'w-44 h-44 sm:w-56 sm:h-56 rounded-3xl'
+      ? 'w-40 h-40 sm:w-52 sm:h-52 rounded-3xl'
       : 'h-11 w-11 rounded-xl';
+
+  const actaSizeCls =
+    size === 'sm'
+      ? 'h-9 w-28 sm:w-32 rounded-xl px-2 py-1'
+      : size === 'lg'
+      ? 'h-14 w-44 sm:w-52 rounded-2xl px-2.5 py-1.5'
+      : size === 'xl'
+      ? 'h-20 w-60 rounded-2xl px-3 py-1.5'
+      : size === 'hero'
+      ? 'h-24 w-72 sm:h-28 sm:w-80 rounded-3xl px-3.5 py-2'
+      : 'h-11 w-36 sm:w-44 rounded-xl px-2 py-1';
 
   if (failed || !effectiveSrc) {
     return (
       <div
         aria-label="Escudo oficial CMJ Flandes"
-        className={`${sizeCls} aspect-square shrink-0 overflow-hidden ring-1 ring-emerald-900/20 dark:ring-white/15 shadow-sm ${className}`}
+        className={`${portalSizeCls} aspect-square shrink-0 overflow-hidden ring-1 ring-emerald-900/20 dark:ring-white/15 shadow-sm ${className}`}
       >
         <FlandesShieldSvg size={size} />
       </div>
     );
   }
 
+  if (variant === 'acta') {
+    return (
+      <div
+        className={`${actaSizeCls} shrink-0 overflow-hidden bg-white ring-1 ring-slate-900/10 shadow-sm flex items-center justify-center ${className}`}
+      >
+        <img
+          src={effectiveSrc}
+          alt="Logo oficial de Actas — Consejo de Juventudes Flandes, Tolima"
+          onError={() => setFailed(true)}
+          referrerPolicy="no-referrer"
+          className="h-full w-full object-contain object-center select-none"
+        />
+      </div>
+    );
+  }
+
   return (
     <div
-      className={`${sizeCls} aspect-square shrink-0 overflow-hidden bg-emerald-900 ring-1 ring-slate-900/10 dark:ring-white/15 shadow-sm ${className}`}
+      className={`${portalSizeCls} aspect-square shrink-0 overflow-hidden bg-emerald-950 ring-1 ring-emerald-950/15 dark:ring-white/15 shadow-sm flex items-center justify-center ${className}`}
     >
       <img
         src={effectiveSrc}
-        alt="Escudo Consejo Municipal de Juventudes de Flandes, Tolima"
+        alt="Escudo oficial Consejo Municipal de Juventudes de Flandes, Tolima"
         onError={() => setFailed(true)}
         referrerPolicy="no-referrer"
         className="h-full w-full object-cover object-center select-none"

@@ -762,7 +762,7 @@ export function registerLetterRoutes(app: express.Express) {
 
       const docId = newId('doc');
       const canApprove = userHasPermission(me, 'documentos.aprobar');
-      const reqPublic = body.visibility === 'publico' && canApprove;
+      const reqPublic = body.visibility === 'publico' && Boolean(me.active);
       const accessScope = reqPublic ? 'publico' : 'todos_consejeros';
 
       await db.insert(documents).values({

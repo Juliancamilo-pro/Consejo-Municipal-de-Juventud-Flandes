@@ -3,10 +3,12 @@ import {
   CalendarPlus,
   FolderKanban,
   MessageCircle,
+  Plus,
   Save,
+  Target,
   Trash2,
 } from 'lucide-react';
-import type { Commission, PublicCouncilor } from '../../../types/cmj';
+import type { Commission, CommissionGoal, PublicCouncilor } from '../../../types/cmj';
 import { MediaUploader, type UploadedFileInfo } from '../../MediaUploader';
 import { PermissionDeniedBanner } from '../PermissionGate';
 
@@ -30,13 +32,17 @@ export function CommissionOverviewCard({
   editingComm,
   editName,
   editDesc,
+  editObjective,
   editWorkPlan,
+  editGoals,
   editCoordUid,
   editAccentColor,
   editIconName,
   onSetEditName,
   onSetEditDesc,
+  onSetEditObjective,
   onSetEditWorkPlan,
+  onSetEditGoals,
   onSetEditCoordUid,
   onSetEditAccentColor,
   onSetEditIconName,
@@ -67,13 +73,17 @@ export function CommissionOverviewCard({
   editingComm: boolean;
   editName: string;
   editDesc: string;
+  editObjective: string;
   editWorkPlan: string;
+  editGoals: CommissionGoal[];
   editCoordUid: string;
   editAccentColor: string;
   editIconName: string;
   onSetEditName: (v: string) => void;
   onSetEditDesc: (v: string) => void;
+  onSetEditObjective: (v: string) => void;
   onSetEditWorkPlan: (v: string) => void;
+  onSetEditGoals: React.Dispatch<React.SetStateAction<CommissionGoal[]>>;
   onSetEditCoordUid: (v: string) => void;
   onSetEditAccentColor: (v: string) => void;
   onSetEditIconName: (v: string) => void;
@@ -85,6 +95,31 @@ export function CommissionOverviewCard({
   onOpenChat?: () => void;
   onScheduleMeeting?: () => void;
 }) {
+  const goalStatusLabel = (status: CommissionGoal['status']) =>
+    status === 'completada'
+      ? 'Completada'
+      : status === 'en_curso'
+        ? 'En curso'
+        : 'Pendiente';
+
+  const handleAddGoal = () => {
+    const newId =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? `goal-${crypto.randomUUID().slice(0, 8)}`
+        : `goal-${Date.now()}`;
+    onSetEditGoals((prev) => [
+      ...prev,
+      { id: newId, title: '', progress: 0, status: 'pendiente', dueDate: '' },
+    ]);
+  };
+
+  const handleUpdateGoal = (id: string, patch: Partial<CommissionGoal>) => {
+    onSetEditGoals((prev) => prev.map((g) => (g.id === id ? { ...g, ...patch } : g)));
+  };
+
+  const handleRemoveGoal = (id: string) => {
+    onSetEditGoals((prev) => prev.filter((g) => g.id !== id));
+  };
   return (
     <div className="cmj-card overflow-hidden">
       {commission.coverUrl && (
@@ -181,8 +216,13 @@ export function CommissionOverviewCard({
                 }}
               />
             </div>
+            {commission.objective && (
+              <p className="pt-2 text-xs text-slate-700 dark:text-slate-200">
+                <strong>Objetivo general:</strong> {commission.objective}
+              </p>
+            )}
             {commission.workPlanSummary && (
-              <p className="pt-2 text-xs text-slate-600 dark:text-slate-300">
+              <p className="pt-1 text-xs text-slate-600 dark:text-slate-300">
                 <strong>Plan de trabajo:</strong> {commission.workPlanSummary}
               </p>
             )}
@@ -214,6 +254,52 @@ export function CommissionOverviewCard({
             </p>
           </div>
         </div>
+
+        {/* Metas institucionales de la comisión */}
+        {(commission.goals?.length || 0) > 0 && !editingComm && (
+          <div className="rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-bold text-slate-800 dark:text-slate-100 inline-flex items-center gap-1.5">
+                <Target className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />
+                Metas de la Comisión
+              </p>
+              <span className="text-[11px] text-slate-500 font-mono-num">
+                {commission.goals!.filter((g) => g.status === 'completada').length} de{' '}
+                {commission.goals!.length} cumplidas
+              </span>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {commission.goals!.map((goal) => (
+                <div
+                  key={goal.id}
+                  className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 space-y-2"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="text-xs font-semibold text-slate-800 dark:text-slate-100 leading-snug">
+                      {goal.title}
+                    </p>
+                    <span className="font-mono-num text-xs font-bold text-emerald-700 dark:text-emerald-400 shrink-0">
+                      {goal.progress}%
+                    </span>
+                  </div>
+                  <div className="h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                    <div
+                      className="h-full rounded-full transition-all duration-300"
+                      style={{
+                        width: `${Math.max(0, Math.min(100, goal.progress))}%`,
+                        backgroundColor: commission.accentColor || '#047857',
+                      }}
+                    />
+                  </div>
+                  <p className="text-[11px] text-slate-500 font-mono-num">
+                    {goalStatusLabel(goal.status)}
+                    {goal.dueDate ? ` · Plazo ${goal.dueDate}` : ''}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {editingComm && (
           <form
@@ -298,6 +384,17 @@ export function CommissionOverviewCard({
             </div>
 
             <div>
+              <label className="block text-xs font-semibold mb-1">Objetivo general</label>
+              <textarea
+                rows={2}
+                value={editObjective}
+                onChange={(e) => onSetEditObjective(e.target.value)}
+                placeholder="Propósito principal y alcance ciudadano de esta comisión..."
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
+              />
+            </div>
+
+            <div>
               <label className="block text-xs font-semibold mb-1">Resumen del plan de trabajo</label>
               <textarea
                 rows={2}
@@ -305,6 +402,87 @@ export function CommissionOverviewCard({
                 onChange={(e) => onSetEditWorkPlan(e.target.value)}
                 className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
               />
+            </div>
+
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="block text-xs font-semibold">Metas de la Comisión</label>
+                <button
+                  type="button"
+                  onClick={handleAddGoal}
+                  className="min-h-[34px] inline-flex items-center gap-1 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 cursor-pointer whitespace-nowrap"
+                >
+                  <Plus className="h-3.5 w-3.5" /> Añadir meta
+                </button>
+              </div>
+              {editGoals.length === 0 ? (
+                <p className="text-xs text-slate-500">
+                  Aún no hay metas registradas. Añade metas medibles para mostrarlas en el portal público.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {editGoals.map((goal) => (
+                    <div
+                      key={goal.id}
+                      className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center"
+                    >
+                      <input
+                        type="text"
+                        value={goal.title}
+                        onChange={(e) => handleUpdateGoal(goal.id, { title: e.target.value })}
+                        placeholder="Descripción de la meta..."
+                        className="sm:col-span-5 min-h-[36px] rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-xs"
+                      />
+                      <select
+                        value={goal.status}
+                        onChange={(e) => {
+                          const nextStatus = e.target.value as CommissionGoal['status'];
+                          handleUpdateGoal(goal.id, {
+                            status: nextStatus,
+                            ...(nextStatus === 'completada' ? { progress: 100 } : {}),
+                          });
+                        }}
+                        className="sm:col-span-3 min-h-[36px] rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-1.5 text-xs"
+                      >
+                        <option value="pendiente">Pendiente</option>
+                        <option value="en_curso">En curso</option>
+                        <option value="completada">Completada</option>
+                      </select>
+                      <div className="sm:col-span-2 flex items-center gap-1">
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          value={goal.progress}
+                          onChange={(e) =>
+                            handleUpdateGoal(goal.id, {
+                              progress: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+                            })
+                          }
+                          aria-label="Porcentaje de avance"
+                          className="w-full min-h-[36px] rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-1.5 text-xs font-mono-num"
+                        />
+                        <span className="text-xs text-slate-500">%</span>
+                      </div>
+                      <input
+                        type="date"
+                        value={goal.dueDate || ''}
+                        onChange={(e) => handleUpdateGoal(goal.id, { dueDate: e.target.value })}
+                        aria-label="Fecha límite de la meta"
+                        className="sm:col-span-2 min-h-[36px] rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-1.5 text-xs font-mono-num"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveGoal(goal.id)}
+                        title="Quitar meta"
+                        className="sm:col-span-12 justify-self-end inline-flex items-center gap-1 text-[11px] font-semibold text-rose-600 hover:underline cursor-pointer"
+                      >
+                        <Trash2 className="h-3 w-3" /> Quitar
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="space-y-2">

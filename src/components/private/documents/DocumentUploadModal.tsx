@@ -138,7 +138,7 @@ export function DocumentUploadModal({
           files.length === 1 && title.trim()
             ? title.trim()
             : file.fileName.replace(/\.[^.]+$/, '');
-        const resolvedPublic = canApproveOrPublish && accessScope === 'publico';
+        const resolvedPublic = accessScope === 'publico';
         await apiRequest('/api/documents', {
           method: 'POST',
           body: {
@@ -154,11 +154,7 @@ export function DocumentUploadModal({
             mimeType: file.mimeType,
             fileSize: file.fileSize,
             visibility: resolvedPublic ? 'publico' : 'privado',
-            accessScope: canApproveOrPublish
-              ? accessScope
-              : accessScope === 'publico'
-              ? 'todos_consejeros'
-              : accessScope,
+            accessScope,
             allowedCommissionIds:
               accessScope === 'comision'
                 ? allowedCommissionIds.length > 0
@@ -284,14 +280,11 @@ export function DocumentUploadModal({
               onChange={(e) => setAccessScope(e.target.value as DocumentAccessScope)}
               className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
             >
-              {(Object.keys(ACCESS_SCOPE_META) as DocumentAccessScope[]).map((sc) => {
-                if (sc === 'publico' && !canApproveOrPublish) return null;
-                return (
-                  <option key={sc} value={sc}>
-                    {ACCESS_SCOPE_META[sc].label}
-                  </option>
-                );
-              })}
+              {(Object.keys(ACCESS_SCOPE_META) as DocumentAccessScope[]).map((sc) => (
+                <option key={sc} value={sc}>
+                  {ACCESS_SCOPE_META[sc].label}
+                </option>
+              ))}
             </select>
             <p className="text-[11px] text-slate-500 mt-1">{ACCESS_SCOPE_META[accessScope]?.desc}</p>
           </div>

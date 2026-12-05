@@ -99,51 +99,61 @@ export const STRUCTURAL_COMMISSIONS_BASE = [
   {
     id: 'comision-1',
     number: 1,
-    name: 'Comisión de Educación, Cultura y Deporte',
+    name: 'Comisión 1 - Educación, Emprendimiento y Empleo',
     iconName: 'BookOpen',
     accentColor: '#2563EB',
     description:
-      'Espacio de trabajo del Consejo Municipal de Juventudes de Flandes para iniciativas educativas, culturales y deportivas.',
+      'Espacio de trabajo del Consejo Municipal de Juventudes de Flandes para fortalecer la educación, el emprendimiento y la empleabilidad juvenil.',
+    objective:
+      'Impulsar oportunidades de educación, emprendimiento juvenil y empleabilidad digna para los jóvenes de Flandes.',
     coordinatorName: 'Por asignar',
   },
   {
     id: 'comision-2',
     number: 2,
-    name: 'Comisión de Empleo, Emprendimiento e Innovación',
-    iconName: 'Briefcase',
+    name: 'Comisión 2 - Libertad Religiosa, Inclusión Social y Medio Ambiente',
+    iconName: 'Leaf',
     accentColor: '#059669',
     description:
-      'Espacio de trabajo juvenil enfocado en emprendimiento, formación laboral y desarrollo económico en Flandes.',
+      'Espacio de articulación juvenil enfocado en libertad de conciencia y culto, inclusión social y sostenibilidad ambiental en el territorio.',
+    objective:
+      'Promover el respeto por la diversidad espiritual, la inclusión social sin barreras y el cuidado sostenible del ambiente en Flandes.',
     coordinatorName: 'Por asignar',
   },
   {
     id: 'comision-3',
     number: 3,
-    name: 'Comisión de Salud Mental, Bienestar y Recreación',
+    name: 'Comisión 3 - Equidad de Género, Salud y Deporte',
     iconName: 'HeartPulse',
     accentColor: '#E11D48',
     description:
-      'Espacio de seguimiento a bienestar integral, salud mental y convivencia juvenil en el municipio.',
+      'Espacio de seguimiento a equidad de género, salud integral, bienestar mental, actividad física y deporte juvenil en Flandes.',
+    objective:
+      'Fomentar la equidad de género, el bienestar físico y mental, y los escenarios deportivos y recreativos juveniles.',
     coordinatorName: 'Por asignar',
   },
   {
     id: 'comision-4',
     number: 4,
-    name: 'Comisión de Ambiente, Territorio y Sostenibilidad',
-    iconName: 'Leaf',
+    name: 'Comisión 4 - Cultura, Turismo, Arte y Tecnologías de la Información',
+    iconName: 'Sparkles',
     accentColor: '#0D9488',
     description:
-      'Espacio de gestión ambiental, cuidado del entorno urbano y rural y participación territorial juvenil.',
+      'Espacio dedicado al fomento artístico, patrimonio cultural, turismo juvenil y apropiación de tecnologías de la información.',
+    objective:
+      'Visibilizar el talento artístico, fortalecer el turismo local y acercar la apropiación tecnológica a la juventud flandense.',
     coordinatorName: 'Por asignar',
   },
   {
     id: 'comision-5',
     number: 5,
-    name: 'Comisión de Derechos Humanos, Participación y Control Social',
+    name: 'Comisión 5 - Participación Política, Agendas Públicas y Liderazgo',
     iconName: 'Scale',
     accentColor: '#4F46E5',
     description:
-      'Espacio de control social, transparencia institucional, veeduría y derechos juveniles en Flandes.',
+      'Espacio de control social, incidencia en agendas públicas, participación democrática y formación de liderazgos juveniles en Flandes.',
+    objective:
+      'Consolidar el liderazgo juvenil, la incidencia en políticas públicas municipales y el control social transparente.',
     coordinatorName: 'Por asignar',
   },
 ];
@@ -809,9 +819,11 @@ export async function ensureMinimalStructure() {
           .onConflictDoNothing();
       }
 
-      const existingComms = await db.select().from(commissions).limit(1);
-      if (!existingComms.length) {
-        for (const c of STRUCTURAL_COMMISSIONS_BASE) {
+      const existingComms = await db.select().from(commissions);
+      const existingCommMap = new Map(existingComms.map((row) => [row.id, row]));
+      for (const c of STRUCTURAL_COMMISSIONS_BASE) {
+        const cur = existingCommMap.get(c.id);
+        if (!cur) {
           await db
             .insert(commissions)
             .values({
@@ -823,11 +835,28 @@ export async function ensureMinimalStructure() {
               coverUrl: '',
               storagePath: '',
               description: c.description,
+              objective: c.objective,
+              goals: [],
               coordinatorName: c.coordinatorName,
               coordinatorUid: '',
               workPlanSummary: '',
             })
             .onConflictDoNothing();
+        } else if (cur.name !== c.name || !cur.objective) {
+          await db
+            .update(commissions)
+            .set({
+              name: c.name,
+              objective: cur.objective || c.objective,
+              updatedAt: new Date(),
+            })
+            .where(eq(commissions.id, c.id));
+          if (cur.name !== c.name) {
+            await db
+              .update(publicCouncilors)
+              .set({ commissionName: c.name, updatedAt: new Date() })
+              .where(eq(publicCouncilors.commissionId, c.id));
+          }
         }
       }
 

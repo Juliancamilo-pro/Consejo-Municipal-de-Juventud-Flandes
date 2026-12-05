@@ -249,10 +249,21 @@ export interface Commission {
   coverUrl?: string;
   storagePath?: string;
   description: string;
+  objective?: string;
+  goals?: CommissionGoal[];
   coordinatorName: string;
   coordinatorUid?: string;
   workPlanSummary?: string;
   updatedAt?: unknown;
+}
+
+export interface CommissionGoal {
+  id: string;
+  title: string;
+  description?: string;
+  status: 'pendiente' | 'en_curso' | 'completada';
+  progress: number;
+  dueDate?: string;
 }
 
 export interface CommissionTask {

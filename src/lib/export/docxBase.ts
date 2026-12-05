@@ -27,27 +27,54 @@ import { formatBogotaDateTime } from '../formatters';
 import { pngDataUrlToUint8Array, renderQrPngDataUrl } from './qrCanvas';
 import type { UnifiedExportColumn } from './types';
 
-let cachedLogoBytes: { bytes: Uint8Array; type: 'jpg' | 'png' } | null | undefined;
+interface DocxLogoData {
+  bytes: Uint8Array;
+  type: 'jpg' | 'png';
+  width?: number;
+  height?: number;
+}
 
-export async function fetchLogoBytes(): Promise<{ bytes: Uint8Array; type: 'jpg' | 'png' } | null> {
-  if (cachedLogoBytes !== undefined) return cachedLogoBytes;
+const cachedLogoBytesMap = new Map<string, DocxLogoData | null>();
+
+function parsePngDimensions(bytes: Uint8Array): { width: number; height: number } | null {
+  if (
+    bytes.length >= 24 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47
+  ) {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const width = view.getUint32(16, false);
+    const height = view.getUint32(20, false);
+    if (width > 0 && height > 0) return { width, height };
+  }
+  return null;
+}
+
+export async function fetchLogoBytes(logoSrc: string = CMJ_LOGO_SRC): Promise<DocxLogoData | null> {
+  if (cachedLogoBytesMap.has(logoSrc)) return cachedLogoBytesMap.get(logoSrc) ?? null;
   try {
-    const res = await fetch(CMJ_LOGO_SRC);
+    const res = await fetch(logoSrc);
     if (!res.ok) {
-      cachedLogoBytes = null;
+      cachedLogoBytesMap.set(logoSrc, null);
       return null;
     }
     const contentType = (res.headers.get('content-type') || '').toLowerCase();
     const buf = await res.arrayBuffer();
     if (!buf.byteLength) {
-      cachedLogoBytes = null;
+      cachedLogoBytesMap.set(logoSrc, null);
       return null;
     }
-    const type: 'jpg' | 'png' = contentType.includes('png') ? 'png' : 'jpg';
-    cachedLogoBytes = { bytes: new Uint8Array(buf), type };
-    return cachedLogoBytes;
+    const bytes = new Uint8Array(buf);
+    const type: 'jpg' | 'png' =
+      contentType.includes('png') || logoSrc.toLowerCase().endsWith('.png') ? 'png' : 'jpg';
+    const dims = type === 'png' ? parsePngDimensions(bytes) : null;
+    const loaded: DocxLogoData = { bytes, type, width: dims?.width, height: dims?.height };
+    cachedLogoBytesMap.set(logoSrc, loaded);
+    return loaded;
   } catch {
-    cachedLogoBytes = null;
+    cachedLogoBytesMap.set(logoSrc, null);
     return null;
   }
 }
@@ -177,6 +204,18 @@ export async function buildInstitutionalHeader(
   const orgTitle =
     options?.organizationTitle || 'CONSEJO MUNICIPAL DE JUVENTUDES DE FLANDES · TOLIMA';
 
+  const isLandscapeLogo = Boolean(logo?.width && logo?.height && logo.width > logo.height * 1.4);
+  const logoTransform = logo
+    ? isLandscapeLogo && logo.width && logo.height
+      ? {
+          width: 132,
+          height: Math.max(28, Math.min(54, Math.round((132 * logo.height) / logo.width))),
+        }
+      : { width: 52, height: 52 }
+    : { width: 52, height: 52 };
+  const logoColPct = isLandscapeLogo ? 24 : 14;
+  const textColPct = 100 - logoColPct;
+
   const headerTable = new Table({
     width: { size: 100, type: WidthType.PERCENTAGE },
     borders: {
@@ -191,7 +230,7 @@ export async function buildInstitutionalHeader(
       new TableRow({
         children: [
           new TableCell({
-            width: { size: 14, type: WidthType.PERCENTAGE },
+            width: { size: logoColPct, type: WidthType.PERCENTAGE },
             verticalAlign: VerticalAlign.CENTER,
             margins: { top: 40, bottom: 90, left: 0, right: 120 },
             children: logo
@@ -201,7 +240,7 @@ export async function buildInstitutionalHeader(
                       new ImageRun({
                         data: logo.bytes,
                         type: logo.type,
-                        transformation: { width: 52, height: 52 },
+                        transformation: logoTransform,
                       }),
                     ],
                   }),
@@ -221,7 +260,7 @@ export async function buildInstitutionalHeader(
                 ],
           }),
           new TableCell({
-            width: { size: 86, type: WidthType.PERCENTAGE },
+            width: { size: textColPct, type: WidthType.PERCENTAGE },
             verticalAlign: VerticalAlign.CENTER,
             margins: { top: 40, bottom: 90, left: 40, right: 0 },
             children: [

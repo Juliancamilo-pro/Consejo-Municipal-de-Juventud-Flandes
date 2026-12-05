@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Bot,
   Eye,
   FileCheck2,
+  FileDown,
   FilePlus2,
   Globe,
   Lock,
@@ -92,6 +93,8 @@ export function ActaEditorWorkspace({
   onAiNotesChange,
   generatingAi,
   onRunAiMode,
+  generatingPdf = false,
+  onGeneratePdf,
   // Save & media & public
   saving,
   onSaveEdits,
@@ -153,6 +156,8 @@ export function ActaEditorWorkspace({
   onAiNotesChange: (v: string) => void;
   generatingAi: string | null;
   onRunAiMode: (mode: 'redactar' | 'resumir' | 'corregir' | 'compromisos') => Promise<void>;
+  generatingPdf?: boolean;
+  onGeneratePdf?: () => void;
   saving: boolean;
   onSaveEdits: () => Promise<void>;
   onSaveScannedPdf: (url: string, name: string) => Promise<void>;
@@ -174,6 +179,19 @@ export function ActaEditorWorkspace({
   const [redactSensitive, setRedactSensitive] = useState(Boolean(acta.redactSensitive));
   const [allowComments, setAllowComments] = useState(acta.allowComments !== false);
   const [savingPub, setSavingPub] = useState(false);
+
+  useEffect(() => {
+    setPubVisibility(acta.publicVisibility || 'oculto');
+    setPubDate(acta.publicPublishAt || '');
+    setRedactSensitive(Boolean(acta.redactSensitive));
+    setAllowComments(acta.allowComments !== false);
+  }, [
+    acta.id,
+    acta.publicVisibility,
+    acta.publicPublishAt,
+    acta.redactSensitive,
+    acta.allowComments,
+  ]);
 
   const appendText = (current: string, setter: (v: string) => void, snippet: string) => {
     setter(current.trim() ? `${current.trimEnd()}\n${snippet}` : snippet);
@@ -676,39 +694,50 @@ export function ActaEditorWorkspace({
           />
         </div>
 
-        {!locked && (
-          <div className="flex justify-end">
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {onGeneratePdf && (
+            <button
+              type="button"
+              disabled={generatingPdf}
+              onClick={onGeneratePdf}
+              className="min-h-[44px] inline-flex items-center gap-2 rounded-xl border border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 px-4 py-2.5 text-xs font-bold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+            >
+              <FileDown className="h-4 w-4" />
+              {generatingPdf ? 'Generando PDF...' : 'Generar PDF'}
+            </button>
+          )}
+          {!locked && (
             <button
               type="button"
               disabled={saving}
               onClick={onSaveEdits}
-              className="min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-5 py-2.5 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-60 cursor-pointer"
+              className="min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-5 py-2.5 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-60 cursor-pointer whitespace-nowrap"
             >
               <Save className="h-4 w-4" />
               {saving ? 'Guardando acta...' : 'Guardar cambios del acta'}
             </button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
-      {/* Adjunto PDF escaneado firmado físicamente (permitido también en actas firmadas/archivadas) */}
-      {(canEditActa || canApproveActa) && (
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-              <FileCheck2 className="h-4 w-4 text-emerald-700" />
-              Acta Escaneada con Firmas Autógrafas (PDF)
-            </p>
-            {acta.scannedPdfUrl && (
-              <div className="flex items-center gap-2 text-xs">
-                <a
-                  href={acta.scannedPdfUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="font-bold text-emerald-700 dark:text-emerald-400 hover:underline"
-                >
-                  {acta.scannedPdfName || 'Ver PDF adjunto'}
-                </a>
+      {/* Adjunto PDF escaneado o generado (disponible para consejeros activos) */}
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+            <FileCheck2 className="h-4 w-4 text-emerald-700" />
+            Acta en PDF (Escaneada o Generada)
+          </p>
+          {acta.scannedPdfUrl && (
+            <div className="flex items-center gap-2 text-xs">
+              <a
+                href={acta.scannedPdfUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-bold text-emerald-700 dark:text-emerald-400 hover:underline"
+              >
+                {acta.scannedPdfName || 'Ver PDF adjunto'}
+              </a>
+              {(canEditActa || canApproveActa || !isImmutable) && (
                 <button
                   type="button"
                   onClick={() => onSaveScannedPdf('', '')}
@@ -716,20 +745,20 @@ export function ActaEditorWorkspace({
                 >
                   <Trash2 className="h-3 w-3" /> Quitar
                 </button>
-              </div>
-            )}
-          </div>
-          <MediaUploader
-            storageFolder={`actas/scanned/${acta.id}`}
-            label="Subir archivo PDF escaneado oficial"
-            onUploaded={(files) => {
-              if (files[0]) {
-                onSaveScannedPdf(files[0].url, files[0].fileName);
-              }
-            }}
-          />
+              )}
+            </div>
+          )}
         </div>
-      )}
+        <MediaUploader
+          storageFolder={`actas/scanned/${acta.id}`}
+          label="Subir o reemplazar archivo PDF del acta"
+          onUploaded={(files) => {
+            if (files[0]) {
+              onSaveScannedPdf(files[0].url, files[0].fileName);
+            }
+          }}
+        />
+      </div>
 
       {/* Control de publicación ciudadana (Transparencia) */}
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-4 space-y-3">
@@ -749,10 +778,9 @@ export function ActaEditorWorkspace({
               Visibilidad ciudadana
             </label>
             <select
-              disabled={!canApproveActa}
               value={pubVisibility}
               onChange={(e) => setPubVisibility(e.target.value as ActaPublicVisibility)}
-              className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs disabled:opacity-60"
+              className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
             >
               <option value="oculto">Solo uso interno</option>
               <option value="publicado">Publicar en Transparencia</option>
@@ -766,12 +794,11 @@ export function ActaEditorWorkspace({
               </label>
               <input
                 type="datetime-local"
-                disabled={!canApproveActa}
                 value={pubDate.slice(0, 16)}
                 onChange={(e) =>
                   setPubDate(e.target.value ? new Date(e.target.value).toISOString() : '')
                 }
-                className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs disabled:opacity-60"
+                className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
               />
             </div>
           )}
@@ -779,7 +806,6 @@ export function ActaEditorWorkspace({
             <label className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs cursor-pointer flex-1 min-h-[40px]">
               <input
                 type="checkbox"
-                disabled={!canApproveActa}
                 checked={redactSensitive}
                 onChange={(e) => setRedactSensitive(e.target.checked)}
               />
@@ -789,7 +815,6 @@ export function ActaEditorWorkspace({
             <label className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs cursor-pointer flex-1 min-h-[40px]">
               <input
                 type="checkbox"
-                disabled={!canApproveActa && !canEditActa}
                 checked={allowComments}
                 onChange={(e) => setAllowComments(e.target.checked)}
               />
@@ -798,22 +823,24 @@ export function ActaEditorWorkspace({
           </div>
         </div>
 
-        {canApproveActa ? (
-          <div className="flex justify-end">
-            <button
-              type="button"
-              disabled={savingPub}
-              onClick={handleSavePubClick}
-              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 px-4 py-1.5 text-xs font-bold cursor-pointer disabled:opacity-60"
-            >
-              {savingPub ? 'Actualizando...' : 'Guardar configuración pública'}
-            </button>
-          </div>
-        ) : (
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
           <p className="text-[11px] text-slate-500">
-            Solo Presidencia o Secretaría autorizada (actas.aprobar) puede publicar actas en Transparencia.
+            Cualquier consejero activo puede publicar u ocultar esta acta en Transparencia sin alterar la fecha de reunión ni bloquear futuras ediciones (salvo actas firmadas o archivadas). Si no tiene PDF escaneado, se generará el PDF institucional automáticamente.
           </p>
-        )}
+          <button
+            type="button"
+            disabled={savingPub}
+            onClick={handleSavePubClick}
+            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 px-4 py-1.5 text-xs font-bold cursor-pointer disabled:opacity-60 whitespace-nowrap"
+          >
+            <Globe className="h-3.5 w-3.5" />
+            {savingPub
+              ? 'Publicando...'
+              : pubVisibility === 'publicado'
+                ? 'Publicar acta'
+                : 'Guardar configuración pública'}
+          </button>
+        </div>
       </div>
 
       {/* Modal para crear Adenda / Acta de corrección */}

@@ -11,31 +11,44 @@ import { triggerBlobDownload } from './docxBase';
 import { renderQrPngDataUrl } from './qrCanvas';
 import type { UnifiedExportColumn, UnifiedRichSection } from './types';
 
-let cachedPdfLogoDataUrl: string | null | undefined;
+interface RasterizedLogo {
+  dataUrl: string;
+  width: number;
+  height: number;
+}
 
-async function fetchRasterizedLogoPng(): Promise<string | null> {
-  if (cachedPdfLogoDataUrl !== undefined) return cachedPdfLogoDataUrl;
+let cachedPdfLogo: RasterizedLogo | null | undefined;
+
+async function fetchRasterizedLogoPng(): Promise<RasterizedLogo | null> {
+  if (cachedPdfLogo !== undefined) return cachedPdfLogo;
   if (typeof document === 'undefined') {
-    cachedPdfLogoDataUrl = null;
+    cachedPdfLogo = null;
     return null;
   }
   try {
-    const dataUrl = await new Promise<string | null>((resolve) => {
+    const result = await new Promise<RasterizedLogo | null>((resolve) => {
       const img = new Image();
       img.crossOrigin = 'anonymous';
       const timer = window.setTimeout(() => resolve(null), 2500);
       img.onload = () => {
         window.clearTimeout(timer);
         try {
+          const natW = img.naturalWidth || 320;
+          const natH = img.naturalHeight || 96;
+          const targetW = Math.min(520, Math.max(160, natW));
+          const targetH = Math.max(48, Math.round((targetW * natH) / natW));
           const canvas = document.createElement('canvas');
-          canvas.width = 128;
-          canvas.height = 128;
+          canvas.width = targetW;
+          canvas.height = targetH;
           const ctx = canvas.getContext('2d');
           if (!ctx) return resolve(null);
-          ctx.fillStyle = '#065f46';
-          ctx.fillRect(0, 0, 128, 128);
-          ctx.drawImage(img, 0, 0, 128, 128);
-          resolve(canvas.toDataURL('image/png'));
+          ctx.clearRect(0, 0, targetW, targetH);
+          ctx.drawImage(img, 0, 0, targetW, targetH);
+          resolve({
+            dataUrl: canvas.toDataURL('image/png'),
+            width: natW,
+            height: natH,
+          });
         } catch {
           resolve(null);
         }
@@ -46,17 +59,17 @@ async function fetchRasterizedLogoPng(): Promise<string | null> {
       };
       img.src = CMJ_LOGO_SRC;
     });
-    cachedPdfLogoDataUrl = dataUrl;
-    return dataUrl;
+    cachedPdfLogo = result;
+    return result;
   } catch {
-    cachedPdfLogoDataUrl = null;
+    cachedPdfLogo = null;
     return null;
   }
 }
 
 function drawInstitutionalBanner(
   doc: jsPDF,
-  logoPng: string | null,
+  logo: RasterizedLogo | null,
   params: {
     moduleName: string;
     reportTitle: string;
@@ -79,10 +92,22 @@ function drawInstitutionalBanner(
   doc.setFillColor(206, 17, 38);
   doc.rect(margin + stripeW * 0.75, 10, stripeW * 0.25, 1.5, 'F');
 
-  // Logo or monogram
-  if (logoPng) {
+  // Logo or monogram preserving aspect ratio
+  let logoUsedWidth = 14;
+  if (logo) {
     try {
-      doc.addImage(logoPng, 'PNG', margin, 13.5, 14, 14);
+      const ratio = logo.width / Math.max(1, logo.height);
+      const maxH = 13;
+      const maxW = 42;
+      let drawW = maxH * ratio;
+      let drawH = maxH;
+      if (drawW > maxW) {
+        drawW = maxW;
+        drawH = maxW / ratio;
+      }
+      const drawY = 13 + (14 - drawH) / 2;
+      doc.addImage(logo.dataUrl, 'PNG', margin, drawY, drawW, drawH);
+      logoUsedWidth = drawW;
     } catch {
       doc.setFillColor(4, 120, 87);
       doc.roundedRect(margin, 13.5, 14, 14, 2, 2, 'F');
@@ -96,7 +121,7 @@ function drawInstitutionalBanner(
     doc.text('CMJ', margin + 7, 22, { align: 'center' });
   }
 
-  const textX = margin + 18;
+  const textX = margin + logoUsedWidth + 4;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10);
   doc.setTextColor(6, 95, 70);

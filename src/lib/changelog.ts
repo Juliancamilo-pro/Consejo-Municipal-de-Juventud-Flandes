@@ -1,10 +1,23 @@
 import type { ChangelogRelease, UpdateUrgency } from '../types/cmj.ts';
 
-export const APP_VERSION = '1.6.0';
-export const APP_RELEASE_DATE = '2026-12-01';
+export const APP_VERSION = '1.7.0';
+export const APP_RELEASE_DATE = '2026-12-04';
 export const APP_DEFAULT_URGENCY: UpdateUrgency = 'normal';
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version: '1.7.0',
+    date: '2026-12-04',
+    urgency: 'normal',
+    title: 'Publicación directa de Actas/PDFs, Logo CMJ, Comisiones oficiales y Ley 1581',
+    highlights: [
+      'Cualquier consejero activo puede publicar o despublicar actas y documentos PDF en Transparencia, conservando el sello de aprobación final para Presidencia.',
+      'Identidad visual organizada: escudo oficial CMJ en el portal y logo institucional exclusivo en actas, PDFs y documentos Word; generación automática de PDF oficial al publicar un acta.',
+      'Carga directa de actas escaneadas o firmadas en PDF desde la creación de actas y en documentos públicos.',
+      'Nomenclatura oficial actualizada de las 5 Comisiones del CMJ con edición privada de objetivo y metas por parte de sus integrantes y Perfil Público ciudadano completo.',
+      'Protección integral de datos personales (Ley 1581 de 2012): eliminación de correos, teléfonos, cédulas y direcciones del directorio y APIs públicas.',
+    ],
+  },
   {
     version: '1.6.0',
     date: '2026-12-01',

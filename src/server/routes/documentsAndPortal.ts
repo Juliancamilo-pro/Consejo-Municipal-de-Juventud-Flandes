@@ -190,7 +190,7 @@ export function registerDocumentsAndPortalRoutes(app: express.Express) {
 
       const canApprove = userHasPermission(me, 'documentos.aprobar');
       const requestedPublic = visibility === 'publico' || accessScope === 'publico';
-      const finalPublic = canApprove && requestedPublic;
+      const finalPublic = Boolean(me.active) && requestedPublic;
       const resolvedScope: DocumentAccessScope = finalPublic
         ? 'publico'
         : VALID_DOC_SCOPES.has(accessScope) && accessScope !== 'publico'
@@ -248,7 +248,12 @@ export function registerDocumentsAndPortalRoutes(app: express.Express) {
         uploadedByName: me.fullName,
         approvedByPresidente: canApprove && me.roleLabel === 'Presidente',
       });
-      await logServerAudit(me, 'Subió documento', 'Documentos', cleanTitle);
+      await logServerAudit(
+        me,
+        finalPublic ? 'Subió y publicó documento en Transparencia' : 'Subió documento',
+        'Documentos',
+        cleanTitle
+      );
       res.json({ id, ok: true });
     } catch (error) {
       console.error('Document create failed:', error);
@@ -413,23 +418,24 @@ export function registerDocumentsAndPortalRoutes(app: express.Express) {
       const requestsApproval =
         typeof body.approvedByPresidente === 'boolean' &&
         body.approvedByPresidente !== doc.approvedByPresidente;
-      const requestsPublicVisibility =
-        (body.visibility === 'publico' && doc.visibility !== 'publico') ||
-        (body.accessScope === 'publico' && doc.accessScope !== 'publico');
+      const requestsVisibilityChange =
+        (typeof body.visibility === 'string' && body.visibility !== doc.visibility) ||
+        (typeof body.accessScope === 'string' && body.accessScope !== doc.accessScope);
 
-      if ((requestsApproval || requestsPublicVisibility) && !userHasPermission(me, 'documentos.aprobar')) {
+      if (requestsApproval && !userHasPermission(me, 'documentos.aprobar')) {
         sendPermissionDenied(
           res,
           'documentos.aprobar',
           doc.commissionId || undefined,
-          'Solo Presidencia (o un permiso especial aprobado) puede aprobar o hacer público un documento.'
+          'Solo Presidencia puede otorgar o retirar el sello de aprobación institucional.'
         );
         return;
       }
 
+      const canToggleVisibility = Boolean(me.active);
       const canEditMetadata =
         userHasPermission(me, 'documentos.editar') || doc.uploadedByUid === me.uid;
-      if (!canEditMetadata && !requestsApproval && !requestsPublicVisibility) {
+      if (!canEditMetadata && !requestsApproval && !(requestsVisibilityChange && canToggleVisibility)) {
         sendPermissionDenied(res, 'documentos.editar', doc.commissionId || undefined);
         return;
       }
@@ -508,14 +514,19 @@ export function registerDocumentsAndPortalRoutes(app: express.Express) {
       ]);
 
       await db.update(documents).set(patch).where(eq(documents.id, id));
-      if (requestsApproval || requestsPublicVisibility || body.status) {
+      if (requestsApproval || requestsVisibilityChange || body.status) {
+        const nextVis = patch.visibility as string | undefined;
         await logServerAudit(
           me,
           body.status === 'papelera'
             ? 'Envió documento a papelera'
             : body.status === 'activo' && doc.status === 'papelera'
             ? 'Restauró documento de papelera'
-            : `Actualizó documento (${String(body.status || body.visibility || doc.visibility)})`,
+            : requestsVisibilityChange && nextVis === 'publico'
+            ? 'Publicó documento en Transparencia'
+            : requestsVisibilityChange && nextVis === 'privado'
+            ? 'Retiró documento de Transparencia'
+            : `Actualizó documento (${String(body.status || nextVis || doc.visibility)})`,
           'Documentos',
           doc.title
         );

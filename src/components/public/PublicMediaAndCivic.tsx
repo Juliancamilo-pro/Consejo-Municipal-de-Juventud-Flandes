@@ -240,10 +240,19 @@ export function PublicMediaAndCivic({
       );
   }, [documents, docSearch, docCategory]);
 
+  const isActaVisiblePublicly = (a: PortalActa) => {
+    if (a.publicVisibility === 'publicado') return true;
+    if (a.publicVisibility === 'programado' && a.publicPublishAt) {
+      const ms = Date.parse(a.publicPublishAt);
+      return !Number.isNaN(ms) && ms <= Date.now();
+    }
+    return false;
+  };
+
   const publicActas = useMemo(() => {
     const q = docSearch.trim().toLowerCase();
     return actas
-      .filter((a) => ['aprobada', 'firmada', 'archivada'].includes(a.status))
+      .filter((a) => isActaVisiblePublicly(a))
       .filter(
         (a) =>
           !q ||
@@ -256,10 +265,7 @@ export function PublicMediaAndCivic({
   const correctionByParentId = useMemo(() => {
     const map = new Map<string, PortalActa>();
     for (const candidate of actas) {
-      if (
-        candidate.parentActaId &&
-        ['aprobada', 'firmada', 'archivada'].includes(candidate.status)
-      ) {
+      if (candidate.parentActaId && isActaVisiblePublicly(candidate)) {
         map.set(candidate.parentActaId, candidate);
       }
     }
@@ -1155,13 +1161,46 @@ export function PublicMediaAndCivic({
                             Ver versión vigente ({newerVersion.consecutive}) →
                           </button>
                         )}
-                        <button
-                          type="button"
-                          onClick={() => setSelectedPublicActa(a)}
-                          className="mt-auto rounded-xl bg-slate-100 dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-emerald-700 hover:text-white transition-colors cursor-pointer"
-                        >
-                          Consultar acta y firmas →
-                        </button>
+                        <div className="mt-auto flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedPublicActa(a)}
+                            className="flex-1 min-h-[36px] rounded-xl bg-slate-100 dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-emerald-700 hover:text-white transition-colors cursor-pointer"
+                          >
+                            Consultar acta y firmas →
+                          </button>
+                          {a.scannedPdfUrl ? (
+                            <a
+                              href={a.scannedPdfUrl}
+                              download={a.scannedPdfName || `${a.consecutive}.pdf`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/40 px-3 py-2 text-xs font-semibold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 shrink-0 whitespace-nowrap"
+                            >
+                              <Download className="h-3.5 w-3.5" /> Descargar PDF
+                            </a>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const { downloadActaPdf } = await import('../../lib/actaDocxExport');
+                                await downloadActaPdf({
+                                  acta: a,
+                                  commissionName: a.commissionId
+                                    ? commissions.find((c) => c.id === a.commissionId)?.name
+                                    : undefined,
+                                  attendanceList: [],
+                                  votes: [],
+                                  publicCouncilors: councilors,
+                                  commissions,
+                                });
+                              }}
+                              className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/40 px-3 py-2 text-xs font-semibold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 cursor-pointer shrink-0 whitespace-nowrap"
+                            >
+                              <Download className="h-3.5 w-3.5" /> Descargar PDF
+                            </button>
+                          )}
+                        </div>
                       </div>
                     );
                   })}
@@ -1649,9 +1688,9 @@ export function PublicMediaAndCivic({
             onClick={(e) => e.stopPropagation()}
             className="w-full sm:max-w-3xl h-[100dvh] sm:h-auto sm:max-h-[90dvh] overflow-y-auto rounded-none sm:rounded-3xl border-0 sm:border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-8 pb-safe-bottom shadow-2xl space-y-5"
           >
-            <div className="flex items-start justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-4">
-              <div className="flex items-center gap-3 min-w-0">
-                <BrandLogo size="sm" />
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-4">
+              <div className="flex flex-wrap items-center gap-3 min-w-0">
+                <BrandLogo variant="acta" size="sm" />
                 <div className="min-w-0">
                   <span className="font-mono-num text-xs font-bold text-emerald-700 dark:text-emerald-400">
                     {selectedPublicActa.consecutive} · {selectedPublicActa.status.toUpperCase()}

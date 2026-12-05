@@ -10,6 +10,7 @@ import {
   TextRun,
   WidthType,
 } from 'docx';
+import { CMJ_PORTAL_LOGO_SRC } from '../components/BrandLogo';
 import { formatBogotaDate } from './formatters';
 import {
   buildCleanExportFileName,
@@ -48,7 +49,7 @@ export async function downloadCertificateDocx(
     commissions?: Commission[];
   } = {}
 ): Promise<void> {
-  const logo = await fetchLogoBytes();
+  const logo = await fetchLogoBytes(CMJ_PORTAL_LOGO_SRC);
   const originUrl =
     typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '';
   const verifyUrl = `${originUrl}/?verifyCert=${encodeURIComponent(cert.verificationCode)}`;

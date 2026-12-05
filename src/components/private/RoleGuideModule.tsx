@@ -86,7 +86,7 @@ const ROLE_CARDS: {
     permissions: [
       'Crear propuestas ante la administración, registros de veeduría e informes departamentales',
       'Proponer puntos al orden del día de sesiones para aprobación de Mesa Directiva',
-      'No puede auto-publicar documentos al portal ciudadano (requiere visto bueno de Presidencia)',
+      'Puede publicar actas y documentos institucionales en Transparencia; el sello oficial de aprobación sigue a cargo de Presidencia',
     ],
   },
   {

@@ -8,6 +8,7 @@ import type {
   AccessTier,
   AttendanceRecord,
   Commission,
+  CommissionGoal,
   CommissionTask,
   Commitment,
   CouncilSession,
@@ -115,7 +116,9 @@ export function CommissionsModule({
 
   const [editName, setEditName] = useState('');
   const [editDesc, setEditDesc] = useState('');
+  const [editObjective, setEditObjective] = useState('');
   const [editWorkPlan, setEditWorkPlan] = useState('');
+  const [editGoals, setEditGoals] = useState<CommissionGoal[]>([]);
   const [editCoordUid, setEditCoordUid] = useState('');
   const [editAccentColor, setEditAccentColor] = useState('#2563EB');
   const [editIconName, setEditIconName] = useState('BookOpen');
@@ -151,7 +154,9 @@ export function CommissionsModule({
   const canAssignCoord = can('comision.coordinador_asignar');
   const isCoord = isCoordinatorOf(currentComm.id) || currentComm.coordinatorUid === uid;
   const canEditThisComm =
-    isGlobalCommAdmin || can('comision.editar_propia', currentComm.id);
+    isGlobalCommAdmin ||
+    can('comision.editar_propia', currentComm.id) ||
+    (Boolean(myCommissionId) && myCommissionId === currentComm.id);
   const canManageMembers =
     isGlobalCommAdmin || can('comision.miembros_gestionar', currentComm.id);
   const canManageTasks =
@@ -321,7 +326,13 @@ export function CommissionsModule({
   const openEditComm = () => {
     setEditName(currentComm.name);
     setEditDesc(currentComm.description);
+    setEditObjective(currentComm.objective || '');
     setEditWorkPlan(currentComm.workPlanSummary || '');
+    setEditGoals(
+      Array.isArray(currentComm.goals)
+        ? currentComm.goals.map((g) => ({ ...g }))
+        : []
+    );
     setEditCoordUid(currentComm.coordinatorUid || '');
     setEditAccentColor(currentComm.accentColor || '#2563EB');
     setEditIconName(currentComm.iconName || 'BookOpen');
@@ -332,9 +343,20 @@ export function CommissionsModule({
     e.preventDefault();
     try {
       const coord = publicCouncilors.find((c) => c.uid === editCoordUid && c.active);
+      const cleanGoals = editGoals
+        .map((g) => ({
+          id: g.id,
+          title: g.title.trim(),
+          progress: Math.max(0, Math.min(100, Math.round(Number(g.progress) || 0))),
+          status: g.status,
+          dueDate: g.dueDate?.trim() || undefined,
+        }))
+        .filter((g) => g.title.length > 0);
       const payload: Record<string, unknown> = {
         description: editDesc.trim(),
+        objective: editObjective.trim(),
         workPlanSummary: editWorkPlan.trim(),
+        goals: cleanGoals,
       };
       if (isGlobalCommAdmin) {
         payload.name = editName.trim() || currentComm.name;
@@ -664,13 +686,17 @@ export function CommissionsModule({
         editingComm={editingComm}
         editName={editName}
         editDesc={editDesc}
+        editObjective={editObjective}
         editWorkPlan={editWorkPlan}
+        editGoals={editGoals}
         editCoordUid={editCoordUid}
         editAccentColor={editAccentColor}
         editIconName={editIconName}
         onSetEditName={setEditName}
         onSetEditDesc={setEditDesc}
+        onSetEditObjective={setEditObjective}
         onSetEditWorkPlan={setEditWorkPlan}
+        onSetEditGoals={setEditGoals}
         onSetEditCoordUid={setEditCoordUid}
         onSetEditAccentColor={setEditAccentColor}
         onSetEditIconName={setEditIconName}

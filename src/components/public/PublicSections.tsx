@@ -5,23 +5,23 @@ import {
   BookOpen,
   Briefcase,
   Compass,
+  Download,
   ExternalLink,
+  FileText,
   Globe,
   GraduationCap,
   HeartPulse,
   Layers,
   Leaf,
-  Mail,
   MapPin,
   Megaphone,
-  MessageCircle,
   Mountain,
   Music,
-  Phone,
   Scale,
   Search,
   Shield,
   Sparkles,
+  Target,
   Users,
   Waves,
   X,
@@ -29,6 +29,8 @@ import {
 import type {
   Commission,
   HeartToggleResponse,
+  PortalActa,
+  PortalDocument,
   PortalSettings,
   PublicCouncilor,
   PublicSection,
@@ -90,16 +92,13 @@ function buildSocialHref(raw: string | undefined, network: 'instagram' | 'facebo
     : `https://www.facebook.com/${encodeURIComponent(cleanHandle)}`;
 }
 
-function buildWhatsappHref(phone?: string): string | null {
-  const digits = (phone || '').replace(/\D/g, '');
-  if (digits.length < 7) return null;
-  const fullNumber = digits.length === 10 && digits.startsWith('3') ? `57${digits}` : digits;
-  return `https://wa.me/${fullNumber}`;
-}
-
-function buildTelHref(phone?: string): string | null {
-  const cleaned = (phone || '').replace(/[^\d+]/g, '');
-  return cleaned.length >= 7 ? `tel:${cleaned}` : null;
+function isActaVisiblePublicly(acta: PortalActa): boolean {
+  if (acta.publicVisibility === 'publicado') return true;
+  if (acta.publicVisibility === 'programado' && acta.publicPublishAt) {
+    const ms = Date.parse(acta.publicPublishAt);
+    return !Number.isNaN(ms) && ms <= Date.now();
+  }
+  return false;
 }
 
 function formatAffiliationLabel(type?: string): string {
@@ -353,6 +352,8 @@ export function IdentityAndDirectorySection({
   settings,
   councilors,
   commissions,
+  actas = [],
+  documents = [],
   heartCounts = {},
   myHeartedUids = [],
   viewerUid = null,
@@ -366,6 +367,8 @@ export function IdentityAndDirectorySection({
   settings: PortalSettings;
   councilors: PublicCouncilor[];
   commissions: Commission[];
+  actas?: PortalActa[];
+  documents?: PortalDocument[];
   heartCounts?: Record<string, number>;
   myHeartedUids?: string[];
   viewerUid?: string | null;
@@ -479,9 +482,7 @@ export function IdentityAndDirectorySection({
           c.roleLabel.toLowerCase().includes(q) ||
           (c.commissionName || 'Sin comisión').toLowerCase().includes(q) ||
           (c.affiliationName || '').toLowerCase().includes(q) ||
-          formatAffiliationLabel(c.affiliationType).toLowerCase().includes(q) ||
-          (c.email || '').toLowerCase().includes(q) ||
-          (c.phone || '').toLowerCase().includes(q)
+          formatAffiliationLabel(c.affiliationType).toLowerCase().includes(q)
         );
       })
       .sort((a, b) => {
@@ -623,8 +624,8 @@ export function IdentityAndDirectorySection({
                   type="search"
                   value={searchText}
                   onChange={(e) => setSearchText(e.target.value)}
-                  placeholder="Buscar nombre, correo o teléfono..."
-                  className="w-full sm:w-48 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 pl-9 pr-3 py-2 text-xs text-slate-900 dark:text-white"
+                  placeholder="Buscar nombre, cargo o comisión..."
+                  className="w-full sm:w-52 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 pl-9 pr-3 py-2 text-xs text-slate-900 dark:text-white"
                 />
               </div>
               <select
@@ -692,8 +693,6 @@ export function IdentityAndDirectorySection({
                 const affLabel = formatAffiliationLabel(c.affiliationType);
                 const igHref = buildSocialHref(c.instagram, 'instagram');
                 const fbHref = buildSocialHref(c.facebook, 'facebook');
-                const waHref = buildWhatsappHref(c.phone);
-                const telHref = buildTelHref(c.phone);
                 const isBoard = ['Presidente', 'Vicepresidente', 'Secretario'].includes(c.roleLabel);
                 const commAccent =
                   commissions.find((cm) => cm.id === c.commissionId)?.accentColor || '#047857';
@@ -763,43 +762,6 @@ export function IdentityAndDirectorySection({
                         <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-3">
                           {c.bio}
                         </p>
-                      )}
-
-                      {/* Datos de contacto directo */}
-                      {(c.phone || c.email) && (
-                        <div className="space-y-2 pt-3 border-t border-slate-100 dark:border-slate-800 text-xs">
-                          {c.phone && (
-                            <div className="flex items-center justify-between gap-2">
-                              <a
-                                href={telHref || '#'}
-                                className="inline-flex items-center gap-2 font-mono-num text-slate-700 dark:text-slate-200 hover:text-emerald-700 dark:hover:text-emerald-400 truncate"
-                              >
-                                <Phone className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                                <span className="truncate">{c.phone}</span>
-                              </a>
-                              {waHref && (
-                                <a
-                                  href={waHref}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 shrink-0"
-                                >
-                                  <MessageCircle className="h-3 w-3" />
-                                  WhatsApp
-                                </a>
-                              )}
-                            </div>
-                          )}
-                          {c.email && (
-                            <a
-                              href={`mailto:${c.email}`}
-                              className="flex items-center gap-2 text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-cyan-400 truncate"
-                            >
-                              <Mail className="h-3.5 w-3.5 text-blue-600 dark:text-cyan-400 shrink-0" />
-                              <span className="truncate">{c.email}</span>
-                            </a>
-                          )}
-                        </div>
                       )}
 
                       {/* Footer tarjeta: corazón ciudadano + redes + ver ficha completa */}
@@ -964,74 +926,156 @@ export function IdentityAndDirectorySection({
         />
       )}
 
-      {/* Modal Detalle de Comisión */}
-      {selectedCommission && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Detalle de ${selectedCommission.name}`}
-          className="fixed inset-0 z-50 flex items-stretch sm:items-center justify-center bg-slate-950/75 backdrop-blur-sm p-0 sm:p-4"
-          onClick={() => setSelectedCommission(null)}
-        >
+      {/* Modal Perfil Público de Comisión */}
+      {selectedCommission && (() => {
+        const commMembers = councilors.filter(
+          (u) => u.active && u.commissionId === selectedCommission.id
+        );
+        const commPublicActas = actas.filter(
+          (a) => a.commissionId === selectedCommission.id && isActaVisiblePublicly(a)
+        );
+        const commPublicDocs = documents.filter(
+          (d) =>
+            d.commissionId === selectedCommission.id &&
+            d.visibility === 'publico' &&
+            d.status !== 'papelera'
+        );
+        const commGoals = selectedCommission.goals || [];
+        return (
           <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-xl h-[100dvh] sm:h-auto sm:max-h-[90dvh] overflow-y-auto rounded-none sm:rounded-3xl border-0 sm:border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-7 pb-safe-bottom shadow-2xl space-y-5"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Perfil público de ${selectedCommission.name}`}
+            className="fixed inset-0 z-50 flex items-stretch sm:items-center justify-center bg-slate-950/75 backdrop-blur-sm p-0 sm:p-4"
+            onClick={() => setSelectedCommission(null)}
           >
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <p className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
-                  Comisión 0{selectedCommission.number}
-                </p>
-                <h3 className="mt-1 text-xl font-extrabold text-slate-900 dark:text-white text-balance">
-                  {selectedCommission.name}
-                </h3>
-                <p className="mt-1 text-xs text-slate-500">
-                  Coordinación: {selectedCommission.coordinatorName || 'Por asignar'}
-                </p>
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full sm:max-w-3xl h-[100dvh] sm:h-auto sm:max-h-[90dvh] overflow-y-auto rounded-none sm:rounded-3xl border-0 sm:border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-7 pb-safe-bottom shadow-2xl space-y-6"
+            >
+              <div className="flex items-start justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-4">
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                    Perfil Público de Comisión · 0{selectedCommission.number}
+                  </p>
+                  <h3 className="mt-1 text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white text-balance">
+                    {selectedCommission.name}
+                  </h3>
+                  <p className="mt-1.5 text-xs text-slate-500">
+                    Coordinación:{' '}
+                    <strong className="text-slate-800 dark:text-slate-200">
+                      {selectedCommission.coordinatorName || 'Por asignar'}
+                    </strong>{' '}
+                    · <span className="font-mono-num">{commMembers.length}</span> integrante(s)
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedCommission(null)}
+                  aria-label="Cerrar comisión"
+                  className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+                >
+                  <X className="h-4 w-4" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setSelectedCommission(null)}
-                aria-label="Cerrar comisión"
-                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
 
-            <div className="space-y-2">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                Objeto de la comisión
-              </h4>
-              <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
-                {selectedCommission.description}
-              </p>
-            </div>
+              <div className="space-y-3">
+                {selectedCommission.objective && (
+                  <div className="space-y-1">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                      Objetivo General
+                    </h4>
+                    <p className="text-sm text-slate-800 dark:text-slate-100 leading-relaxed">
+                      {selectedCommission.objective}
+                    </p>
+                  </div>
+                )}
 
-            {selectedCommission.workPlanSummary && (
-              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-4 space-y-1.5">
+                <div className="space-y-1">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                    Objeto Temático
+                  </h4>
+                  <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
+                    {selectedCommission.description}
+                  </p>
+                </div>
+              </div>
+
+              {selectedCommission.workPlanSummary && (
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-4 space-y-1.5">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                    Plan de Acción Vigente
+                  </h4>
+                  <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-wrap">
+                    {selectedCommission.workPlanSummary}
+                  </p>
+                </div>
+              )}
+
+              {commGoals.length > 0 && (
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 inline-flex items-center gap-1.5">
+                      <Target className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />
+                      Metas de la Comisión
+                    </h4>
+                    <span className="text-[11px] font-mono-num text-slate-500">
+                      {commGoals.filter((g) => g.status === 'completada').length} de {commGoals.length} cumplidas
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {commGoals.map((goal) => {
+                      const statusLabel =
+                        goal.status === 'completada'
+                          ? 'Completada'
+                          : goal.status === 'en_curso'
+                            ? 'En curso'
+                            : 'Pendiente';
+                      const pct = Math.max(0, Math.min(100, Number(goal.progress) || 0));
+                      return (
+                        <div
+                          key={goal.id}
+                          className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-3.5 space-y-2"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <p className="text-xs font-bold text-slate-900 dark:text-white leading-snug">
+                              {goal.title}
+                            </p>
+                            <span className="font-mono-num text-xs font-extrabold text-emerald-700 dark:text-emerald-400 shrink-0">
+                              {pct}%
+                            </span>
+                          </div>
+                          <div className="h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                            <div
+                              className="h-full rounded-full transition-all duration-300"
+                              style={{
+                                width: `${pct}%`,
+                                backgroundColor: selectedCommission.accentColor || '#047857',
+                              }}
+                            />
+                          </div>
+                          <p className="text-[11px] text-slate-500 font-mono-num">
+                            {statusLabel}
+                            {goal.dueDate ? ` · Plazo ${goal.dueDate}` : ''}
+                          </p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <div className="space-y-2.5">
                 <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                  Plan de Acción Vigente
+                  Integrantes asignados ({commMembers.length})
                 </h4>
-                <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-wrap">
-                  {selectedCommission.workPlanSummary}
-                </p>
-              </div>
-            )}
-
-            <div className="space-y-2.5">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                Integrantes asignados
-              </h4>
-              {councilors.filter((u) => u.commissionId === selectedCommission.id).length === 0 ? (
-                <p className="text-xs text-slate-500">
-                  Aún no hay consejeros asignados a esta comisión.
-                </p>
-              ) : (
-                <div className="space-y-2">
-                  {councilors
-                    .filter((u) => u.commissionId === selectedCommission.id)
-                    .map((member) => (
+                {commMembers.length === 0 ? (
+                  <p className="text-xs text-slate-500">
+                    Aún no hay consejeros asignados a esta comisión.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {commMembers.map((member) => (
                       <button
                         key={member.id}
                         type="button"
@@ -1056,7 +1100,7 @@ export function IdentityAndDirectorySection({
                               {member.fullName}
                             </p>
                             <p className="text-[11px] text-slate-500 truncate">
-                              {member.roleLabel} {member.phone ? `· ${member.phone}` : ''}
+                              {member.roleLabel}
                             </p>
                           </div>
                         </div>
@@ -1065,12 +1109,125 @@ export function IdentityAndDirectorySection({
                         </span>
                       </button>
                     ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Actas públicas vinculadas */}
+              <div className="space-y-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                    Actas públicas de esta comisión ({commPublicActas.length})
+                  </h4>
+                  {commPublicActas.length > 0 && (
+                    <a
+                      href="#documentos"
+                      onClick={() => setSelectedCommission(null)}
+                      className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline"
+                    >
+                      Ir a Transparencia →
+                    </a>
+                  )}
                 </div>
-              )}
+                {commPublicActas.length === 0 ? (
+                  <p className="text-xs text-slate-500">
+                    Aún no hay actas públicas asociadas a esta comisión.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {commPublicActas.map((actaItem) => (
+                      <div
+                        key={actaItem.id}
+                        className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-mono-num text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
+                            {actaItem.consecutive} · {actaItem.meetingDate}
+                          </p>
+                          <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                            {actaItem.title}
+                          </p>
+                        </div>
+                        {actaItem.scannedPdfUrl ? (
+                          <a
+                            href={actaItem.scannedPdfUrl}
+                            download={actaItem.scannedPdfName || `${actaItem.consecutive}.pdf`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="min-h-[34px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 shrink-0 whitespace-nowrap"
+                          >
+                            <Download className="h-3.5 w-3.5" /> Descargar PDF
+                          </a>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const { downloadActaPdf } = await import('../../lib/actaDocxExport');
+                              await downloadActaPdf({
+                                acta: actaItem,
+                                commissionName: selectedCommission.name,
+                                attendanceList: [],
+                                votes: [],
+                                publicCouncilors: councilors,
+                                commissions,
+                              });
+                            }}
+                            className="min-h-[34px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 cursor-pointer shrink-0 whitespace-nowrap"
+                          >
+                            <Download className="h-3.5 w-3.5" /> Descargar PDF
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Documentos públicos vinculados */}
+              <div className="space-y-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  Documentos públicos vinculados ({commPublicDocs.length})
+                </h4>
+                {commPublicDocs.length === 0 ? (
+                  <p className="text-xs text-slate-500">
+                    No hay documentos públicos vinculados a esta comisión todavía.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {commPublicDocs.map((doc) => (
+                      <div
+                        key={doc.id}
+                        className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <FileText className="h-4 w-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                              {doc.title}
+                            </p>
+                            <p className="text-[11px] text-slate-500 truncate">
+                              {doc.category} · {doc.version}
+                            </p>
+                          </div>
+                        </div>
+                        <a
+                          href={doc.fileUrl}
+                          download={doc.fileName || true}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="min-h-[34px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:border-emerald-500 shrink-0 whitespace-nowrap"
+                        >
+                          <Download className="h-3.5 w-3.5" /> Descargar
+                        </a>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </>
   );
 }

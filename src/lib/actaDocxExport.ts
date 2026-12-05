@@ -308,7 +308,7 @@ export async function downloadActaDocx({
   triggerBlobDownload(blob, safeName);
 }
 
-export async function downloadActaPdf({
+export async function buildActaPdfBlob({
   acta,
   linkedSession,
   commissionName,
@@ -319,7 +319,7 @@ export async function downloadActaPdf({
   commissions = [],
   watermark,
   includeQr = true,
-}: ActaExportInput): Promise<void> {
+}: ActaExportInput): Promise<Blob> {
   const effectiveWatermark =
     watermark ?? (acta.status === 'borrador' ? 'BORRADOR' : undefined);
   const linkedVotes = votes.filter((v) => (acta.linkedVoteIds || []).includes(v.id));
@@ -415,9 +415,7 @@ export async function downloadActaPdf({
   const resolvedCouncilors =
     publicCouncilors.length > 0 ? publicCouncilors : attendanceList.map((a) => a.councilor);
 
-  await exportRichDocumentPdf({
-    fileType: 'Acta',
-    fileDetail: acta.consecutive,
+  return buildRichDocumentPdfBlob({
     reportTitle: `${acta.consecutive} — ${acta.title}`,
     subtitle: `Estado: ${acta.status.toUpperCase()}${
       acta.isCorrection ? ' · ACTA DE CORRECCIÓN' : ''
@@ -438,6 +436,12 @@ export async function downloadActaPdf({
       title: 'Firmas Institucionales Autógrafas',
     },
   });
+}
+
+export async function downloadActaPdf(input: ActaExportInput): Promise<void> {
+  const blob = await buildActaPdfBlob(input);
+  const fileName = buildCleanExportFileName('Acta', 'pdf', input.acta.consecutive);
+  triggerBlobDownload(blob, fileName);
 }
 
 export async function downloadSessionAttendanceDocx({

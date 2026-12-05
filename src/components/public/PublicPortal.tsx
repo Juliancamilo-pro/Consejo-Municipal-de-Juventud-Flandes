@@ -180,10 +180,19 @@ export function PublicPortal({
     publicDepartamental.oversight.length +
     publicDepartamental.reports.length;
 
+  const nowIso = new Date().toISOString();
+  const visiblePublicActasCount = actas.filter(
+    (a) =>
+      a.publicVisibility === 'publicado' ||
+      (a.publicVisibility === 'programado' &&
+        Boolean(a.publicPublishAt) &&
+        a.publicPublishAt! <= nowIso)
+  ).length;
+
   const publishedCount =
     newsEvents.filter((n) => n.status === 'publicado').length +
     documents.filter((d) => d.visibility === 'publico').length +
-    actas.length +
+    visiblePublicActasCount +
     publicDeptCount;
   const openCallsCount = callsSurveys.filter((c) => c.status === 'abierta').length;
 
@@ -427,6 +436,8 @@ export function PublicPortal({
           settings={settings}
           councilors={councilors}
           commissions={commissions}
+          actas={actas}
+          documents={documents}
           heartCounts={heartCounts}
           myHeartedUids={myHeartedUids}
           viewerUid={viewerUid}

@@ -41,7 +41,10 @@ export function registerCommissionsAndContentRoutes(app: express.Express) {
 
       const canEditAll = userHasPermission(me, 'comision.editar_todas');
       const isActiveCoord = existing.coordinatorUid === me.uid;
-      const canEditOwn = isActiveCoord && userHasPermission(me, 'comision.editar_propia', id);
+      const isCommissionMember = Boolean(me.active) && me.commissionId === id;
+      const canEditOwn =
+        (isActiveCoord && userHasPermission(me, 'comision.editar_propia', id)) ||
+        isCommissionMember;
       const canAssignCoord = userHasPermission(me, 'comision.coordinador_asignar');
 
       const body = req.body || {};
@@ -58,7 +61,7 @@ export function registerCommissionsAndContentRoutes(app: express.Express) {
           res,
           'comision.editar_propia',
           id,
-          'Solo Presidencia, Vicepresidencia o el coordinador activo de esta comisión pueden editarla. Puedes solicitarlo aquí.'
+          'Solo Presidencia, Vicepresidencia, el coordinador o un integrante activo de esta comisión pueden editarla.'
         );
         return;
       }
@@ -66,10 +69,36 @@ export function registerCommissionsAndContentRoutes(app: express.Express) {
       const patch: Record<string, unknown> = { updatedAt: new Date() };
       if (canEditAll || canEditOwn) {
         if (typeof body.description === 'string') patch.description = body.description.slice(0, 800);
+        if (typeof body.objective === 'string') patch.objective = body.objective.trim().slice(0, 1200);
         if (typeof body.workPlanSummary === 'string') {
           patch.workPlanSummary = body.workPlanSummary.slice(0, 1200);
         }
-        if (typeof body.coverUrl === 'string' && isSafeUrl(body.coverUrl)) {
+        if (Array.isArray(body.goals)) {
+          patch.goals = body.goals
+            .filter((g: unknown): g is Record<string, unknown> => Boolean(g && typeof g === 'object'))
+            .slice(0, 30)
+            .map((g: Record<string, unknown>, idx: number) => {
+              const title = String(g.title || '').trim().slice(0, 200);
+              const rawStatus = String(g.status || 'pendiente');
+              const status =
+                rawStatus === 'completada' || rawStatus === 'en_curso' ? rawStatus : 'pendiente';
+              const rawProg = Number(g.progress);
+              const progress = Number.isFinite(rawProg)
+                ? Math.max(0, Math.min(100, Math.round(rawProg)))
+                : status === 'completada'
+                ? 100
+                : 0;
+              return {
+                id: String(g.id || `goal_${Date.now()}_${idx}`).trim().slice(0, 64),
+                title: title || `Meta ${idx + 1}`,
+                description: typeof g.description === 'string' ? g.description.trim().slice(0, 500) : '',
+                status,
+                progress,
+                dueDate: typeof g.dueDate === 'string' ? g.dueDate.trim().slice(0, 32) : '',
+              };
+            });
+        }
+        if (typeof body.coverUrl === 'string' && (body.coverUrl === '' || isSafeUrl(body.coverUrl))) {
           patch.coverUrl = body.coverUrl;
         }
         if (typeof body.storagePath === 'string') patch.storagePath = body.storagePath.slice(0, 512);

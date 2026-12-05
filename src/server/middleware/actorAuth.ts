@@ -48,11 +48,10 @@ export function getBogotaDayKey(date = new Date()): string {
 }
 
 export function isPublicActaPublished(row: {
-  status: string;
+  status?: string;
   publicVisibility?: string;
   publicPublishAt?: string;
 }): boolean {
-  if (!['aprobada', 'firmada', 'archivada'].includes(row.status)) return false;
   if (row.publicVisibility === 'publicado') return true;
   if (row.publicVisibility === 'programado' && row.publicPublishAt) {
     const publishMs = Date.parse(row.publicPublishAt);
