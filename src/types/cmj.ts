@@ -782,12 +782,93 @@ export type ActaSectionKey =
   | 'commitmentsSummary'
   | 'closingNotes';
 
+export type ActaSignatureStatus = 'firmado' | 'pendiente' | 'rechazado';
+
 export interface ActaSignature {
   uid: string;
   name: string;
-  roleLabel: RoleLabel;
+  roleLabel: RoleLabel | string;
   signedAt: string;
   hash: string;
+  status?: 'firmado' | 'rechazado';
+  observation?: string;
+}
+
+export type ActaAgendaItemStatus = 'pendiente' | 'en_discusion' | 'aprobado' | 'aplazado';
+
+export interface ActaAgendaItem {
+  id: string;
+  order: number;
+  topic: string;
+  responsible: string;
+  durationMinutes: number;
+  status: ActaAgendaItemStatus;
+}
+
+export type ActaInterventionType = 'intervencion' | 'mocion' | 'replica' | 'decision' | 'receso';
+
+export interface ActaIntervention {
+  id: string;
+  timestamp: string;
+  speakerUid?: string;
+  speakerName: string;
+  speakerRole?: string;
+  type: ActaInterventionType;
+  agendaItemId?: string;
+  agendaLabel?: string;
+  content: string;
+}
+
+export type ActaPropositionStatus = 'aprobada' | 'negada' | 'aplazada' | 'retirada';
+
+export interface ActaPropositionItem {
+  id: string;
+  number: string;
+  authorUid?: string;
+  authorName: string;
+  text: string;
+  status: ActaPropositionStatus;
+  linkedVoteId?: string;
+  majorityType?: MajorityType;
+  notes?: string;
+}
+
+export type ActaAttendanceDetailStatus =
+  | 'presente'
+  | 'tarde'
+  | 'excusa'
+  | 'ausente'
+  | 'salio_antes';
+
+export interface ActaAttendanceNote {
+  status?: ActaAttendanceDetailStatus;
+  arrivalTime?: string;
+  departureTime?: string;
+  note?: string;
+}
+
+export interface ActaClosingChecklist {
+  quorumVerified: boolean;
+  agendaApproved: boolean;
+  votesLinkedOrConfirmed: boolean;
+  commitmentsAssigned: boolean;
+}
+
+export interface ActaStructuredData {
+  agendaItems?: ActaAgendaItem[];
+  agendaApproved?: boolean;
+  agendaApprovalVoteText?: string;
+  agendaVoteNote?: string;
+  interventions?: ActaIntervention[];
+  propositionsList?: ActaPropositionItem[];
+  attendanceNotes?: Record<string, ActaAttendanceNote>;
+  linkedCommitmentIds?: string[];
+  closingTime?: string;
+  nextSessionDate?: string;
+  nextSessionLocation?: string;
+  closingChecklist?: Partial<ActaClosingChecklist>;
+  noVotesConfirmed?: boolean;
+  lastSavedAt?: string;
 }
 
 export interface ActaComment {
@@ -828,6 +909,7 @@ export interface PortalActa {
   propositions: string;
   commitmentsSummary: string;
   closingNotes?: string;
+  structuredData?: ActaStructuredData;
   linkedVoteIds: string[];
   status: ActaStatus;
   parentActaId?: string;
@@ -853,6 +935,7 @@ export interface PortalActa {
 }
 
 export type CommitmentOrigin = 'plenaria' | 'comision' | 'mesa_directiva';
+export type CommitmentStatus = 'pendiente' | 'en_progreso' | 'cumplido';
 
 export interface Commitment {
   id: string;
@@ -864,7 +947,7 @@ export interface Commitment {
   responsibleName: string;
   commissionId: string;
   dueDate?: string;
-  status: 'pendiente' | 'en_progreso' | 'cumplido';
+  status: CommitmentStatus;
   progress: number;
   createdByUid: string;
   createdAt?: unknown;

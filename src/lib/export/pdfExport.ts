@@ -2,6 +2,10 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { CMJ_LOGO_SRC } from '../../components/BrandLogo';
 import {
+  mapSignaturesToInstitutionalSlots,
+  type InstitutionalSignatureSlot,
+} from '../actasLogic';
+import {
   buildCleanExportFileName,
   resolveExportSignatories,
   type ExportSignatureContext,
@@ -250,10 +254,42 @@ function appendQrAndSignatures(
   const margin = 14;
   let y = startY;
 
-  const signatories =
-    options.signatures === false ? [] : resolveExportSignatories(options.signatures || { scope: 'cmj' });
+  const sigCtx = typeof options.signatures === 'object' ? options.signatures : null;
+  const hasActaSignatures = Boolean(sigCtx && Array.isArray(sigCtx.signatures));
+  const completion =
+    sigCtx && hasActaSignatures
+      ? mapSignaturesToInstitutionalSlots({
+          scope: sigCtx.scope,
+          commissionId: sigCtx.commissionId,
+          requiredSignatoryRoles: sigCtx.requiredSignatoryRoles,
+          signatures: sigCtx.signatures,
+          roleTerms: sigCtx.roleTerms,
+          publicCouncilors: sigCtx.publicCouncilors,
+          commissions: sigCtx.commissions,
+        })
+      : null;
+
+  const signatories: InstitutionalSignatureSlot[] =
+    options.signatures === false
+      ? []
+      : completion
+        ? completion.slots
+        : resolveExportSignatories(options.signatures || { scope: 'cmj' }).map((s) => ({
+            key: s.key,
+            roleLabel: s.signatureLabel,
+            signatureTitle: s.signatureLabel,
+            assignedHolderName: s.fullName,
+            holderAssigned: Boolean(s.fullName),
+            status: 'pendiente',
+            signedByName: '',
+            signedByRole: '',
+            signedAt: '',
+            hash: '',
+            observation: undefined,
+          }));
+
   const neededHeight =
-    (options.includeQr && options.qrValue ? 28 : 0) + (signatories.length > 0 ? 36 : 0);
+    (options.includeQr && options.qrValue ? 30 : 0) + (signatories.length > 0 ? 48 : 0);
 
   if (neededHeight > 0 && y + neededHeight > pageHeight - 18) {
     doc.addPage();
@@ -264,9 +300,9 @@ function appendQrAndSignatures(
     const qrUrl = renderQrPngDataUrl(options.qrValue, 160);
     doc.setDrawColor(203, 213, 225);
     doc.setFillColor(248, 250, 252);
-    doc.roundedRect(margin, y, pageWidth - margin * 2, 22, 2, 2, 'FD');
+    doc.roundedRect(margin, y, pageWidth - margin * 2, 23, 2, 2, 'FD');
     if (qrUrl) {
-      doc.addImage(qrUrl, 'PNG', margin + 3, y + 2, 18, 18);
+      doc.addImage(qrUrl, 'PNG', margin + 3, y + 2.5, 18, 18);
     }
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8.5);
@@ -274,14 +310,14 @@ function appendQrAndSignatures(
     doc.text(
       (options.qrLabel || 'CÓDIGO DE VERIFICACIÓN INSTITUCIONAL').toUpperCase(),
       margin + 24,
-      y + 8
+      y + 7.5
     );
     doc.setFont('courier', 'normal');
-    doc.setFontSize(7.5);
+    doc.setFontSize(7.2);
     doc.setTextColor(51, 65, 85);
     const qrLines = doc.splitTextToSize(options.qrValue, pageWidth - margin * 2 - 28);
-    doc.text(qrLines, margin + 24, y + 13);
-    y += 26;
+    doc.text(qrLines, margin + 24, y + 12.5);
+    y += 27;
   }
 
   if (signatories.length > 0) {
@@ -289,40 +325,144 @@ function appendQrAndSignatures(
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8.5);
     doc.setTextColor(6, 95, 70);
-    doc.text(
-      (typeof options.signatures === 'object' && options.signatures?.title
+    const heading = (
+      typeof options.signatures === 'object' && options.signatures?.title
         ? options.signatures.title
         : 'FIRMAS INSTITUCIONALES'
-      ).toUpperCase(),
+    ).toUpperCase();
+    doc.text(
+      completion
+        ? `${heading} (${completion.completedCount} DE ${completion.requiredCount} FIRMAS COMPLETADAS)`
+        : heading,
       margin,
       y
     );
-    y += 14;
+    y += 5;
 
     const count = signatories.length;
     const availW = pageWidth - margin * 2;
-    const gap = 8;
+    const gap = 6;
     const slotW = (availW - gap * (count - 1)) / count;
+    const boxH = 34;
 
-    signatories.forEach((sig, idx) => {
+    signatories.forEach((slot, idx) => {
       const x = margin + idx * (slotW + gap);
-      doc.setDrawColor(51, 65, 85);
-      doc.setLineWidth(0.35);
-      doc.line(x + 2, y, x + slotW - 2, y);
+      const centerX = x + slotW / 2;
+      const lineY = y + 20;
 
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8);
-      doc.setTextColor(15, 23, 42);
-      doc.text(sig.signatureLabel, x + slotW / 2, y + 4.5, { align: 'center' });
+      if (slot.status === 'firmado') {
+        doc.setFillColor(240, 253, 244);
+        doc.setDrawColor(167, 243, 208);
+        doc.roundedRect(x, y, slotW, boxH, 2, 2, 'FD');
 
-      if (sig.fullName) {
-        doc.setFont('helvetica', 'normal');
+        // Distintivo superior "FIRMADO DIGITALMENTE"
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(6.5);
+        doc.setTextColor(4, 120, 87);
+        doc.text('FIRMADO DIGITALMENTE', centerX, y + 4.5, { align: 'center' });
+
+        // Trazo vectorial manuscrito sutil sobre la línea
+        doc.setDrawColor(6, 95, 70);
+        doc.setLineWidth(0.35);
+        const sx = x + slotW * 0.2;
+        const sw = slotW * 0.6;
+        doc.lines(
+          [
+            [sw * 0.25, -4],
+            [sw * 0.25, 3.5],
+            [sw * 0.25, -3],
+            [sw * 0.25, 2],
+          ],
+          sx,
+          y + 11.5
+        );
+
+        // Nombre cursivo como firma sobre la línea
+        doc.setFont('times', 'bolditalic');
+        doc.setFontSize(10);
+        doc.setTextColor(15, 23, 42);
+        const signedLines = doc.splitTextToSize(slot.signedByName, slotW - 6);
+        doc.text(signedLines[0] || slot.signedByName, centerX, y + 17.5, {
+          align: 'center',
+        });
+
+        doc.setDrawColor(4, 120, 87);
+        doc.setLineWidth(0.45);
+        doc.line(x + 4, lineY, x + slotW - 4, lineY);
+
+        doc.setFont('helvetica', 'bold');
         doc.setFontSize(7.5);
+        doc.setTextColor(15, 23, 42);
+        doc.text(slot.signatureTitle, centerX, lineY + 4, { align: 'center' });
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(6.8);
+        doc.setTextColor(51, 65, 85);
+        doc.text(
+          `${slot.hash ? `Sello: ${slot.hash.slice(0, 10)}` : ''} · ${
+            slot.signedAt ? formatBogotaDateTime(slot.signedAt) : ''
+          }`,
+          centerX,
+          lineY + 8,
+          { align: 'center' }
+        );
+      } else if (slot.status === 'rechazado') {
+        doc.setFillColor(254, 242, 242);
+        doc.setDrawColor(254, 202, 202);
+        doc.roundedRect(x, y, slotW, boxH, 2, 2, 'FD');
+
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(6.8);
+        doc.setTextColor(185, 28, 28);
+        doc.text('RECHAZADO / OBSERVADO', centerX, y + 7, { align: 'center' });
+
+        doc.setDrawColor(185, 28, 28);
+        doc.setLineWidth(0.35);
+        doc.line(x + 4, lineY, x + slotW - 4, lineY);
+
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(7.5);
+        doc.setTextColor(15, 23, 42);
+        doc.text(slot.signatureTitle, centerX, lineY + 4, { align: 'center' });
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(6.8);
+        doc.setTextColor(127, 29, 29);
+        doc.text(slot.signedByName || slot.assignedHolderName || '', centerX, lineY + 8, {
+          align: 'center',
+        });
+      } else {
+        doc.setFillColor(248, 250, 252);
+        doc.setDrawColor(203, 213, 225);
+        doc.roundedRect(x, y, slotW, boxH, 2, 2, 'FD');
+
+        doc.setFont('helvetica', 'italic');
+        doc.setFontSize(7);
+        doc.setTextColor(100, 116, 139);
+        doc.text('Pendiente de firma', centerX, y + 12, { align: 'center' });
+
+        doc.setDrawColor(100, 116, 139);
+        doc.setLineWidth(0.3);
+        doc.line(x + 4, lineY, x + slotW - 4, lineY);
+
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(7.5);
+        doc.setTextColor(15, 23, 42);
+        doc.text(slot.signatureTitle, centerX, lineY + 4, { align: 'center' });
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(7);
         doc.setTextColor(71, 85, 105);
-        doc.text(sig.fullName, x + slotW / 2, y + 8.5, { align: 'center' });
+        doc.text(
+          slot.assignedHolderName || 'Cargo por asignar en Mesa',
+          centerX,
+          lineY + 8,
+          { align: 'center' }
+        );
       }
     });
-    y += 14;
+
+    y += boxH + 4;
   }
 
   return y;

@@ -442,6 +442,7 @@ export const actas = pgTable('actas', {
   propositions: text('propositions').notNull().default(''),
   commitmentsSummary: text('commitments_summary').notNull().default(''),
   closingNotes: text('closing_notes').notNull().default(''),
+  structuredData: jsonb('structured_data').$type<Record<string, unknown>>().notNull().default({}),
   linkedVoteIds: jsonb('linked_vote_ids').$type<string[]>().notNull().default([]),
   status: text('status').notNull().default('borrador'),
   parentActaId: text('parent_acta_id').notNull().default(''),
@@ -466,6 +467,8 @@ export const actas = pgTable('actas', {
         roleLabel: string;
         signedAt: string;
         hash: string;
+        status?: 'firmado' | 'rechazado';
+        observation?: string;
       }>
     >()
     .notNull()

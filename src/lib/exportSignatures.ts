@@ -10,7 +10,9 @@ import {
   WidthType,
 } from 'docx';
 import type ExcelJS from 'exceljs';
-import type { Commission, PublicCouncilor, RoleTerm } from '../types/cmj';
+import type { ActaSignature, Commission, PublicCouncilor, RoleTerm } from '../types/cmj';
+import { mapSignaturesToInstitutionalSlots } from './actasLogic';
+import { formatBogotaDateTime } from './formatters';
 
 export type ExportSignatureScope = 'cmj' | 'commission';
 
@@ -21,6 +23,8 @@ export interface ExportSignatureContext {
   publicCouncilors?: PublicCouncilor[];
   commissions?: Commission[];
   title?: string;
+  signatures?: ActaSignature[];
+  requiredSignatoryRoles?: string[];
 }
 
 export interface ResolvedSignatory {
@@ -253,48 +257,170 @@ const NO_CELL_BORDERS = {
 export function buildDocxSignatureBlock(
   options: ExportSignatureContext = {}
 ): Array<Paragraph | Table> {
-  const signatories = resolveExportSignatories(options);
-  const colWidthPct = Math.floor(100 / signatories.length);
+  const hasDigitalMap = Array.isArray(options.signatures);
+  const completion = hasDigitalMap
+    ? mapSignaturesToInstitutionalSlots({
+        scope: options.scope,
+        commissionId: options.commissionId,
+        requiredSignatoryRoles: options.requiredSignatoryRoles,
+        signatures: options.signatures,
+        roleTerms: options.roleTerms,
+        publicCouncilors: options.publicCouncilors,
+        commissions: options.commissions,
+      })
+    : null;
 
-  const cells = signatories.map(
-    (sig) =>
-      new TableCell({
-        width: { size: colWidthPct, type: WidthType.PERCENTAGE },
-        verticalAlign: VerticalAlign.BOTTOM,
-        margins: { top: 60, bottom: 80, left: 120, right: 120 },
-        borders: NO_CELL_BORDERS,
+  const signatories: Array<{
+    signatureLabel: string;
+    fullName: string;
+    status: 'firmado' | 'pendiente' | 'rechazado';
+    signedAt?: string;
+    hash?: string;
+    observation?: string;
+  }> = completion
+    ? completion.slots.map((slot) => ({
+        signatureLabel: slot.signatureTitle,
+        fullName: slot.signedByName || slot.assignedHolderName || 'Cargo pendiente por asignar',
+        status: slot.status,
+        signedAt: slot.signedAt,
+        hash: slot.hash,
+        observation: slot.observation,
+      }))
+    : resolveExportSignatories(options).map((s) => ({
+        signatureLabel: s.signatureLabel,
+        fullName: s.fullName,
+        status: 'pendiente' as const,
+      }));
+
+  const colWidthPct = Math.floor(100 / Math.max(1, signatories.length));
+
+  const cells = signatories.map((sig) => {
+    const cellChildren: Paragraph[] = [];
+
+    if (sig.status === 'firmado') {
+      cellChildren.push(
+        new Paragraph({
+          alignment: AlignmentType.CENTER,
+          spacing: { before: 120, after: 20 },
+          children: [
+            new TextRun({
+              text: sig.fullName,
+              italics: true,
+              bold: true,
+              size: 22,
+              color: '065F46',
+              font: 'Georgia',
+            }),
+          ],
+        }),
+        new Paragraph({
+          alignment: AlignmentType.CENTER,
+          spacing: { after: 60 },
+          children: [
+            new TextRun({
+              text: `✓ Firmado digitalmente · Sello ${sig.hash || ''}`,
+              size: 14,
+              bold: true,
+              color: '047857',
+              font: 'Calibri',
+            }),
+          ],
+        })
+      );
+    } else if (sig.status === 'rechazado') {
+      cellChildren.push(
+        new Paragraph({
+          alignment: AlignmentType.CENTER,
+          spacing: { before: 180, after: 60 },
+          children: [
+            new TextRun({
+              text: `OBSERVADO / RECHAZADO`,
+              size: 15,
+              bold: true,
+              color: 'B91C1C',
+              font: 'Calibri',
+            }),
+          ],
+        })
+      );
+    } else {
+      cellChildren.push(
+        new Paragraph({
+          alignment: AlignmentType.CENTER,
+          spacing: { before: 280, after: 40 },
+          children: [
+            new TextRun({
+              text: 'Pendiente de firma digital',
+              italics: true,
+              size: 15,
+              color: '64748B',
+              font: 'Calibri',
+            }),
+          ],
+        })
+      );
+    }
+
+    cellChildren.push(
+      new Paragraph({
+        alignment: AlignmentType.CENTER,
+        spacing: { before: 40, after: 40 },
+        border: {
+          top: {
+            style: sig.status === 'pendiente' ? BorderStyle.DASHED : BorderStyle.SINGLE,
+            size: 8,
+            color: sig.status === 'firmado' ? '047857' : '334155',
+          },
+        },
         children: [
-          new Paragraph({
-            alignment: AlignmentType.CENTER,
-            spacing: { before: 420, after: 60 },
-            border: {
-              top: { style: BorderStyle.SINGLE, size: 8, color: '334155' },
-            },
-            children: [
-              new TextRun({
-                text: sig.signatureLabel,
-                bold: true,
-                size: 18,
-                color: '0F172A',
-                font: 'Calibri',
-              }),
-            ],
+          new TextRun({
+            text: sig.signatureLabel,
+            bold: true,
+            size: 18,
+            color: '0F172A',
+            font: 'Calibri',
           }),
-          new Paragraph({
-            alignment: AlignmentType.CENTER,
-            spacing: { after: 20 },
-            children: [
-              new TextRun({
-                text: sig.fullName || ' ',
-                size: 17,
-                color: '475569',
-                font: 'Calibri',
-              }),
-            ],
+        ],
+      }),
+      new Paragraph({
+        alignment: AlignmentType.CENTER,
+        spacing: { after: 20 },
+        children: [
+          new TextRun({
+            text: sig.fullName || ' ',
+            size: 17,
+            color: '334155',
+            font: 'Calibri',
           }),
         ],
       })
-  );
+    );
+
+    if (sig.status === 'firmado' && sig.signedAt) {
+      cellChildren.push(
+        new Paragraph({
+          alignment: AlignmentType.CENTER,
+          spacing: { after: 20 },
+          children: [
+            new TextRun({
+              text: formatBogotaDateTime(sig.signedAt),
+              size: 14,
+              color: '64748B',
+              font: 'Calibri',
+            }),
+          ],
+        })
+      );
+    }
+
+    return new TableCell({
+      width: { size: colWidthPct, type: WidthType.PERCENTAGE },
+      verticalAlign: VerticalAlign.BOTTOM,
+      margins: { top: 60, bottom: 80, left: 100, right: 100 },
+      borders: NO_CELL_BORDERS,
+      children: cellChildren,
+    });
+  });
 
   return [
     new Paragraph({
@@ -305,7 +431,11 @@ export function buildDocxSignatureBlock(
       },
       children: [
         new TextRun({
-          text: (options.title || 'FIRMAS INSTITUCIONALES').toUpperCase(),
+          text: `${(options.title || 'FIRMAS INSTITUCIONALES').toUpperCase()}${
+            completion
+              ? ` (${completion.completedCount} DE ${completion.requiredCount} FIRMAS COMPLETADAS)`
+              : ''
+          }`,
           bold: true,
           size: 21,
           color: '065F46',

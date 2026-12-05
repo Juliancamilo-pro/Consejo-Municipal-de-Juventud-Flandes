@@ -83,6 +83,7 @@ export function PublicPortal({
   publicVotes = [],
   publicIdeas = [],
   initialVerifyCertCode = '',
+  initialVerifyActaCode = '',
   heartCounts = {},
   myHeartedUids = [],
   viewerUid = null,
@@ -108,6 +109,7 @@ export function PublicPortal({
   publicVotes?: PublicVoteSummary[];
   publicIdeas?: PublicIdeaItem[];
   initialVerifyCertCode?: string;
+  initialVerifyActaCode?: string;
   heartCounts?: Record<string, number>;
   myHeartedUids?: string[];
   viewerUid?: string | null;
@@ -163,6 +165,17 @@ export function PublicPortal({
     }, 350);
     return () => window.clearTimeout(timer);
   }, [initialVerifyCertCode]);
+
+  useEffect(() => {
+    if (!initialVerifyActaCode) return;
+    const timer = window.setTimeout(() => {
+      const el =
+        document.getElementById('verificador-actas-cmj') ||
+        document.getElementById('documentos');
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [initialVerifyActaCode]);
 
   const { resolvedTheme, previewThemeId, setPreviewThemeId } = usePortalTheme();
   const { version: currentVersion, openChangelog } = useAppUpdate();
@@ -469,6 +482,7 @@ export function PublicPortal({
           publicDepartamental={publicDepartamental}
           publicIdeas={publicIdeas}
           callsSurveys={callsSurveys}
+          initialVerifyActaCode={initialVerifyActaCode}
           isAuthenticated={isAuthenticated}
           canInteract={canInteract}
           onOpenAuth={onOpenAuth}

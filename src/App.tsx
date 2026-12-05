@@ -195,6 +195,18 @@ function PortalOrchestrator() {
       return '';
     }
   });
+  const [initialVerifyActaCode] = useState<string>(() => {
+    if (typeof window === 'undefined') return '';
+    try {
+      const pathMatch = window.location.pathname.match(/^\/verificar\/([^/]+)/i);
+      if (pathMatch?.[1]) {
+        return decodeURIComponent(pathMatch[1]).trim().toUpperCase();
+      }
+      return new URLSearchParams(window.location.search).get('verifyActa')?.trim().toUpperCase() || '';
+    } catch {
+      return '';
+    }
+  });
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [templates, setTemplates] = useState<LetterTemplate[]>([]);
   const [spreadsheets, setSpreadsheets] = useState<SpreadsheetDoc[]>([]);
@@ -716,6 +728,7 @@ function PortalOrchestrator() {
             publicVotes={publicVotes}
             publicIdeas={publicIdeas}
             initialVerifyCertCode={initialVerifyCertCode}
+            initialVerifyActaCode={initialVerifyActaCode}
             heartCounts={heartCounts}
             myHeartedUids={myHeartedUids}
             viewerUid={authUser?.uid || null}

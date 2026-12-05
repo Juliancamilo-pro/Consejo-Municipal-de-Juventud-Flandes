@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { ExternalLink, FileDown, FileText, QrCode, ShieldCheck } from 'lucide-react';
+import { Copy, ExternalLink, FileDown, FileText, QrCode, ShieldCheck } from 'lucide-react';
+import { buildActaVerificationUrl } from '../../../lib/actasLogic';
 import { downloadActaDocx, downloadActaPdf } from '../../../lib/actaDocxExport';
 import type {
   Commission,
@@ -12,6 +13,7 @@ import { BrandLogo } from '../../BrandLogo';
 import { ExportSignatureBlock } from '../../ExportSignatureBlock';
 import { ExportMenu } from '../../export/ExportMenu';
 import { AvatarBadge } from '../../public/AvatarBadge';
+import { useToast } from '../../ToastProvider';
 import { ActaQrSvg } from './actasShared';
 
 export function ActaDocumentPreview({
@@ -57,7 +59,9 @@ export function ActaDocumentPreview({
   roleTerms?: RoleTerm[];
   canExport?: boolean;
 }) {
+  const { showToast } = useToast();
   const [generatingPdf, setGeneratingPdf] = useState(false);
+  const verifyUrl = acta.verificationHash ? buildActaVerificationUrl(acta.verificationHash) : '';
 
   const buildActaInput = () => ({
     acta: {
@@ -303,19 +307,39 @@ export function ActaDocumentPreview({
               </div>
             )}
             {acta.verificationHash && (
-              <p className="font-mono-num text-[10px] text-slate-600">
-                Hash de integridad documental: <strong>{acta.verificationHash}</strong>
-              </p>
+              <div className="space-y-1 pt-1">
+                <p className="font-mono-num text-[10px] text-slate-700">
+                  Hash de integridad documental: <strong>{acta.verificationHash}</strong>
+                </p>
+                {verifyUrl && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(verifyUrl);
+                      showToast('Enlace público de verificación copiado', 'success');
+                    }}
+                    className="no-print inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-800 hover:underline cursor-pointer"
+                  >
+                    <Copy className="h-3 w-3" /> Copiar enlace /verificar/{acta.verificationHash.slice(0, 10)}...
+                  </button>
+                )}
+              </div>
             )}
           </div>
 
           {acta.verificationHash && (
-            <div className="flex flex-col items-center gap-1 shrink-0">
-              <ActaQrSvg code={`${acta.consecutive}:${acta.verificationHash}`} />
-              <span className="text-[9px] font-mono-num text-slate-500 flex items-center gap-1">
+            <a
+              href={verifyUrl || `/verificar/${acta.verificationHash}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex flex-col items-center gap-1 shrink-0 hover:opacity-90"
+              title="Abrir página pública de verificación"
+            >
+              <ActaQrSvg code={verifyUrl || `${acta.consecutive}:${acta.verificationHash}`} />
+              <span className="text-[9px] font-mono-num text-slate-600 flex items-center gap-1">
                 <QrCode className="h-3 w-3" /> {acta.verificationHash.slice(0, 10)}
               </span>
-            </div>
+            </a>
           )}
         </div>
 
@@ -325,6 +349,9 @@ export function ActaDocumentPreview({
           roleTerms={roleTerms}
           publicCouncilors={resolvedCouncilors}
           commissions={commissions}
+          signatures={acta.signatures || []}
+          requiredSignatoryRoles={acta.requiredSignatoryRoles}
+          forceLightPaper={true}
           title="Firmas Institucionales Autógrafas"
         />
       </div>

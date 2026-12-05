@@ -21,9 +21,13 @@ import {
   getEffectiveAttendanceMap,
   isAttendanceStatus,
 } from '../../lib/attendanceUtils.ts';
+import {
+  mapSignaturesToInstitutionalSlots,
+} from '../../lib/actasLogic.ts';
 import type {
   ActaPublicVisibility,
   ActaSectionKey,
+  ActaSignature,
   ActaTemplateType,
   AttendanceChannel,
   AttendanceStatus,
@@ -62,7 +66,7 @@ const VALID_SECTIONS: ActaSectionKey[] = [
   'closingNotes',
 ];
 
-function computeActaVerificationHash(acta: {
+export function computeActaVerificationHash(acta: {
   id: string;
   consecutive: string;
   title: string;
@@ -923,7 +927,7 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
         ? (body.requiredSignatoryRoles.filter(Boolean).slice(0, 6) as RoleLabel[])
         : templateType === 'comision'
           ? ['Presidente', 'Secretario']
-          : ['Presidente', 'Secretario'];
+          : ['Presidente', 'Vicepresidente', 'Secretario'];
 
       const rawScannedPdfUrl = typeof body.scannedPdfUrl === 'string' ? body.scannedPdfUrl.trim() : '';
       if (rawScannedPdfUrl && !isSafeUrl(rawScannedPdfUrl)) {
@@ -945,6 +949,10 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
       const nowIso = new Date().toISOString();
       const initialPublishedAt = initialVisibility === 'publicado' ? nowIso : '';
       const cleanClosingNotes = String(body.closingNotes || '').slice(0, 4000);
+      const cleanStructuredData =
+        body.structuredData && typeof body.structuredData === 'object' && !Array.isArray(body.structuredData)
+          ? (body.structuredData as Record<string, unknown>)
+          : {};
       const initialHash =
         initialVisibility === 'publicado' || initialVisibility === 'programado'
           ? computeActaVerificationHash({
@@ -978,6 +986,7 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
         propositions: autoPropositions.slice(0, 8000),
         commitmentsSummary: autoCommitments.slice(0, 8000),
         closingNotes: cleanClosingNotes,
+        structuredData: cleanStructuredData,
         linkedVoteIds: autoVoteIds,
         status: 'borrador',
         parentActaId: '',
@@ -1239,6 +1248,9 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
           patch.closingNotes = body.closingNotes.slice(0, 4000);
           changedFields.push('cierre');
         }
+        if (body.structuredData && typeof body.structuredData === 'object' && !Array.isArray(body.structuredData)) {
+          patch.structuredData = body.structuredData as Record<string, unknown>;
+        }
         if (Array.isArray(body.linkedVoteIds)) {
           patch.linkedVoteIds = body.linkedVoteIds.map(String).slice(0, 25);
         }
@@ -1475,7 +1487,20 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
         res.status(400).json({ error: 'El acta archivada ya cerró su ciclo de firmas.' });
         return;
       }
-      if ((existing.signatures || []).some((s) => s.uid === me.uid)) {
+
+      const decision = req.body?.decision === 'rechazado' ? 'rechazado' : 'firmado';
+      const observation =
+        typeof req.body?.observation === 'string' ? req.body.observation.trim().slice(0, 500) : '';
+      if (decision === 'rechazado' && observation.length < 5) {
+        res.status(400).json({
+          error: 'Indica el motivo o la observación de rechazo (mínimo 5 caracteres).',
+        });
+        return;
+      }
+
+      const prevSigs = (existing.signatures || []) as ActaSignature[];
+      const existingByMe = prevSigs.find((s) => s.uid === me.uid);
+      if (decision === 'firmado' && existingByMe && (existingByMe.status || 'firmado') === 'firmado') {
         res.status(400).json({ error: 'Ya registraste tu firma digital en esta acta.' });
         return;
       }
@@ -1484,33 +1509,67 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
       const docHash = computeActaVerificationHash(existing);
       const sigHash = crypto
         .createHash('sha256')
-        .update(`${docHash}:${me.uid}:${signedAt}`)
+        .update(`${docHash}:${me.uid}:${signedAt}:${decision}`)
         .digest('hex')
         .slice(0, 16)
         .toUpperCase();
 
+      const newSigEntry = {
+        uid: me.uid,
+        name: me.fullName,
+        roleLabel: me.roleLabel,
+        signedAt,
+        hash: sigHash,
+        status: decision as 'firmado' | 'rechazado',
+        ...(observation ? { observation } : {}),
+      };
+
       const nextSignatures = [
-        ...(existing.signatures || []),
-        {
-          uid: me.uid,
-          name: me.fullName,
-          roleLabel: me.roleLabel,
-          signedAt,
-          hash: sigHash,
-        },
+        ...prevSigs.filter((s) => s.uid !== me.uid),
+        newSigEntry,
       ];
+
+      const [allCouncilors, allComms] = await Promise.all([
+        db.select().from(publicCouncilors),
+        db.select().from(commissions),
+      ]);
+
+      const completion = mapSignaturesToInstitutionalSlots({
+        scope: existing.commissionId ? 'commission' : 'cmj',
+        commissionId: existing.commissionId,
+        requiredSignatoryRoles: existing.requiredSignatoryRoles || [],
+        signatures: nextSignatures,
+        publicCouncilors: allCouncilors as unknown as PublicCouncilor[],
+        commissions: allComms as unknown as import('../../types/cmj.ts').Commission[],
+      });
+
+      let nextStatus = existing.status;
+      if (decision === 'rechazado') {
+        nextStatus = existing.status === 'firmada' ? 'revision' : 'revision';
+      } else if (completion.isFullySigned) {
+        nextStatus = 'firmada';
+      } else if (existing.status === 'borrador' || existing.status === 'revision') {
+        nextStatus = 'aprobada';
+      }
+
+      const actionLabel =
+        decision === 'rechazado'
+          ? `Observó / rechazó firma (${me.roleLabel}): ${observation}`
+          : completion.isFullySigned
+            ? `Firmó digitalmente (${me.roleLabel}) · Sello ${sigHash} · Acta firmada completamente (${completion.completedCount}/${completion.requiredCount})`
+            : `Firmó digitalmente (${me.roleLabel}) · Sello ${sigHash} (${completion.completedCount}/${completion.requiredCount} firmas)`;
 
       await db
         .update(actas)
         .set({
           signatures: nextSignatures,
-          status: 'firmada',
+          status: nextStatus,
           verificationHash: docHash,
           history: [
             {
               at: signedAt,
               actorName: me.fullName,
-              action: `Firmó digitalmente (${me.roleLabel}) · Sello ${sigHash}`,
+              action: actionLabel,
               changedFields: ['firma_digital'],
             },
             ...(existing.history || []),
@@ -1522,19 +1581,74 @@ export function registerSessionsAndActasRoutes(app: express.Express) {
       if (existing.authorUid && existing.authorUid !== me.uid) {
         await createPortalNotification({
           userUid: existing.authorUid,
-          type: 'acta_aprobada',
-          title: 'Nueva firma digital registrada',
-          message: `${me.fullName} (${me.roleLabel}) firmó digitalmente ${existing.consecutive}.`,
+          type: decision === 'rechazado' ? 'acta_revision' : 'acta_aprobada',
+          title:
+            decision === 'rechazado'
+              ? 'Firma observada / rechazada en acta'
+              : completion.isFullySigned
+                ? 'Acta firmada completamente'
+                : 'Nueva firma digital registrada',
+          message:
+            decision === 'rechazado'
+              ? `${me.fullName} (${me.roleLabel}) registró observación de firma en ${existing.consecutive}: "${observation}".`
+              : `${me.fullName} (${me.roleLabel}) firmó digitalmente ${existing.consecutive} (${completion.completedCount}/${completion.requiredCount} firmas).`,
           linkModule: 'actas',
           relatedId: id,
         });
       }
 
-      await logServerAudit(me, 'Firmó acta digitalmente', 'Actas', `${existing.consecutive} (${sigHash})`);
-      res.json({ ok: true, verificationHash: docHash, signatureHash: sigHash });
+      await logServerAudit(
+        me,
+        decision === 'rechazado' ? 'Observó firma de acta' : 'Firmó acta digitalmente',
+        'Actas',
+        `${existing.consecutive} (${sigHash})`
+      );
+      res.json({
+        ok: true,
+        verificationHash: docHash,
+        signatureHash: sigHash,
+        status: nextStatus,
+        completedCount: completion.completedCount,
+        requiredCount: completion.requiredCount,
+        isFullySigned: completion.isFullySigned,
+      });
     } catch (error) {
       console.error('Acta sign failed:', error);
       res.status(500).json({ error: 'No fue posible firmar el acta.' });
+    }
+  });
+
+  app.post('/api/actas/:id/notify-commitment', requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const me = req.authUser!;
+      const commitmentId = String(req.body?.commitmentId || '').trim();
+      const actaId = String(req.params.id);
+      if (!commitmentId) {
+        res.status(400).json({ error: 'Indica el compromiso a notificar.' });
+        return;
+      }
+      const [comm] = await db
+        .select()
+        .from(commitments)
+        .where(eq(commitments.id, commitmentId))
+        .limit(1);
+      if (!comm) {
+        res.status(404).json({ error: 'Compromiso no encontrado.' });
+        return;
+      }
+      await createPortalNotification({
+        userUid: comm.responsibleUid,
+        type: 'aviso_interno',
+        title: 'Recordatorio de compromiso de acta',
+        message: `${me.fullName} te recuerda el compromiso "${comm.title}"${comm.dueDate ? ` (plazo: ${comm.dueDate})` : ''}.`,
+        linkModule: 'votaciones',
+        relatedId: actaId,
+      });
+      await logServerAudit(me, 'Notificó responsable de compromiso', 'Compromisos', comm.title);
+      res.json({ ok: true });
+    } catch (error) {
+      console.error('Notify commitment failed:', error);
+      res.status(500).json({ error: 'No fue posible notificar al responsable.' });
     }
   });
 

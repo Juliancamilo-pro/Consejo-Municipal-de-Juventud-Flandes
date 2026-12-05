@@ -24,11 +24,13 @@ import {
   portalSecurity,
   portalSettings,
   publicCouncilors,
+  roleTerms,
   surveyResponses,
   themeSchedules,
   users,
   votes,
 } from '../../db/schema.ts';
+import { mapSignaturesToInstitutionalSlots } from '../../lib/actasLogic.ts';
 import {
   APP_DEFAULT_URGENCY,
   APP_RELEASE_DATE,
@@ -41,7 +43,9 @@ import {
   getUpcomingFestiveEvents,
   resolveActiveThemeForDate,
 } from '../../lib/festiveThemes.ts';
+import type { Commission, PublicCouncilor, RoleTerm } from '../../types/cmj.ts';
 import { resolveHeartContext } from './councilorPublicProfiles.ts';
+import { computeActaVerificationHash } from './sessionsAndActas.ts';
 import {
   hashEmail,
   hashPasswordScrypt,
@@ -1478,22 +1482,27 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
   app.get('/api/public/actas/verify', async (req, res) => {
     try {
       await ensureMinimalStructure();
-      const rawCode = String(req.query.code || '').trim().toUpperCase();
+      const rawCode = decodeURIComponent(String(req.query.code || '').trim()).toUpperCase();
       if (!rawCode) {
         res.status(400).json({ verified: false, error: 'Ingresa el código SHA-256 o consecutivo del acta.' });
         return;
       }
-      const candidates = await db
-        .select()
-        .from(actas)
-        .where(inArray(actas.publicVisibility, ['publicado', 'programado']));
+      const [candidates, pubRows, commRows, termRows] = await Promise.all([
+        db.select().from(actas),
+        db.select().from(publicCouncilors),
+        db.select().from(commissions),
+        db.select().from(roleTerms),
+      ]);
 
       const nowIso = new Date().toISOString();
       const match = candidates.find((a) => {
         const isPub =
           a.publicVisibility === 'publicado' ||
           (a.publicVisibility === 'programado' && Boolean(a.publicPublishAt) && a.publicPublishAt <= nowIso);
-        if (!isPub) return false;
+        const isSignedOfficial =
+          Boolean(a.verificationHash) &&
+          (['aprobada', 'firmada', 'archivada'].includes(a.status) || (a.signatures || []).length > 0);
+        if (!isPub && !isSignedOfficial) return false;
         return (
           a.verificationHash.toUpperCase() === rawCode ||
           a.consecutive.toUpperCase() === rawCode
@@ -1505,8 +1514,37 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
         return;
       }
 
+      const isPub =
+        match.publicVisibility === 'publicado' ||
+        (match.publicVisibility === 'programado' && Boolean(match.publicPublishAt) && match.publicPublishAt <= nowIso);
+
+      const recomputedHash = computeActaVerificationHash({
+        id: match.id,
+        consecutive: match.consecutive,
+        title: match.title,
+        meetingDate: match.meetingDate,
+        agenda: match.agenda,
+        development: match.development,
+        propositions: match.propositions,
+        commitmentsSummary: match.commitmentsSummary,
+        closingNotes: match.closingNotes,
+      });
+      const tampered = Boolean(match.verificationHash && recomputedHash !== match.verificationHash);
+
+      const completion = mapSignaturesToInstitutionalSlots({
+        scope: match.commissionId ? 'commission' : 'cmj',
+        commissionId: match.commissionId,
+        requiredSignatoryRoles: match.requiredSignatoryRoles || [],
+        signatures: match.signatures || [],
+        roleTerms: termRows as unknown as RoleTerm[],
+        publicCouncilors: pubRows as unknown as PublicCouncilor[],
+        commissions: commRows as unknown as Commission[],
+      });
+
       res.json({
         verified: true,
+        tampered,
+        recomputedHash,
         acta: {
           id: match.id,
           consecutive: match.consecutive,
@@ -1517,13 +1555,32 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
           status: match.status,
           verificationHash: match.verificationHash,
           isCorrection: Boolean(match.isCorrection),
-          scannedPdfUrl: match.scannedPdfUrl || '',
+          isPublic: isPub,
+          scannedPdfUrl: isPub ? match.scannedPdfUrl || '' : '',
           signatures: (match.signatures || []).map((s) => ({
             name: s.name,
             roleLabel: s.roleLabel,
             signedAt: s.signedAt,
             hash: s.hash,
+            status: s.status || 'firmado',
+            observation: s.observation || '',
           })),
+          signatureProgress: {
+            completedCount: completion.completedCount,
+            requiredCount: completion.requiredCount,
+            isFullySigned: completion.isFullySigned,
+            slots: completion.slots.map((slot) => ({
+              key: slot.key,
+              roleLabel: slot.roleLabel,
+              signatureTitle: slot.signatureTitle,
+              assignedHolderName: slot.assignedHolderName,
+              status: slot.status,
+              signedByName: slot.signedByName,
+              signedAt: slot.signedAt,
+              hash: slot.hash,
+              observation: slot.observation || '',
+            })),
+          },
         },
       });
     } catch (error) {

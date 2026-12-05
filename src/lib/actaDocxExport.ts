@@ -15,6 +15,7 @@ import {
   computeSessionQuorum,
   getEffectiveAttendanceMap,
 } from './attendanceUtils';
+import { buildActaVerificationUrl } from './actasLogic';
 import type {
   AttendanceRecord,
   Commission,
@@ -266,9 +267,10 @@ export async function downloadActaDocx({
   }
 
   if (includeQr && acta.verificationHash) {
+    const verifyUrl = buildActaVerificationUrl(acta.verificationHash);
     const qrTbl = buildDocxQrBlock(
-      `CMJ-ACTA:${acta.consecutive}|HASH:${acta.verificationHash}`,
-      'Código de integridad pública del acta'
+      verifyUrl || `CMJ-ACTA:${acta.consecutive}|HASH:${acta.verificationHash}`,
+      `Verificación pública (${acta.verificationHash})`
     );
     if (qrTbl) {
       children.push(new Paragraph({ spacing: { before: 120 }, children: [] }));
@@ -288,6 +290,8 @@ export async function downloadActaDocx({
       roleTerms,
       publicCouncilors: resolvedCouncilors,
       commissions,
+      signatures: acta.signatures || [],
+      requiredSignatoryRoles: acta.requiredSignatoryRoles,
       title: 'Firmas Institucionales Autógrafas',
     })
   );
@@ -415,6 +419,8 @@ export async function buildActaPdfBlob({
   const resolvedCouncilors =
     publicCouncilors.length > 0 ? publicCouncilors : attendanceList.map((a) => a.councilor);
 
+  const verifyUrl = acta.verificationHash ? buildActaVerificationUrl(acta.verificationHash) : '';
+
   return buildRichDocumentPdfBlob({
     reportTitle: `${acta.consecutive} — ${acta.title}`,
     subtitle: `Estado: ${acta.status.toUpperCase()}${
@@ -424,8 +430,8 @@ export async function buildActaPdfBlob({
     generatedBy: acta.authorName,
     watermark: effectiveWatermark,
     includeQr: Boolean(includeQr && acta.verificationHash),
-    qrValue: acta.verificationHash ? `CMJ-ACTA:${acta.consecutive}|HASH:${acta.verificationHash}` : '',
-    qrLabel: 'Verificación de integridad del Acta',
+    qrValue: verifyUrl || (acta.verificationHash ? `CMJ-ACTA:${acta.consecutive}|HASH:${acta.verificationHash}` : ''),
+    qrLabel: `Verificar autenticidad en línea · SHA-256: ${acta.verificationHash || ''}`,
     sections,
     signatures: {
       scope: acta.commissionId ? 'commission' : 'cmj',
@@ -433,6 +439,8 @@ export async function buildActaPdfBlob({
       roleTerms,
       publicCouncilors: resolvedCouncilors,
       commissions,
+      signatures: acta.signatures || [],
+      requiredSignatoryRoles: acta.requiredSignatoryRoles,
       title: 'Firmas Institucionales Autógrafas',
     },
   });

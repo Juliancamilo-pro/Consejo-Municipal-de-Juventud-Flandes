@@ -33,7 +33,8 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../../lib/apiClient';
 import { CitizenApiError, citizenApiRequest } from '../../lib/citizenApiClient';
-import { formatBytes } from '../../lib/formatters';
+import { buildActaVerificationUrl } from '../../lib/actasLogic';
+import { formatBogotaDateTime, formatBytes } from '../../lib/formatters';
 import type {
   ActaEngagementSummary,
   CallOrSurvey,
@@ -76,6 +77,7 @@ export function PublicMediaAndCivic({
   publicDepartamental = { proposals: [], oversight: [], reports: [] },
   publicIdeas = [],
   callsSurveys,
+  initialVerifyActaCode = '',
   isAuthenticated,
   canInteract = false,
   onOpenAuth,
@@ -98,6 +100,7 @@ export function PublicMediaAndCivic({
   publicDepartamental?: PublicDepartamentalBundle;
   publicIdeas?: PublicIdeaItem[];
   callsSurveys: CallOrSurvey[];
+  initialVerifyActaCode?: string;
   isAuthenticated: boolean;
   canInteract?: boolean;
   onOpenAuth?: () => void;
@@ -123,17 +126,19 @@ export function PublicMediaAndCivic({
 
   // Filtros de documentos y actas
   const [transparencyTab, setTransparencyTab] = useState<'documentos' | 'actas' | 'departamental'>(
-    'documentos'
+    initialVerifyActaCode ? 'actas' : 'documentos'
   );
   const [docSearch, setDocSearch] = useState('');
   const [docCategory, setDocCategory] = useState('todas');
 
   // Verificador público de actas
-  const [verifyCodeInput, setVerifyCodeInput] = useState('');
+  const [verifyCodeInput, setVerifyCodeInput] = useState(initialVerifyActaCode);
   const [verifyingActa, setVerifyingActa] = useState(false);
+  const [verifyModalOpen, setVerifyModalOpen] = useState(Boolean(initialVerifyActaCode));
   const [verifyResult, setVerifyResult] = useState<{
     checked: boolean;
     verified: boolean;
+    tampered?: boolean;
     acta?: {
       id: string;
       consecutive: string;
@@ -143,8 +148,32 @@ export function PublicMediaAndCivic({
       status: string;
       verificationHash: string;
       isCorrection?: boolean;
+      isPublic?: boolean;
       scannedPdfUrl?: string;
-      signatures: { name: string; roleLabel: string; signedAt: string; hash: string }[];
+      signatures: {
+        name: string;
+        roleLabel: string;
+        signedAt: string;
+        hash: string;
+        status?: 'firmado' | 'rechazado';
+        observation?: string;
+      }[];
+      signatureProgress?: {
+        completedCount: number;
+        requiredCount: number;
+        isFullySigned: boolean;
+        slots: Array<{
+          key: string;
+          roleLabel: string;
+          signatureTitle: string;
+          assignedHolderName: string;
+          status: 'firmado' | 'pendiente' | 'rechazado';
+          signedByName: string;
+          signedAt: string;
+          hash: string;
+          observation?: string;
+        }>;
+      };
     };
     error?: string;
   } | null>(null);
@@ -329,9 +358,8 @@ export function PublicMediaAndCivic({
   const publicDeptTotal =
     filteredDeptProposals.length + filteredDeptOversight.length + filteredDeptReports.length;
 
-  const handleVerifyActaCode = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const code = verifyCodeInput.trim();
+  const runActaVerification = async (rawCode: string) => {
+    const code = rawCode.trim();
     if (!code) {
       showToast('Ingresa el código SHA-256 o consecutivo del acta', 'info');
       return;
@@ -340,6 +368,7 @@ export function PublicMediaAndCivic({
     try {
       const res = await apiRequest<{
         verified: boolean;
+        tampered?: boolean;
         acta?: {
           id: string;
           consecutive: string;
@@ -349,8 +378,32 @@ export function PublicMediaAndCivic({
           status: string;
           verificationHash: string;
           isCorrection?: boolean;
+          isPublic?: boolean;
           scannedPdfUrl?: string;
-          signatures: { name: string; roleLabel: string; signedAt: string; hash: string }[];
+          signatures: {
+            name: string;
+            roleLabel: string;
+            signedAt: string;
+            hash: string;
+            status?: 'firmado' | 'rechazado';
+            observation?: string;
+          }[];
+          signatureProgress?: {
+            completedCount: number;
+            requiredCount: number;
+            isFullySigned: boolean;
+            slots: Array<{
+              key: string;
+              roleLabel: string;
+              signatureTitle: string;
+              assignedHolderName: string;
+              status: 'firmado' | 'pendiente' | 'rechazado';
+              signedByName: string;
+              signedAt: string;
+              hash: string;
+              observation?: string;
+            }>;
+          };
         };
         error?: string;
       }>(`/api/public/actas/verify?code=${encodeURIComponent(code)}`, {
@@ -359,6 +412,7 @@ export function PublicMediaAndCivic({
       setVerifyResult({
         checked: true,
         verified: Boolean(res.verified),
+        tampered: Boolean(res.tampered),
         acta: res.acta,
         error: res.error,
       });
@@ -366,11 +420,24 @@ export function PublicMediaAndCivic({
       setVerifyResult({
         checked: true,
         verified: false,
-        error: 'No se encontró ninguna acta publicada con ese código o consecutivo.',
+        error: 'No se encontró ninguna acta oficial verificable con ese código o consecutivo.',
       });
     } finally {
       setVerifyingActa(false);
     }
+  };
+
+  useEffect(() => {
+    if (!initialVerifyActaCode) return;
+    setTransparencyTab('actas');
+    setVerifyCodeInput(initialVerifyActaCode);
+    setVerifyModalOpen(true);
+    void runActaVerification(initialVerifyActaCode);
+  }, [initialVerifyActaCode]);
+
+  const handleVerifyActaCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await runActaVerification(verifyCodeInput);
   };
 
 
@@ -1001,7 +1068,10 @@ export function PublicMediaAndCivic({
           ) : transparencyTab === 'actas' ? (
             <div className="space-y-5">
               {/* Verificador de Autenticidad de Actas */}
-              <div className="rounded-2xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/40 dark:bg-emerald-950/20 p-4 sm:p-5 space-y-3">
+              <div
+                id="verificador-actas-cmj"
+                className="rounded-2xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/40 dark:bg-emerald-950/20 p-4 sm:p-5 space-y-3"
+              >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <ShieldCheck className="h-5 w-5 text-emerald-700 dark:text-emerald-400 shrink-0" />
@@ -1037,39 +1107,83 @@ export function PublicMediaAndCivic({
 
                 {verifyResult?.checked && (
                   <div
-                    className={`rounded-xl border p-3.5 text-xs space-y-2 ${
-                      verifyResult.verified && verifyResult.acta
+                    className={`rounded-xl border p-4 text-xs space-y-3 ${
+                      verifyResult.verified && verifyResult.acta && !verifyResult.tampered
                         ? 'border-emerald-300 dark:border-emerald-800 bg-white dark:bg-slate-900'
-                        : 'border-rose-300 dark:border-rose-800 bg-rose-50/70 dark:bg-rose-950/30'
+                        : verifyResult.verified && verifyResult.tampered
+                          ? 'border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30'
+                          : 'border-rose-300 dark:border-rose-800 bg-rose-50/70 dark:bg-rose-950/30'
                     }`}
                   >
                     {verifyResult.verified && verifyResult.acta ? (
                       <>
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="inline-flex items-center gap-1.5 font-extrabold text-emerald-700 dark:text-emerald-400">
-                            <CheckCircle2 className="h-4 w-4" /> DOCUMENTO AUTÉNTICO VERIFICADO
-                          </span>
+                          {verifyResult.tampered ? (
+                            <span className="inline-flex items-center gap-1.5 font-extrabold text-amber-800 dark:text-amber-300">
+                              <AlertTriangle className="h-4 w-4" /> ALERTA: CONTENIDO MODIFICADO POSTERIOR A LA FIRMA
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1.5 font-extrabold text-emerald-700 dark:text-emerald-400">
+                              <CheckCircle2 className="h-4 w-4" /> DOCUMENTO ÍNTEGRO Y AUTÉNTICO VERIFICADO
+                            </span>
+                          )}
                           <span className="font-mono-num text-[11px] font-bold text-slate-700 dark:text-slate-200">
                             {verifyResult.acta.consecutive} · {verifyResult.acta.status.toUpperCase()}
                           </span>
                         </div>
-                        <p className="font-bold text-slate-900 dark:text-white">
+                        <p className="font-bold text-sm text-slate-900 dark:text-white">
                           {verifyResult.acta.title}
                         </p>
-                        <p className="font-mono-num text-[11px] text-slate-500">
+                        <p className="font-mono-num text-[11px] text-slate-500 dark:text-slate-400">
                           {verifyResult.acta.meetingDate} · {verifyResult.acta.location} · SHA-256:{' '}
                           {verifyResult.acta.verificationHash}
                         </p>
-                        {verifyResult.acta.signatures.length > 0 && (
-                          <div className="flex flex-wrap gap-1.5 pt-1">
-                            {verifyResult.acta.signatures.map((s, idx) => (
-                              <span
-                                key={`${s.hash}-${idx}`}
-                                className="rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-900 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 dark:text-emerald-300"
-                              >
-                                {s.name} ({s.roleLabel})
+                        {verifyResult.acta.signatureProgress && (
+                          <div className="space-y-2 pt-1">
+                            <div className="flex items-center justify-between text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                              <span>
+                                Firmas institucionales:{' '}
+                                {verifyResult.acta.signatureProgress.completedCount} de{' '}
+                                {verifyResult.acta.signatureProgress.requiredCount} completadas
                               </span>
-                            ))}
+                              {verifyResult.acta.signatureProgress.isFullySigned && (
+                                <span className="text-emerald-700 dark:text-emerald-400">
+                                  Firmada completamente
+                                </span>
+                              )}
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                              {verifyResult.acta.signatureProgress.slots.map((slot) => (
+                                <div
+                                  key={slot.key}
+                                  className={`rounded-lg border px-2.5 py-2 text-[11px] ${
+                                    slot.status === 'firmado'
+                                      ? 'border-emerald-200 dark:border-emerald-800 bg-emerald-50/50 dark:bg-emerald-950/30'
+                                      : slot.status === 'rechazado'
+                                        ? 'border-rose-200 dark:border-rose-800 bg-rose-50/50 dark:bg-rose-950/30'
+                                        : 'border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950/40'
+                                  }`}
+                                >
+                                  <p className="font-bold text-slate-900 dark:text-white">{slot.roleLabel}</p>
+                                  {slot.status === 'firmado' ? (
+                                    <>
+                                      <p className="text-emerald-800 dark:text-emerald-300 font-semibold truncate">
+                                        {slot.signedByName}
+                                      </p>
+                                      <p className="font-mono-num text-[10px] text-slate-500">
+                                        {formatBogotaDateTime(slot.signedAt)} · {slot.hash}
+                                      </p>
+                                    </>
+                                  ) : slot.status === 'rechazado' ? (
+                                    <p className="text-rose-700 dark:text-rose-300">
+                                      Observado: {slot.observation || 'Sin detalle'}
+                                    </p>
+                                  ) : (
+                                    <p className="text-slate-500">Pendiente de firma</p>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
                           </div>
                         )}
                         {verifyResult.acta.scannedPdfUrl && (
@@ -1079,7 +1193,7 @@ export function PublicMediaAndCivic({
                             rel="noopener noreferrer"
                             className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline pt-1"
                           >
-                            <ExternalLink className="h-3.5 w-3.5" /> Abrir acta escaneada (PDF)
+                            <ExternalLink className="h-3.5 w-3.5" /> Abrir acta oficial (PDF)
                           </a>
                         )}
                       </>
@@ -1088,7 +1202,7 @@ export function PublicMediaAndCivic({
                         <AlertTriangle className="h-4 w-4 shrink-0" />
                         <span>
                           {verifyResult.error ||
-                            'No verificado: el código ingresado no corresponde a un acta pública vigente del CMJ Flandes.'}
+                            'No verificado: el código ingresado no corresponde a un acta oficial vigente del CMJ Flandes.'}
                         </span>
                       </div>
                     )}
@@ -1830,7 +1944,13 @@ export function PublicMediaAndCivic({
                 </div>
                 {selectedPublicActa.verificationHash && (
                   <p className="font-mono-num text-[10px] text-slate-500">
-                    Código de integridad: {selectedPublicActa.verificationHash}
+                    Código de integridad: {selectedPublicActa.verificationHash} ·{' '}
+                    <a
+                      href={buildActaVerificationUrl(selectedPublicActa.verificationHash)}
+                      className="text-emerald-700 dark:text-emerald-400 font-semibold hover:underline"
+                    >
+                      Verificar autenticidad en línea
+                    </a>
                   </p>
                 )}
               </div>
@@ -1841,6 +1961,8 @@ export function PublicMediaAndCivic({
               commissionId={selectedPublicActa.commissionId}
               publicCouncilors={councilors}
               commissions={commissions}
+              signatures={selectedPublicActa.signatures || []}
+              requiredSignatoryRoles={selectedPublicActa.requiredSignatoryRoles}
               title="Firmas Institucionales Autógrafas"
             />
 
@@ -1886,6 +2008,154 @@ export function PublicMediaAndCivic({
                 }));
               }}
             />
+          </div>
+        </div>
+      )}
+
+      {/* Modal dedicado para enlaces QR /verificar/<hash> */}
+      {verifyModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Verificación oficial de acta CMJ Flandes"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-4"
+          onClick={() => setVerifyModalOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-2xl rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8 shadow-2xl space-y-4"
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-3">
+              <div className="flex items-center gap-2.5">
+                <BrandLogo size="sm" />
+                <div>
+                  <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
+                    Verificación Pública de Acta Oficial
+                  </h3>
+                  <p className="font-mono-num text-[11px] text-slate-500">
+                    Código consultado: {verifyCodeInput}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setVerifyModalOpen(false)}
+                aria-label="Cerrar verificación"
+                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {verifyingActa ? (
+              <p className="text-xs text-slate-500 py-6 text-center">
+                Verificando integridad criptográfica SHA-256 y firmas institucionales...
+              </p>
+            ) : verifyResult?.verified && verifyResult.acta ? (
+              <div className="space-y-4 text-xs">
+                <div
+                  className={`rounded-2xl border p-3.5 flex flex-wrap items-center justify-between gap-2 ${
+                    verifyResult.tampered
+                      ? 'border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 text-amber-900 dark:text-amber-200'
+                      : 'border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-900 dark:text-emerald-200'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-1.5 font-extrabold">
+                    {verifyResult.tampered ? (
+                      <>
+                        <AlertTriangle className="h-4 w-4" /> DOCUMENTO ALTERADO POSTERIOR A FIRMA
+                      </>
+                    ) : (
+                      <>
+                        <CheckCircle2 className="h-4 w-4" /> DOCUMENTO ÍNTEGRO Y AUTÉNTICO
+                      </>
+                    )}
+                  </span>
+                  <span className="font-mono-num font-bold">{verifyResult.acta.consecutive}</span>
+                </div>
+
+                <div>
+                  <p className="text-sm font-bold text-slate-900 dark:text-white">
+                    {verifyResult.acta.title}
+                  </p>
+                  <p className="text-slate-500 font-mono-num mt-0.5">
+                    Fecha: {verifyResult.acta.meetingDate} · Lugar: {verifyResult.acta.location} · Estado:{' '}
+                    {verifyResult.acta.status.toUpperCase()}
+                  </p>
+                  <p className="text-[11px] font-mono-num text-slate-500 mt-1">
+                    SHA-256: {verifyResult.acta.verificationHash}
+                  </p>
+                </div>
+
+                {verifyResult.acta.signatureProgress && (
+                  <div className="space-y-2">
+                    <p className="font-bold text-slate-800 dark:text-slate-200">
+                      Firmas registradas ({verifyResult.acta.signatureProgress.completedCount} de{' '}
+                      {verifyResult.acta.signatureProgress.requiredCount})
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      {verifyResult.acta.signatureProgress.slots.map((slot) => (
+                        <div
+                          key={slot.key}
+                          className={`rounded-xl border p-2.5 ${
+                            slot.status === 'firmado'
+                              ? 'border-emerald-200 dark:border-emerald-800 bg-emerald-50/40 dark:bg-emerald-950/20'
+                              : 'border-dashed border-slate-300 dark:border-slate-700'
+                          }`}
+                        >
+                          <p className="font-bold text-slate-900 dark:text-white">{slot.roleLabel}</p>
+                          <p className="text-slate-700 dark:text-slate-300 truncate">
+                            {slot.status === 'firmado' ? slot.signedByName : 'Pendiente'}
+                          </p>
+                          {slot.status === 'firmado' && (
+                            <p className="font-mono-num text-[10px] text-slate-500">
+                              {formatBogotaDateTime(slot.signedAt)}
+                            </p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+                  {verifyResult.acta.scannedPdfUrl && (
+                    <a
+                      href={verifyResult.acta.scannedPdfUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-800"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" /> Abrir acta oficial (PDF)
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setVerifyModalOpen(false)}
+                    className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2 text-xs font-semibold cursor-pointer"
+                  >
+                    Cerrar
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3 text-xs">
+                <p className="text-rose-700 dark:text-rose-300 font-semibold flex items-center gap-2">
+                  <AlertTriangle className="h-4 w-4 shrink-0" />
+                  {verifyResult?.error ||
+                    'No se encontró un acta oficial verificable para ese código.'}
+                </p>
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setVerifyModalOpen(false)}
+                    className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2 text-xs font-semibold cursor-pointer"
+                  >
+                    Cerrar
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

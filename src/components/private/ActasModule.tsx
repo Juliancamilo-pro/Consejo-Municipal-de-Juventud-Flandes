@@ -21,9 +21,11 @@ import { useUnsavedChangesGuard } from '../../lib/unsavedChanges';
 import { ExportMenu } from '../export/ExportMenu';
 import type {
   AccessTier,
+  ActaAttendanceDetailStatus,
   ActaPublicVisibility,
   ActaSectionKey,
   ActaStatus,
+  ActaStructuredData,
   ActaTemplateType,
   AttendanceRecord,
   Commission,
@@ -96,6 +98,7 @@ export function ActasModule({
   const canDeleteActa = can('actas.eliminar');
   const canExportActas = can('actas.exportar');
   const canModerateComments = can('actas.moderar_comentarios');
+  const canCreateVote = can('votaciones.crear');
 
   const activeCouncilors = useMemo(
     () => publicCouncilors.filter((c) => c.active),
@@ -151,12 +154,17 @@ export function ActasModule({
   const [editCommitmentsSummary, setEditCommitmentsSummary] = useState('');
   const [editClosingNotes, setEditClosingNotes] = useState('');
   const [editLinkedVoteIds, setEditLinkedVoteIds] = useState<string[]>([]);
-  const [editRequiredRoles, setEditRequiredRoles] = useState<RoleLabel[]>(['Presidente', 'Secretario']);
+  const [editRequiredRoles, setEditRequiredRoles] = useState<RoleLabel[]>([
+    'Presidente',
+    'Vicepresidente',
+    'Secretario',
+  ]);
   const [editAiSections, setEditAiSections] = useState<string[]>([]);
+  const [editStructuredData, setEditStructuredData] = useState<ActaStructuredData>({});
   const [saving, setSaving] = useState(false);
 
   // LocalStorage Autosave
-  const [lastAutosavedAt, setLastAutosavedAt] = useState<string | null>(null);
+  const [lastAutosavedTs, setLastAutosavedTs] = useState<number | null>(null);
   const [hasLocalDraft, setHasLocalDraft] = useState(false);
 
   // IA y correcciones
@@ -221,9 +229,11 @@ export function ActasModule({
         setEditClosingNotes(parsed.closingNotes ?? selectedActa.closingNotes ?? '');
         setEditLinkedVoteIds(parsed.linkedVoteIds ?? selectedActa.linkedVoteIds ?? []);
         setEditRequiredRoles(
-          parsed.requiredSignatoryRoles ?? selectedActa.requiredSignatoryRoles ?? ['Presidente', 'Secretario']
+          parsed.requiredSignatoryRoles ??
+            selectedActa.requiredSignatoryRoles ?? ['Presidente', 'Vicepresidente', 'Secretario']
         );
         setEditAiSections(parsed.aiGeneratedSections ?? selectedActa.aiGeneratedSections ?? []);
+        setEditStructuredData(parsed.structuredData ?? selectedActa.structuredData ?? {});
         setHasLocalDraft(true);
         restored = true;
       }
@@ -251,12 +261,18 @@ export function ActasModule({
       setEditRequiredRoles(
         selectedActa.requiredSignatoryRoles && selectedActa.requiredSignatoryRoles.length > 0
           ? selectedActa.requiredSignatoryRoles
-          : ['Presidente', 'Secretario']
+          : ['Presidente', 'Vicepresidente', 'Secretario']
       );
       setEditAiSections(selectedActa.aiGeneratedSections || []);
+      setEditStructuredData(selectedActa.structuredData || {});
       setHasLocalDraft(false);
     }
   }, [selectedActa]);
+
+  const serializedStructured = useMemo(
+    () => JSON.stringify(editStructuredData || {}),
+    [editStructuredData]
+  );
 
   const isDirty = useMemo(() => {
     if (!selectedActa) return false;
@@ -276,7 +292,8 @@ export function ActasModule({
       editDevelopment !== selectedActa.development ||
       editPropositions !== selectedActa.propositions ||
       editCommitmentsSummary !== selectedActa.commitmentsSummary ||
-      editClosingNotes !== (selectedActa.closingNotes || '')
+      editClosingNotes !== (selectedActa.closingNotes || '') ||
+      serializedStructured !== JSON.stringify(selectedActa.structuredData || {})
     );
   }, [
     selectedActa,
@@ -295,6 +312,7 @@ export function ActasModule({
     editPropositions,
     editCommitmentsSummary,
     editClosingNotes,
+    serializedStructured,
   ]);
   isDirtyRef.current = isDirty;
 
@@ -326,12 +344,11 @@ export function ActasModule({
             linkedVoteIds: editLinkedVoteIds,
             requiredSignatoryRoles: editRequiredRoles,
             aiGeneratedSections: editAiSections,
+            structuredData: editStructuredData,
           })
         );
         setHasLocalDraft(true);
-        setLastAutosavedAt(
-          new Date().toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' })
-        );
+        setLastAutosavedTs(Date.now());
       } catch {
         // ignore quota errors
       }
@@ -358,6 +375,7 @@ export function ActasModule({
     editLinkedVoteIds,
     editRequiredRoles,
     editAiSections,
+    editStructuredData,
   ]);
 
   const handleDiscardLocalDraft = () => {
@@ -379,8 +397,9 @@ export function ActasModule({
     setEditCommitmentsSummary(selectedActa.commitmentsSummary);
     setEditClosingNotes(selectedActa.closingNotes || '');
     setEditLinkedVoteIds(selectedActa.linkedVoteIds || []);
+    setEditStructuredData(selectedActa.structuredData || {});
     setHasLocalDraft(false);
-    setLastAutosavedAt(null);
+    setLastAutosavedTs(null);
     showToast('Borrador local descartado', 'info');
   };
 
@@ -562,10 +581,12 @@ export function ActasModule({
           linkedVoteIds: editLinkedVoteIds,
           requiredSignatoryRoles: editRequiredRoles,
           aiGeneratedSections: editAiSections,
+          structuredData: editStructuredData,
         },
       });
       window.localStorage.removeItem(`cmj_acta_draft_${selectedActa.id}`);
       setHasLocalDraft(false);
+      setLastAutosavedTs(Date.now());
       showToast('Cambios guardados en el acta', 'success');
     } catch (error) {
       showToast(
@@ -741,6 +762,7 @@ export function ActasModule({
               linkedVoteIds: editLinkedVoteIds,
               requiredSignatoryRoles: editRequiredRoles,
               aiGeneratedSections: editAiSections,
+              structuredData: editStructuredData,
             }
           : {};
 
@@ -828,6 +850,7 @@ export function ActasModule({
               linkedVoteIds: editLinkedVoteIds,
               requiredSignatoryRoles: editRequiredRoles,
               aiGeneratedSections: editAiSections,
+              structuredData: editStructuredData,
             }
           : {};
 
@@ -899,21 +922,67 @@ export function ActasModule({
     }
   };
 
-  const handleSignActa = async () => {
+  const handleSignActa = async (opts?: {
+    decision?: 'firmado' | 'rechazado';
+    observation?: string;
+  }) => {
     if (!selectedActa) return;
     try {
-      const resp = await apiRequest<{ signatureHash: string }>(
-        `/api/actas/${selectedActa.id}/sign`,
-        { method: 'POST', body: {} }
-      );
-      setConfettiTrigger((n) => n + 1);
-      showToast(`Firma digital registrada (${resp.signatureHash})`, 'success');
+      const resp = await apiRequest<{
+        signatureHash: string;
+        completedCount?: number;
+        requiredCount?: number;
+        isFullySigned?: boolean;
+      }>(`/api/actas/${selectedActa.id}/sign`, {
+        method: 'POST',
+        body: opts || {},
+      });
+      if (opts?.decision === 'rechazado') {
+        showToast('Observación de firma registrada en el acta', 'info');
+      } else {
+        setConfettiTrigger((n) => n + 1);
+        showToast(
+          resp.isFullySigned
+            ? `Acta firmada completamente (${resp.completedCount}/${resp.requiredCount}) · Sello ${resp.signatureHash}`
+            : `Firma digital registrada (${resp.completedCount || 1} de ${resp.requiredCount || 3}) · Sello ${resp.signatureHash}`,
+          'success'
+        );
+      }
     } catch (error) {
       showToast(
         error instanceof ApiRequestError ? error.message : 'No fue posible firmar el acta',
         'error'
       );
     }
+  };
+
+  const handleQuickAttendanceSync = async (
+    sessionId: string,
+    councilorUid: string,
+    status: ActaAttendanceDetailStatus
+  ) => {
+    const mappedStatus = status === 'salio_antes' ? 'presente' : status;
+    try {
+      await apiRequest(`/api/sessions/${sessionId}/attendance`, {
+        method: 'POST',
+        body: {
+          targetUid: councilorUid,
+          status: mappedStatus,
+          reason: 'Actualización desde editor de acta',
+        },
+      });
+    } catch {
+      // Mantiene registro en structuredData del acta si no tiene permiso de sesiones
+    }
+  };
+
+  const handleSendForReviewOrSign = async () => {
+    if (!selectedActa) return;
+    await handleSaveEdits();
+    if (selectedActa.status === 'borrador') {
+      await handleTransitionStatus('revision');
+    }
+    setWorkspaceTab('revision');
   };
 
   const handleSendSignReminder = async () => {
@@ -1448,10 +1517,14 @@ export function ActasModule({
                   canEditContent={canEditContent}
                   canEditActa={canEditActa}
                   canApproveActa={canApproveActa}
+                  canCreateVote={canCreateVote}
                   commissions={commissions}
                   sessions={sessions}
+                  attendanceRecords={attendanceRecords}
                   votes={votes}
                   commitments={commitments}
+                  activeCouncilors={activeCouncilors}
+                  roleTerms={roleTerms}
                   attendanceList={attendanceListForSelected}
                   editConsecutive={editConsecutive}
                   onConsecutiveChange={setEditConsecutive}
@@ -1497,8 +1570,12 @@ export function ActasModule({
                   }
                   editAiSections={editAiSections}
                   onClearAiBadge={() => setEditAiSections([])}
+                  editStructuredData={editStructuredData}
+                  onStructuredDataChange={setEditStructuredData}
+                  onQuickAttendanceSync={handleQuickAttendanceSync}
+                  onSendForReviewOrSign={handleSendForReviewOrSign}
                   hasLocalDraft={hasLocalDraft}
-                  lastAutosavedAt={lastAutosavedAt}
+                  lastAutosavedTs={lastAutosavedTs}
                   onDiscardLocalDraft={handleDiscardLocalDraft}
                   aiNotes={aiNotes}
                   onAiNotesChange={setAiNotes}
@@ -1517,7 +1594,11 @@ export function ActasModule({
 
               {workspaceTab === 'vista_previa' && (
                 <ActaDocumentPreview
-                  acta={selectedActa}
+                  acta={{
+                    ...selectedActa,
+                    requiredSignatoryRoles: editRequiredRoles,
+                    commissionId: editCommissionId,
+                  }}
                   editConsecutive={editConsecutive}
                   editTitle={editTitle}
                   editMeetingDate={editMeetingDate}
@@ -1545,6 +1626,8 @@ export function ActasModule({
                   acta={selectedActa}
                   uid={uid}
                   activeCouncilors={activeCouncilors}
+                  commissions={commissions}
+                  roleTerms={roleTerms}
                   canEditActa={canEditActa}
                   canApproveActa={canApproveActa}
                   canSignActa={canSignActa}
