@@ -1372,16 +1372,16 @@ export function ActasModule({
             <button
               type="button"
               onClick={() => setShowTrashModal(true)}
-              className="min-h-[40px] inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-rose-400 cursor-pointer whitespace-nowrap"
+              className="cmj-btn-secondary hover:border-rose-400"
             >
-              <Trash2 className="h-3.5 w-3.5 text-rose-600" /> Papelera (30 días)
+              <Trash2 className="h-4 w-4 text-rose-600" /> Papelera (30 días)
             </button>
           )}
           {actas.length > 0 && (
             <button
               type="button"
               onClick={() => setShowPublishModal(true)}
-              className="min-h-[40px] inline-flex items-center gap-2 rounded-xl border border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 px-4 py-2 text-sm font-semibold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 cursor-pointer whitespace-nowrap"
+              className="cmj-btn-secondary border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50"
             >
               <Globe className="h-4 w-4" /> Publicar actas
             </button>
@@ -1390,7 +1390,7 @@ export function ActasModule({
             <button
               type="button"
               onClick={() => setShowCreateModal(true)}
-              className="min-h-[40px] inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 cursor-pointer whitespace-nowrap"
+              className="cmj-btn-primary"
             >
               <Plus className="h-4 w-4" /> Nueva Acta
             </button>
@@ -1421,7 +1421,7 @@ export function ActasModule({
             setYearFilter(e.target.value);
             setPage(1);
           }}
-          className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 text-xs"
+          className="cmj-input sm:w-auto"
         >
           <option value="todos">Todos los años</option>
           {availableYears.map((y) => (
@@ -1437,7 +1437,7 @@ export function ActasModule({
             setTemplateFilter(e.target.value);
             setPage(1);
           }}
-          className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 text-xs"
+          className="cmj-input sm:w-auto"
         >
           <option value="todas">Todas las plantillas</option>
           {ACTA_TEMPLATES.map((t) => (
@@ -1453,7 +1453,7 @@ export function ActasModule({
             setStatusFilter(e.target.value);
             setPage(1);
           }}
-          className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 text-xs"
+          className="cmj-input sm:w-auto"
         >
           <option value="todos">Todos los estados</option>
           {STATUS_STEPS.map((st) => (
@@ -1469,7 +1469,7 @@ export function ActasModule({
             setCommissionFilter(e.target.value);
             setPage(1);
           }}
-          className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 text-xs"
+          className="cmj-input sm:w-auto"
         >
           <option value="todas">Todas las comisiones</option>
           {commissions.map((c) => (
@@ -1485,7 +1485,7 @@ export function ActasModule({
             setPendienteFilter(e.target.value as typeof pendienteFilter);
             setPage(1);
           }}
-          className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 text-xs"
+          className="cmj-input sm:w-auto"
         >
           <option value="todas">Todas las bandejas</option>
           <option value="mi_firma">Pendientes de mi firma</option>
@@ -2004,7 +2004,7 @@ export function ActasModule({
                           )}
                         </span>
                       </div>
-                      <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                      <p className="text-sm font-semibold text-slate-900 dark:text-white break-words">
                         {a.title}
                       </p>
                     </div>
@@ -2017,7 +2017,7 @@ export function ActasModule({
                             setWorkspaceTab('editar');
                             setShowPublishModal(false);
                           }}
-                          className="min-h-[36px] inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-emerald-500 cursor-pointer whitespace-nowrap"
+                          className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-emerald-500 cursor-pointer whitespace-nowrap"
                         >
                           <Edit3 className="h-3.5 w-3.5" /> Modificar
                         </button>
@@ -2028,7 +2028,7 @@ export function ActasModule({
                         onClick={() =>
                           void handleQuickPublishToggle(a, isPub ? 'oculto' : 'publicado')
                         }
-                        className={`min-h-[36px] inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold cursor-pointer disabled:opacity-60 whitespace-nowrap ${
+                        className={`min-h-[40px] inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold cursor-pointer disabled:opacity-60 whitespace-nowrap ${
                           isPub
                             ? 'border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 hover:bg-amber-100'
                             : 'bg-emerald-700 text-white hover:bg-emerald-800'
@@ -2047,11 +2047,11 @@ export function ActasModule({
               })}
             </div>
           )}
-          <div className="flex justify-end pt-1">
+          <div className="flex justify-center pt-1">
             <button
               type="button"
               onClick={() => setShowPublishModal(false)}
-              className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-1.5 text-xs font-semibold cursor-pointer"
+              className="cmj-btn-secondary"
             >
               Cerrar
             </button>

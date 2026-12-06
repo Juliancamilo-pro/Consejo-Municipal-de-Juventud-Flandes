@@ -558,7 +558,7 @@ export function SpreadsheetsModule({
                   setCommFilter(e.target.value);
                   setPage(1);
                 }}
-                className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs"
+                className="cmj-input sm:w-auto"
               >
                 <option value="todas">Todas las comisiones</option>
                 <option value="sin_comision">Sin comisión asignada</option>
@@ -707,8 +707,8 @@ export function SpreadsheetsModule({
                 description="No hay consejeros activos que coincidan con tu búsqueda."
               />
             ) : (
-              <div className="overflow-x-auto print:overflow-visible">
-                <table className="w-full text-xs text-left border border-slate-200 dark:border-slate-800 min-w-[760px] print:min-w-0">
+              <div className="cmj-table-wrap print:overflow-visible">
+                <table className="cmj-table text-xs border border-slate-200 dark:border-slate-800 min-w-[760px] print:min-w-0">
                   <thead className="bg-slate-100 dark:bg-slate-800/80">
                     <tr>
                       <th className="p-2 border border-slate-200 dark:border-slate-700">Nombre</th>
@@ -879,8 +879,8 @@ export function SpreadsheetsModule({
                 description="Ajusta la búsqueda o el filtro de comisión para ver datos."
               />
             ) : (
-              <div className="overflow-x-auto print:overflow-visible">
-                <table className="w-full text-xs text-left border border-slate-200 dark:border-slate-800">
+              <div className="cmj-table-wrap print:overflow-visible">
+                <table className="cmj-table text-xs border border-slate-200 dark:border-slate-800">
                   <thead className="bg-slate-100 dark:bg-slate-800/80">
                     <tr>
                       {liveSourceData.columns.map((col) => (

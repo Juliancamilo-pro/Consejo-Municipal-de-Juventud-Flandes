@@ -157,33 +157,38 @@ export function ActaDocumentPreview({
 
       <div className="rounded-3xl border border-slate-200 bg-white text-slate-900 p-6 sm:p-10 space-y-6 shadow-sm">
         <div className="h-1 w-full rounded-full cmj-tricolor-hairline" aria-hidden="true" />
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b-2 border-emerald-700 pb-4">
-          <div className="flex flex-wrap items-center gap-3.5">
-            <BrandLogo variant="acta" size="md" className="ring-0 shadow-none px-0 bg-transparent" />
-            <div className="border-l border-slate-200 pl-3.5">
-              <p className="text-xs font-extrabold uppercase tracking-wider text-emerald-800">
-                Consejo Municipal de Juventudes de Flandes, Tolima
-              </p>
-              <p className="text-[11px] text-slate-600">
-                Ley Estatutaria 1622 de 2013 y Ley 1885 de 2018 · Documento Institucional
-              </p>
-            </div>
+        <header className="flex flex-col items-center text-center gap-3 border-b-2 border-emerald-700 pb-6 cmj-print-keep">
+          <BrandLogo
+            variant="acta"
+            size="lg"
+            className="ring-0 shadow-none px-0 bg-transparent mx-auto"
+          />
+          <div className="space-y-1">
+            <p className="text-xs font-extrabold uppercase tracking-wider text-emerald-800">
+              Consejo Municipal de Juventudes de Flandes, Tolima
+            </p>
+            <p className="text-[11px] text-slate-600">
+              Ley Estatutaria 1622 de 2013 y Ley 1885 de 2018 · Documento Institucional
+            </p>
           </div>
-          <div className="sm:text-right shrink-0">
-            <p className="font-mono-num text-sm font-extrabold text-slate-900">{editConsecutive}</p>
-            <p className="text-[11px] uppercase font-bold text-emerald-700">
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+            <span className="font-mono-num tabular-nums text-sm font-extrabold text-slate-900">
+              {editConsecutive}
+            </span>
+            <span className="text-slate-300">·</span>
+            <span className="text-[11px] uppercase font-bold text-emerald-700">
               Estado: {acta.status}
               {acta.isCorrection ? ' · Adenda' : ''}
               {acta.structuredData?.publishedFormatMode === 'original'
                 ? ' · Formato original'
                 : ''}
-            </p>
+            </span>
           </div>
-        </div>
+        </header>
 
-        <div className="space-y-1">
-          <h3 className="text-lg font-extrabold text-slate-900">{editTitle}</h3>
-          <p className="text-xs text-slate-600">
+        <div className="text-center space-y-1.5 cmj-print-keep">
+          <h3 className="text-xl font-extrabold text-slate-900">{editTitle}</h3>
+          <p className="text-xs text-slate-600 tabular-nums">
             Fecha: <strong>{editMeetingDate || 'Por definir'}</strong>{' '}
             {editTimeRange ? `(${editTimeRange})` : ''} · Lugar: <strong>{editLocation}</strong> ·
             Quórum: <strong>{editQuorumCount}/{editQuorumRequired}</strong>
@@ -191,11 +196,11 @@ export function ActaDocumentPreview({
         </div>
 
         {attendanceList.length > 0 && (
-          <div className="space-y-2">
+          <div className="space-y-2.5 cmj-print-keep">
             <h4 className="text-xs font-extrabold uppercase tracking-wider text-emerald-800">
               1. Verificación de Asistencia
             </h4>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {attendanceList.map(({ councilor, status }) => (
                 <div
                   key={councilor.uid}
@@ -209,11 +214,11 @@ export function ActaDocumentPreview({
                       size="xs"
                     />
                     <div className="min-w-0">
-                      <p className="font-bold truncate">{councilor.fullName}</p>
+                      <p className="font-bold break-words">{councilor.fullName}</p>
                       <p className="text-[10px] text-slate-500">{councilor.roleLabel}</p>
                     </div>
                   </div>
-                  <span className="font-semibold uppercase text-[10px] text-slate-700">
+                  <span className="font-semibold uppercase text-[10px] text-slate-700 shrink-0">
                     {status.replace('_', ' ')}
                   </span>
                 </div>
@@ -222,49 +227,51 @@ export function ActaDocumentPreview({
           </div>
         )}
 
-        <div className="space-y-4 text-xs leading-relaxed">
-          <div>
-            <h4 className="font-extrabold uppercase tracking-wider text-emerald-800 mb-1">
+        <div className="space-y-5 text-xs leading-relaxed">
+          <div className="cmj-print-keep">
+            <h4 className="font-extrabold uppercase tracking-wider text-emerald-800 mb-1.5">
               2. Orden del Día
             </h4>
-            <p className="whitespace-pre-wrap text-slate-800">{editAgenda || 'Sin registrar.'}</p>
+            <p className="whitespace-pre-wrap text-slate-800 cmj-print-prose">
+              {editAgenda || 'Sin registrar.'}
+            </p>
           </div>
           <div>
-            <h4 className="font-extrabold uppercase tracking-wider text-emerald-800 mb-1">
+            <h4 className="font-extrabold uppercase tracking-wider text-emerald-800 mb-1.5">
               3. Desarrollo
             </h4>
-            <p className="whitespace-pre-wrap text-slate-800">
+            <p className="whitespace-pre-wrap text-slate-800 cmj-print-prose">
               {editDevelopment || 'Sin registrar.'}
             </p>
           </div>
-          <div>
-            <h4 className="font-extrabold uppercase tracking-wider text-emerald-800 mb-1">
+          <div className="cmj-print-keep">
+            <h4 className="font-extrabold uppercase tracking-wider text-emerald-800 mb-1.5">
               4. Proposiciones y Decisiones
             </h4>
-            <p className="whitespace-pre-wrap text-slate-800">
+            <p className="whitespace-pre-wrap text-slate-800 cmj-print-prose">
               {editPropositions || 'Sin registrar.'}
             </p>
           </div>
-          <div>
-            <h4 className="font-extrabold uppercase tracking-wider text-emerald-800 mb-1">
+          <div className="cmj-print-keep">
+            <h4 className="font-extrabold uppercase tracking-wider text-emerald-800 mb-1.5">
               5. Compromisos
             </h4>
-            <p className="whitespace-pre-wrap text-slate-800">
+            <p className="whitespace-pre-wrap text-slate-800 cmj-print-prose">
               {editCommitmentsSummary || 'Sin registrar.'}
             </p>
           </div>
           {editClosingNotes.trim() && (
-            <div>
-              <h4 className="font-extrabold uppercase tracking-wider text-emerald-800 mb-1">
+            <div className="cmj-print-keep">
+              <h4 className="font-extrabold uppercase tracking-wider text-emerald-800 mb-1.5">
                 6. Cierre y Constancias
               </h4>
-              <p className="whitespace-pre-wrap text-slate-800">{editClosingNotes}</p>
+              <p className="whitespace-pre-wrap text-slate-800 cmj-print-prose">{editClosingNotes}</p>
             </div>
           )}
         </div>
 
         {editLinkedVoteIds.length > 0 && (
-          <div className="space-y-2">
+          <div className="space-y-2 cmj-print-keep">
             <h4 className="text-xs font-extrabold uppercase tracking-wider text-emerald-800">
               Resultados de Votaciones Vinculadas
             </h4>
@@ -284,7 +291,7 @@ export function ActaDocumentPreview({
           </div>
         )}
 
-        <div className="pt-4 border-t border-slate-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div className="pt-5 border-t border-slate-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 cmj-print-keep">
           <div className="space-y-2 flex-1">
             <p className="text-xs font-extrabold uppercase tracking-wider text-emerald-800 flex items-center gap-1.5">
               <ShieldCheck className="h-4 w-4" /> Firmas Digitales y Verificación
@@ -294,7 +301,7 @@ export function ActaDocumentPreview({
                 Pendiente de firma digital por Presidencia / Secretaría.
               </p>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 {acta.signatures.map((sig) => (
                   <div
                     key={sig.uid}
@@ -346,17 +353,19 @@ export function ActaDocumentPreview({
           )}
         </div>
 
-        <ExportSignatureBlock
-          scope={acta.commissionId ? 'commission' : 'cmj'}
-          commissionId={acta.commissionId}
-          roleTerms={roleTerms}
-          publicCouncilors={resolvedCouncilors}
-          commissions={commissions}
-          signatures={acta.signatures || []}
-          requiredSignatoryRoles={acta.requiredSignatoryRoles}
-          forceLightPaper={true}
-          title="Firmas Institucionales Autógrafas"
-        />
+        <div className="cmj-print-keep">
+          <ExportSignatureBlock
+            scope={acta.commissionId ? 'commission' : 'cmj'}
+            commissionId={acta.commissionId}
+            roleTerms={roleTerms}
+            publicCouncilors={resolvedCouncilors}
+            commissions={commissions}
+            signatures={acta.signatures || []}
+            requiredSignatoryRoles={acta.requiredSignatoryRoles}
+            forceLightPaper={true}
+            title="Firmas Institucionales Autógrafas"
+          />
+        </div>
       </div>
     </div>
   );

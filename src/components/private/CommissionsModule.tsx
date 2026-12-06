@@ -789,24 +789,34 @@ export function CommissionsModule({
         </div>
 
         {canUploadCommGallery ? (
-          <div className="space-y-3">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-w-2xl">
-              <input
-                type="text"
-                value={evidTitle}
-                onChange={(e) => setEvidTitle(e.target.value)}
-                placeholder="Título descriptivo para la evidencia (opcional)"
-                aria-label="Título para la evidencia"
-                className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-xs"
-              />
-              <input
-                type="text"
-                value={evidAltText}
-                onChange={(e) => setEvidAltText(e.target.value)}
-                placeholder="Texto alternativo / descripción accesible (alt)"
-                aria-label="Texto alternativo descriptivo"
-                className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-xs"
-              />
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-w-2xl">
+              <div>
+                <label htmlFor="comm-evid-title" className="cmj-label">
+                  Título descriptivo (opcional)
+                </label>
+                <input
+                  id="comm-evid-title"
+                  type="text"
+                  value={evidTitle}
+                  onChange={(e) => setEvidTitle(e.target.value)}
+                  placeholder="Ej: Jornada juvenil en Flandes"
+                  className="cmj-input text-xs"
+                />
+              </div>
+              <div>
+                <label htmlFor="comm-evid-alt" className="cmj-label">
+                  Texto alternativo accesible (alt)
+                </label>
+                <input
+                  id="comm-evid-alt"
+                  type="text"
+                  value={evidAltText}
+                  onChange={(e) => setEvidAltText(e.target.value)}
+                  placeholder="Descripción breve para lectores de pantalla"
+                  className="cmj-input text-xs"
+                />
+              </div>
             </div>
 
             <MediaUploader

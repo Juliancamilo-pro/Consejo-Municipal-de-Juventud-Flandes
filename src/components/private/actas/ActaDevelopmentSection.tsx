@@ -213,13 +213,13 @@ export function ActaDevelopmentSection({
   };
 
   return (
-    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-4 sm:p-5 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="cmj-section-card space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h4 className="text-xs font-extrabold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+          <h4 className="cmj-section-title">
             Sección 4 · Desarrollo Cronológico de la Sesión
           </h4>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+          <p className="cmj-section-subtitle">
             Registra intervenciones con hora exacta, orador, tipo de moción y punto del orden del día.
           </p>
         </div>
@@ -229,7 +229,7 @@ export function ActaDevelopmentSection({
             <button
               type="button"
               onClick={() => handleAddIntervention('intervencion')}
-              className="min-h-[34px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3 py-1 text-xs font-bold text-white hover:bg-emerald-800 cursor-pointer"
+              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-800 cursor-pointer"
             >
               <MessageSquarePlus className="h-3.5 w-3.5" /> Agregar intervención
             </button>
@@ -237,16 +237,16 @@ export function ActaDevelopmentSection({
           <button
             type="button"
             onClick={() => setRawMode((v) => !v)}
-            className="min-h-[34px] inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300 cursor-pointer"
+            className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 cursor-pointer"
           >
-            <FileText className="h-3 w-3" /> {rawMode ? 'Línea temporal' : 'Editor de texto completo'}
+            <FileText className="h-3.5 w-3.5" /> {rawMode ? 'Línea temporal' : 'Editor de texto completo'}
           </button>
         </div>
       </div>
 
       {/* Asistente IA integrado */}
       {editAiSections.length > 0 && (
-        <div className="rounded-xl border border-purple-200 dark:border-purple-900/60 bg-purple-50/70 dark:bg-purple-950/20 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-purple-900 dark:text-purple-200">
+        <div className="rounded-xl border border-purple-200 dark:border-purple-900/60 bg-purple-50/70 dark:bg-purple-950/20 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-purple-900 dark:text-purple-200">
           <div className="flex items-center gap-2">
             <AlertTriangle className="h-4 w-4 text-purple-700 dark:text-purple-300 shrink-0" />
             <span>
@@ -257,7 +257,7 @@ export function ActaDevelopmentSection({
             <button
               type="button"
               onClick={onClearAiBadge}
-              className="text-[11px] font-bold underline cursor-pointer"
+              className="text-xs font-bold underline cursor-pointer"
             >
               Marcar verificado
             </button>
@@ -266,7 +266,7 @@ export function ActaDevelopmentSection({
       )}
 
       {!locked && (
-        <div className="rounded-xl border border-purple-200 dark:border-purple-900/50 bg-purple-50/40 dark:bg-purple-950/20 p-3 space-y-2.5">
+        <div className="rounded-xl border border-purple-200 dark:border-purple-900/50 bg-purple-50/40 dark:bg-purple-950/20 p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
               <Bot className="h-4 w-4 text-purple-700 dark:text-purple-300" />
@@ -274,13 +274,16 @@ export function ActaDevelopmentSection({
             </span>
             <span className="text-[11px] text-slate-500">Borrador editable bajo control del secretario</span>
           </div>
-          <textarea
-            rows={2}
-            value={aiNotes}
-            onChange={(e) => onAiNotesChange(e.target.value)}
-            placeholder="Apuntes rápidos de secretaría para que la IA redacte o resuma la sesión..."
-            className="w-full rounded-xl border border-purple-200 dark:border-purple-800 bg-white dark:bg-slate-950 px-3 py-2 text-xs"
-          />
+          <div>
+            <label className="cmj-label">Apuntes rápidos de secretaría</label>
+            <textarea
+              rows={3}
+              value={aiNotes}
+              onChange={(e) => onAiNotesChange(e.target.value)}
+              placeholder="Apuntes rápidos de secretaría para que la IA redacte o resuma la sesión..."
+              className="cmj-textarea min-h-[100px] border-purple-200 dark:border-purple-800 bg-white dark:bg-slate-950"
+            />
+          </div>
           <div className="flex flex-wrap gap-2">
             {(
               [
@@ -295,7 +298,7 @@ export function ActaDevelopmentSection({
                 type="button"
                 disabled={Boolean(generatingAi)}
                 onClick={() => onRunAiMode(btn.id)}
-                className="min-h-[34px] inline-flex items-center gap-1.5 rounded-xl bg-purple-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-purple-800 disabled:opacity-60 cursor-pointer"
+                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-purple-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-purple-800 disabled:opacity-60 cursor-pointer"
               >
                 <Sparkles className="h-3.5 w-3.5" />
                 {generatingAi === btn.id ? 'Procesando...' : btn.label}
@@ -306,55 +309,64 @@ export function ActaDevelopmentSection({
       )}
 
       {dictationNotice && (
-        <p className="text-[11px] text-amber-700 dark:text-amber-300">{dictationNotice}</p>
+        <p className="text-xs text-amber-700 dark:text-amber-300">{dictationNotice}</p>
       )}
 
       {/* Filtros de línea de tiempo */}
       {!rawMode && interventions.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2">
-          <input
-            type="text"
-            value={filterSpeaker}
-            onChange={(e) => setFilterSpeaker(e.target.value)}
-            placeholder="Filtrar por orador..."
-            className="min-h-[34px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1 text-xs"
-          />
-          <select
-            aria-label="Filtrar por tipo de intervención"
-            value={filterType}
-            onChange={(e) => setFilterType(e.target.value as typeof filterType)}
-            className="min-h-[34px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1 text-xs"
-          >
-            <option value="todos">Todos los tipos ({interventions.length})</option>
-            {Object.entries(INTERVENTION_TYPE_META).map(([k, meta]) => (
-              <option key={k} value={k}>
-                {meta.label}
-              </option>
-            ))}
-          </select>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label className="cmj-label">Filtrar por orador</label>
+            <input
+              type="text"
+              value={filterSpeaker}
+              onChange={(e) => setFilterSpeaker(e.target.value)}
+              placeholder="Nombre del orador..."
+              className="cmj-input"
+            />
+          </div>
+          <div>
+            <label className="cmj-label">Filtrar por tipo de registro</label>
+            <select
+              aria-label="Filtrar por tipo de intervención"
+              value={filterType}
+              onChange={(e) => setFilterType(e.target.value as typeof filterType)}
+              className="cmj-input"
+            >
+              <option value="todos">Todos los tipos ({interventions.length})</option>
+              {Object.entries(INTERVENTION_TYPE_META).map(([k, meta]) => (
+                <option key={k} value={k}>
+                  {meta.label}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
       )}
 
       {rawMode ? (
-        <textarea
-          rows={9}
-          disabled={locked}
-          value={editDevelopment}
-          onChange={(e) => onDevelopmentChange(e.target.value)}
-          placeholder="Redacta aquí el desarrollo cronológico de la sesión..."
-          className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5 text-xs leading-relaxed disabled:opacity-60"
-        />
+        <div>
+          <label className="cmj-label">Desarrollo cronológico completo</label>
+          <textarea
+            rows={9}
+            disabled={locked}
+            value={editDevelopment}
+            onChange={(e) => onDevelopmentChange(e.target.value)}
+            placeholder="Redacta aquí el desarrollo cronológico de la sesión..."
+            className="cmj-textarea min-h-[220px]"
+          />
+        </div>
       ) : (
         <div className="space-y-4">
           {filteredInterventions.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-5 text-center space-y-2">
+            <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-6 text-center space-y-3">
               <p className="text-xs text-slate-500">
                 {editDevelopment.trim()
                   ? 'Este acta tiene desarrollo en texto narrativo. Puedes editarlo en "Editor de texto completo" o agregar intervenciones cronológicas aquí.'
                   : 'Aún no hay intervenciones registradas en la línea de tiempo.'}
               </p>
               {editDevelopment.trim() && (
-                <p className="text-[11px] text-slate-600 dark:text-slate-300 whitespace-pre-wrap text-left bg-slate-50 dark:bg-slate-950 p-3 rounded-xl border border-slate-200 dark:border-slate-800 max-h-40 overflow-y-auto">
+                <p className="text-xs text-slate-600 dark:text-slate-300 whitespace-pre-wrap text-left bg-slate-50 dark:bg-slate-950 p-4 rounded-xl border border-slate-200 dark:border-slate-800 max-h-44 overflow-y-auto leading-relaxed">
                   {editDevelopment}
                 </p>
               )}
@@ -362,134 +374,149 @@ export function ActaDevelopmentSection({
                 <button
                   type="button"
                   onClick={() => handleAddIntervention('intervencion')}
-                  className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-1.5 text-xs font-bold text-white hover:bg-emerald-800 cursor-pointer"
+                  className="cmj-btn-primary"
                 >
-                  <MessageSquarePlus className="h-3.5 w-3.5" /> Registrar primera intervención
+                  <MessageSquarePlus className="h-4 w-4" /> Registrar primera intervención
                 </button>
               )}
             </div>
           ) : (
-            <div className="relative pl-5 space-y-3 before:content-[''] before:absolute before:left-[9px] before:top-3 before:bottom-3 before:w-0.5 before:bg-slate-200 dark:before:bg-slate-800">
+            <div className="relative pl-6 space-y-4 before:content-[''] before:absolute before:left-[9px] before:top-4 before:bottom-4 before:w-0.5 before:bg-slate-200 dark:before:bg-slate-800">
               {filteredInterventions.map((item) => {
                 const tMeta = INTERVENTION_TYPE_META[item.type] || INTERVENTION_TYPE_META.intervencion;
                 const isDictating = dictatingId === item.id;
                 return (
                   <div
                     key={item.id}
-                    className="relative rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/50 p-3 space-y-2.5"
+                    className="relative rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/50 p-4 space-y-4"
                   >
                     <span
-                      className={`absolute -left-5 top-4 h-3 w-3 rounded-full ring-4 ring-white dark:ring-slate-900 ${tMeta.dotCls}`}
+                      className={`absolute -left-6 top-5 h-3 w-3 rounded-full ring-4 ring-white dark:ring-slate-900 ${tMeta.dotCls}`}
                     />
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-                      <div className="flex items-center gap-1.5">
-                        <Clock className="h-3.5 w-3.5 text-slate-400 shrink-0" />
-                        <input
-                          type="time"
-                          disabled={locked}
-                          value={item.timestamp}
-                          onChange={(e) =>
-                            handleUpdateIntervention(item.id, { timestamp: e.target.value })
-                          }
-                          className="w-full min-h-[34px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-mono-num"
-                        />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
+                      <div>
+                        <label className="cmj-label">Hora</label>
+                        <div className="relative">
+                          <Clock className="h-4 w-4 text-slate-400 pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2" />
+                          <input
+                            type="time"
+                            disabled={locked}
+                            value={item.timestamp}
+                            onChange={(e) =>
+                              handleUpdateIntervention(item.id, { timestamp: e.target.value })
+                            }
+                            className="cmj-input cmj-input-with-icon font-mono-num"
+                          />
+                        </div>
                       </div>
 
-                      <select
-                        disabled={locked}
-                        aria-label="Tipo de registro"
-                        value={item.type}
-                        onChange={(e) =>
-                          handleUpdateIntervention(item.id, {
-                            type: e.target.value as ActaIntervention['type'],
-                          })
-                        }
-                        className={`min-h-[34px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs font-bold ${tMeta.textCls}`}
-                      >
-                        {Object.entries(INTERVENTION_TYPE_META).map(([k, meta]) => (
-                          <option key={k} value={k}>
-                            {meta.label}
-                          </option>
-                        ))}
-                      </select>
-
-                      <select
-                        disabled={locked}
-                        aria-label="Orador"
-                        value={item.speakerUid || '__custom__'}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          if (val === '__custom__') {
-                            handleUpdateIntervention(item.id, {
-                              speakerUid: '',
-                              speakerRole: 'Invitado / Otro',
-                            });
-                          } else {
-                            const c = activeCouncilors.find((x) => x.uid === val);
-                            if (c) {
-                              handleUpdateIntervention(item.id, {
-                                speakerUid: c.uid,
-                                speakerName: c.fullName,
-                                speakerRole: c.roleLabel,
-                              });
-                            }
-                          }
-                        }}
-                        className="min-h-[34px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs font-semibold"
-                      >
-                        {activeCouncilors.map((c) => (
-                          <option key={c.uid} value={c.uid}>
-                            {c.fullName} ({c.roleLabel})
-                          </option>
-                        ))}
-                        <option value="__custom__">Otro orador / Invitado...</option>
-                      </select>
-
-                      <div className="flex items-center gap-1">
+                      <div>
+                        <label className="cmj-label">Tipo de registro</label>
                         <select
                           disabled={locked}
-                          aria-label="Punto del orden del día"
-                          value={item.agendaLabel || ''}
+                          aria-label="Tipo de registro"
+                          value={item.type}
                           onChange={(e) =>
-                            handleUpdateIntervention(item.id, { agendaLabel: e.target.value })
+                            handleUpdateIntervention(item.id, {
+                              type: e.target.value as ActaIntervention['type'],
+                            })
                           }
-                          className="flex-1 min-h-[34px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs truncate"
+                          className={`cmj-input font-bold ${tMeta.textCls}`}
                         >
-                          <option value="">Punto general</option>
-                          {agendaItems.map((ag, idx) => (
-                            <option key={ag.id} value={ag.topic}>
-                              {idx + 1}. {ag.topic.slice(0, 40)}
+                          {Object.entries(INTERVENTION_TYPE_META).map(([k, meta]) => (
+                            <option key={k} value={k}>
+                              {meta.label}
                             </option>
                           ))}
                         </select>
-                        {!locked && (
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveIntervention(item.id)}
-                            aria-label="Eliminar intervención"
-                            className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer shrink-0"
+                      </div>
+
+                      <div>
+                        <label className="cmj-label">Orador</label>
+                        <select
+                          disabled={locked}
+                          aria-label="Orador"
+                          value={item.speakerUid || '__custom__'}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (val === '__custom__') {
+                              handleUpdateIntervention(item.id, {
+                                speakerUid: '',
+                                speakerRole: 'Invitado / Otro',
+                              });
+                            } else {
+                              const c = activeCouncilors.find((x) => x.uid === val);
+                              if (c) {
+                                handleUpdateIntervention(item.id, {
+                                  speakerUid: c.uid,
+                                  speakerName: c.fullName,
+                                  speakerRole: c.roleLabel,
+                                });
+                              }
+                            }
+                          }}
+                          className="cmj-input font-semibold"
+                        >
+                          {activeCouncilors.map((c) => (
+                            <option key={c.uid} value={c.uid}>
+                              {c.fullName} ({c.roleLabel})
+                            </option>
+                          ))}
+                          <option value="__custom__">Otro orador / Invitado...</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="cmj-label">Punto del orden del día</label>
+                        <div className="flex items-center gap-2">
+                          <select
+                            disabled={locked}
+                            aria-label="Punto del orden del día"
+                            value={item.agendaLabel || ''}
+                            onChange={(e) =>
+                              handleUpdateIntervention(item.id, { agendaLabel: e.target.value })
+                            }
+                            className="cmj-input flex-1"
                           >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        )}
+                            <option value="">Punto general</option>
+                            {agendaItems.map((ag, idx) => (
+                              <option key={ag.id} value={ag.topic}>
+                                {idx + 1}. {ag.topic.slice(0, 48)}
+                              </option>
+                            ))}
+                          </select>
+                          {!locked && (
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveIntervention(item.id)}
+                              aria-label="Eliminar intervención"
+                              className="h-11 w-11 inline-flex items-center justify-center rounded-xl border border-rose-200 dark:border-rose-900 bg-white dark:bg-slate-900 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer shrink-0"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </div>
 
                     {!item.speakerUid && (
-                      <input
-                        type="text"
-                        disabled={locked}
-                        value={item.speakerName}
-                        onChange={(e) =>
-                          handleUpdateIntervention(item.id, { speakerName: e.target.value })
-                        }
-                        placeholder="Nombre del orador o invitado..."
-                        className="w-full min-h-[34px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs"
-                      />
+                      <div>
+                        <label className="cmj-label">Nombre del orador o invitado</label>
+                        <input
+                          type="text"
+                          disabled={locked}
+                          value={item.speakerName}
+                          onChange={(e) =>
+                            handleUpdateIntervention(item.id, { speakerName: e.target.value })
+                          }
+                          placeholder="Nombre completo del orador o invitado..."
+                          className="cmj-input"
+                        />
+                      </div>
                     )}
 
                     {!locked && (
-                      <div className="flex flex-wrap items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
                           onClick={() =>
@@ -497,9 +524,9 @@ export function ActaDevelopmentSection({
                               content: `${item.content} **texto destacado**`.trim(),
                             })
                           }
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-0.5 text-[11px] font-semibold cursor-pointer"
+                          className="min-h-[34px] inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs font-semibold cursor-pointer"
                         >
-                          <Bold className="h-3 w-3" /> Negrita
+                          <Bold className="h-3.5 w-3.5" /> Negrita
                         </button>
                         <button
                           type="button"
@@ -510,9 +537,9 @@ export function ActaDevelopmentSection({
                                 : '- Punto clave: ',
                             })
                           }
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-0.5 text-[11px] font-semibold cursor-pointer"
+                          className="min-h-[34px] inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs font-semibold cursor-pointer"
                         >
-                          <List className="h-3 w-3" /> Lista
+                          <List className="h-3.5 w-3.5" /> Lista
                         </button>
                         <select
                           aria-label="Mencionar consejero"
@@ -523,7 +550,7 @@ export function ActaDevelopmentSection({
                               content: `${item.content} @${e.target.value}`.trim(),
                             });
                           }}
-                          className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-0.5 text-[11px]"
+                          className="min-h-[34px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs"
                         >
                           <option value="">@ Mencionar consejero...</option>
                           {activeCouncilors.map((c) => (
@@ -535,7 +562,7 @@ export function ActaDevelopmentSection({
                         <button
                           type="button"
                           onClick={() => toggleVoiceDictation(item)}
-                          className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-semibold cursor-pointer ${
+                          className={`min-h-[34px] inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold cursor-pointer ${
                             isDictating
                               ? 'border-rose-500 bg-rose-600 text-white'
                               : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200'
@@ -543,27 +570,30 @@ export function ActaDevelopmentSection({
                         >
                           {isDictating ? (
                             <>
-                              <MicOff className="h-3 w-3" /> Detener voz
+                              <MicOff className="h-3.5 w-3.5" /> Detener voz
                             </>
                           ) : (
                             <>
-                              <Mic className="h-3 w-3" /> Dictar por voz
+                              <Mic className="h-3.5 w-3.5" /> Dictar por voz
                             </>
                           )}
                         </button>
                       </div>
                     )}
 
-                    <textarea
-                      rows={3}
-                      disabled={locked}
-                      value={item.content}
-                      onChange={(e) =>
-                        handleUpdateIntervention(item.id, { content: e.target.value })
-                      }
-                      placeholder="Resumen claro y fiel de la intervención, moción o decisión..."
-                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs leading-relaxed"
-                    />
+                    <div>
+                      <label className="cmj-label">Contenido de la intervención</label>
+                      <textarea
+                        rows={4}
+                        disabled={locked}
+                        value={item.content}
+                        onChange={(e) =>
+                          handleUpdateIntervention(item.id, { content: e.target.value })
+                        }
+                        placeholder="Resumen claro y fiel de la intervención, moción o decisión..."
+                        className="cmj-textarea"
+                      />
+                    </div>
                   </div>
                 );
               })}

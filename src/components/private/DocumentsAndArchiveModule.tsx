@@ -873,7 +873,7 @@ export function DocumentsAndArchiveModule({
                 setCategoryFilter(e.target.value);
                 setPage(1);
               }}
-              className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
+              className="cmj-input text-xs sm:w-auto"
             >
               <option value="todas">Todas las categorías</option>
               {DOCUMENT_CATEGORIES.map((c) => (
@@ -889,7 +889,7 @@ export function DocumentsAndArchiveModule({
                 setCommissionFilter(e.target.value);
                 setPage(1);
               }}
-              className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
+              className="cmj-input text-xs sm:w-auto"
             >
               <option value="todas">Todas las comisiones</option>
               {commissions.map((c) => (
@@ -1320,7 +1320,7 @@ export function DocumentsAndArchiveModule({
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-1.5 shrink-0 pl-7 xl:pl-0">
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0 pt-1 xl:pt-0">
                       <button
                         type="button"
                         onClick={() => handleOpenPreview(d)}
@@ -1494,100 +1494,132 @@ export function DocumentsAndArchiveModule({
         onClose={() => setEditingDoc(null)}
       >
         {editingDoc && (
-          <form onSubmit={handleSaveDocEdit} className="space-y-3 text-xs">
-            <input
-              type="text"
-              required
-              value={editForm.title}
-              onChange={(e) => setEditForm((p) => ({ ...p, title: e.target.value }))}
-              placeholder="Título"
-              className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5"
-            />
-            <textarea
-              rows={2}
-              value={editForm.description}
-              onChange={(e) => setEditForm((p) => ({ ...p, description: e.target.value }))}
-              placeholder="Descripción"
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5"
-            />
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <form onSubmit={handleSaveDocEdit} className="space-y-4 text-xs">
+            <div>
+              <label htmlFor="doc-edit-title" className="cmj-label">Título del documento *</label>
               <input
+                id="doc-edit-title"
                 type="text"
-                value={editForm.folder}
-                onChange={(e) => setEditForm((p) => ({ ...p, folder: e.target.value }))}
-                placeholder="Carpeta"
-                className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5"
-              />
-              <select
-                value={editForm.category}
-                onChange={(e) => setEditForm((p) => ({ ...p, category: e.target.value }))}
-                className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5"
-              >
-                {DOCUMENT_CATEGORIES.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-              <input
-                type="text"
-                value={editForm.version}
-                onChange={(e) => setEditForm((p) => ({ ...p, version: e.target.value }))}
-                placeholder="v1.0"
-                className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 font-mono-num"
+                required
+                value={editForm.title}
+                onChange={(e) => setEditForm((p) => ({ ...p, title: e.target.value }))}
+                placeholder="Título"
+                className="cmj-input"
               />
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <select
-                value={editForm.accessScope}
-                onChange={(e) =>
-                  setEditForm((p) => ({
-                    ...p,
-                    accessScope: e.target.value as DocumentAccessScope,
-                  }))
-                }
-                className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5"
-              >
-                {(Object.keys(ACCESS_SCOPE_META) as DocumentAccessScope[]).map((sc) => (
-                  <option key={sc} value={sc}>
-                    {ACCESS_SCOPE_META[sc].label}
-                  </option>
-                ))}
-              </select>
-              <select
-                value={editForm.commissionId}
-                onChange={(e) => setEditForm((p) => ({ ...p, commissionId: e.target.value }))}
-                className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5"
-              >
-                <option value="">General</option>
-                {commissions.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
+            <div>
+              <label htmlFor="doc-edit-desc" className="cmj-label">Descripción</label>
+              <textarea
+                id="doc-edit-desc"
+                rows={2}
+                value={editForm.description}
+                onChange={(e) => setEditForm((p) => ({ ...p, description: e.target.value }))}
+                placeholder="Descripción o resumen ejecutivo"
+                className="cmj-textarea min-h-[92px] text-xs"
+              />
             </div>
-            <input
-              type="text"
-              value={editForm.tagsText}
-              onChange={(e) => setEditForm((p) => ({ ...p, tagsText: e.target.value }))}
-              placeholder="Etiquetas separadas por coma (ej: presupuesto, ley1622)"
-              className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5"
-            />
-            <div className="flex justify-end gap-2 pt-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+              <div>
+                <label htmlFor="doc-edit-folder" className="cmj-label">Carpeta</label>
+                <input
+                  id="doc-edit-folder"
+                  type="text"
+                  value={editForm.folder}
+                  onChange={(e) => setEditForm((p) => ({ ...p, folder: e.target.value }))}
+                  placeholder="Carpeta"
+                  className="cmj-input text-xs"
+                />
+              </div>
+              <div>
+                <label htmlFor="doc-edit-category" className="cmj-label">Categoría</label>
+                <select
+                  id="doc-edit-category"
+                  value={editForm.category}
+                  onChange={(e) => setEditForm((p) => ({ ...p, category: e.target.value }))}
+                  className="cmj-input text-xs"
+                >
+                  {DOCUMENT_CATEGORIES.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="doc-edit-version" className="cmj-label">Versión</label>
+                <input
+                  id="doc-edit-version"
+                  type="text"
+                  value={editForm.version}
+                  onChange={(e) => setEditForm((p) => ({ ...p, version: e.target.value }))}
+                  placeholder="v1.0"
+                  className="cmj-input text-xs font-mono-num"
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div>
+                <label htmlFor="doc-edit-scope" className="cmj-label">Alcance de acceso</label>
+                <select
+                  id="doc-edit-scope"
+                  value={editForm.accessScope}
+                  onChange={(e) =>
+                    setEditForm((p) => ({
+                      ...p,
+                      accessScope: e.target.value as DocumentAccessScope,
+                    }))
+                  }
+                  className="cmj-input text-xs"
+                >
+                  {(Object.keys(ACCESS_SCOPE_META) as DocumentAccessScope[]).map((sc) => (
+                    <option key={sc} value={sc}>
+                      {ACCESS_SCOPE_META[sc].label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="doc-edit-comm" className="cmj-label">Comisión responsable</label>
+                <select
+                  id="doc-edit-comm"
+                  value={editForm.commissionId}
+                  onChange={(e) => setEditForm((p) => ({ ...p, commissionId: e.target.value }))}
+                  className="cmj-input text-xs"
+                >
+                  <option value="">General</option>
+                  {commissions.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div>
+              <label htmlFor="doc-edit-tags" className="cmj-label">Etiquetas (separadas por coma)</label>
+              <input
+                id="doc-edit-tags"
+                type="text"
+                value={editForm.tagsText}
+                onChange={(e) => setEditForm((p) => ({ ...p, tagsText: e.target.value }))}
+                placeholder="Ej: presupuesto, ley1622"
+                className="cmj-input text-xs"
+              />
+            </div>
+            <div className="flex justify-end gap-2.5 pt-2">
               <button
                 type="button"
                 onClick={() => setEditingDoc(null)}
-                className="min-h-[36px] rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-1.5 font-semibold cursor-pointer"
+                className="cmj-btn-secondary"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
                 disabled={savingEdit}
-                className="min-h-[36px] inline-flex items-center gap-1 rounded-xl bg-emerald-700 text-white px-4 py-1.5 font-semibold cursor-pointer disabled:opacity-60"
+                className="cmj-btn-primary"
               >
-                <Check className="h-3.5 w-3.5" /> {savingEdit ? 'Guardando...' : 'Guardar'}
+                <Check className="h-3.5 w-3.5" /> {savingEdit ? 'Guardando...' : 'Guardar cambios'}
               </button>
             </div>
           </form>

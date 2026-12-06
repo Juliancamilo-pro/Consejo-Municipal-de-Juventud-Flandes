@@ -467,13 +467,13 @@ export function ThemeSettingsSubtab({
             </div>
 
             <div className="relative min-w-[220px] flex-1 max-w-xs">
-              <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="search"
                 value={themeSearch}
                 onChange={(e) => setThemeSearch(e.target.value)}
                 placeholder="Buscar fecha o tema..."
-                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 pl-8 pr-3 py-1.5 text-xs"
+                className="cmj-input cmj-input-with-icon"
               />
             </div>
           </div>
@@ -657,16 +657,16 @@ export function ThemeSettingsSubtab({
 
         <form
           onSubmit={handleCreateSchedule}
-          className="grid grid-cols-1 md:grid-cols-6 gap-3 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 bg-slate-50/70 dark:bg-slate-950/50"
+          className="grid grid-cols-1 md:grid-cols-6 gap-4 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 bg-slate-50/70 dark:bg-slate-950/50"
         >
           <div className="md:col-span-2">
-            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+            <label className="cmj-label">
               Tema a programar
             </label>
             <select
               value={schedThemeId}
               onChange={(e) => setSchedThemeId(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
+              className="cmj-input"
             >
               <optgroup label="Temas incorporados">
                 {FESTIVE_THEMES.map((t) => (
@@ -687,7 +687,7 @@ export function ThemeSettingsSubtab({
             </select>
           </div>
           <div>
-            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+            <label className="cmj-label">
               Fecha inicial
             </label>
             <input
@@ -695,11 +695,11 @@ export function ThemeSettingsSubtab({
               required
               value={schedStartDate}
               onChange={(e) => setSchedStartDate(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
+              className="cmj-input"
             />
           </div>
           <div>
-            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+            <label className="cmj-label">
               Fecha final
             </label>
             <input
@@ -707,11 +707,11 @@ export function ThemeSettingsSubtab({
               required
               value={schedEndDate}
               onChange={(e) => setSchedEndDate(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
+              className="cmj-input"
             />
           </div>
           <div>
-            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+            <label className="cmj-label">
               Prioridad (1-999)
             </label>
             <input
@@ -720,33 +720,39 @@ export function ThemeSettingsSubtab({
               max={999}
               value={schedPriority}
               onChange={(e) => setSchedPriority(Number(e.target.value) || 100)}
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-mono-num"
+              className="cmj-input font-mono-num"
             />
           </div>
           <div className="flex items-end">
             <button
               type="submit"
               disabled={savingSchedule}
-              className="min-h-[40px] w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-[var(--cmj-accent)] px-3 py-2 text-xs font-semibold text-[var(--cmj-accent-contrast)] hover:opacity-95 cursor-pointer disabled:opacity-60"
+              className="min-h-[44px] w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-[var(--cmj-accent)] px-3 py-2 text-xs font-semibold text-[var(--cmj-accent-contrast)] hover:opacity-95 cursor-pointer disabled:opacity-60"
             >
-              <Plus className="h-3.5 w-3.5" />
+              <Plus className="h-4 w-4" />
               {savingSchedule ? 'Guardando...' : 'Programar'}
             </button>
           </div>
-          <input
-            type="text"
-            value={schedBannerOverride}
-            onChange={(e) => setSchedBannerOverride(e.target.value)}
-            placeholder="Texto opcional para la franja del banner en este rango..."
-            className="md:col-span-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
-          />
-          <input
-            type="text"
-            value={schedGreetingOverride}
-            onChange={(e) => setSchedGreetingOverride(e.target.value)}
-            placeholder="Saludo o mensaje corto opcional sobre la portada..."
-            className="md:col-span-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
-          />
+          <div className="md:col-span-3">
+            <label className="cmj-label">Franja superior opcional (banner)</label>
+            <input
+              type="text"
+              value={schedBannerOverride}
+              onChange={(e) => setSchedBannerOverride(e.target.value)}
+              placeholder="Texto opcional para la franja del banner en este rango..."
+              className="cmj-input"
+            />
+          </div>
+          <div className="md:col-span-3">
+            <label className="cmj-label">Saludo sobre portada (opcional)</label>
+            <input
+              type="text"
+              value={schedGreetingOverride}
+              onChange={(e) => setSchedGreetingOverride(e.target.value)}
+              placeholder="Saludo o mensaje corto opcional sobre la portada..."
+              className="cmj-input"
+            />
+          </div>
         </form>
 
         <div className="space-y-2">
@@ -837,7 +843,7 @@ export function ThemeSettingsSubtab({
                 className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs bg-slate-50/60 dark:bg-slate-950/40"
               >
                 <div className="min-w-0">
-                  <p className="font-semibold text-slate-800 dark:text-slate-100 truncate">
+                  <p className="font-semibold text-slate-800 dark:text-slate-100 leading-snug">
                     {ev.emoji} {ev.eventLabel}
                   </p>
                   <p className="text-[11px] font-mono-num text-slate-500 dark:text-slate-400">
@@ -889,41 +895,53 @@ export function ThemeSettingsSubtab({
           </span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <input
-            type="text"
-            required
-            value={customName}
-            onChange={(e) => setCustomName(e.target.value)}
-            placeholder="Nombre del tema (ej. Festival del Río Flandes)"
-            className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-xs"
-          />
-          <input
-            type="text"
-            value={customSubtitle}
-            onChange={(e) => setCustomSubtitle(e.target.value)}
-            placeholder="Subtítulo descriptivo"
-            className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-xs"
-          />
-          <input
-            type="text"
-            value={customGreeting}
-            onChange={(e) => setCustomGreeting(e.target.value)}
-            placeholder="Saludo sobre la portada (opcional)"
-            className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-xs"
-          />
-          <input
-            type="text"
-            value={customRibbonText}
-            onChange={(e) => setCustomRibbonText(e.target.value)}
-            placeholder="Texto para el banner superior (opcional)"
-            className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-xs"
-          />
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label className="cmj-label">Nombre del tema *</label>
+            <input
+              type="text"
+              required
+              value={customName}
+              onChange={(e) => setCustomName(e.target.value)}
+              placeholder="Ej. Festival del Río Flandes"
+              className="cmj-input"
+            />
+          </div>
+          <div>
+            <label className="cmj-label">Subtítulo descriptivo</label>
+            <input
+              type="text"
+              value={customSubtitle}
+              onChange={(e) => setCustomSubtitle(e.target.value)}
+              placeholder="Subtítulo descriptivo"
+              className="cmj-input"
+            />
+          </div>
+          <div>
+            <label className="cmj-label">Saludo sobre la portada (opcional)</label>
+            <input
+              type="text"
+              value={customGreeting}
+              onChange={(e) => setCustomGreeting(e.target.value)}
+              placeholder="Saludo sobre la portada (opcional)"
+              className="cmj-input"
+            />
+          </div>
+          <div>
+            <label className="cmj-label">Texto banner superior (opcional)</label>
+            <input
+              type="text"
+              value={customRibbonText}
+              onChange={(e) => setCustomRibbonText(e.target.value)}
+              placeholder="Texto para el banner superior (opcional)"
+              className="cmj-input"
+            />
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-          <label className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs">
-            <span className="font-medium text-slate-700 dark:text-slate-300">Color primario</span>
+        <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-4 items-end">
+          <label className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 min-h-[44px] text-xs">
+            <span className="font-semibold text-slate-700 dark:text-slate-300">Color primario</span>
             <input
               type="color"
               value={customPrimaryColor}
@@ -931,8 +949,8 @@ export function ThemeSettingsSubtab({
               className="h-7 w-10 rounded border-0 bg-transparent cursor-pointer"
             />
           </label>
-          <label className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs">
-            <span className="font-medium text-slate-700 dark:text-slate-300">Secundario</span>
+          <label className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 min-h-[44px] text-xs">
+            <span className="font-semibold text-slate-700 dark:text-slate-300">Secundario</span>
             <input
               type="color"
               value={customSecondaryColor}
@@ -940,8 +958,8 @@ export function ThemeSettingsSubtab({
               className="h-7 w-10 rounded border-0 bg-transparent cursor-pointer"
             />
           </label>
-          <label className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs">
-            <span className="font-medium text-slate-700 dark:text-slate-300">Acento botones</span>
+          <label className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 min-h-[44px] text-xs">
+            <span className="font-semibold text-slate-700 dark:text-slate-300">Acento botones</span>
             <input
               type="color"
               value={customAccentColor}
@@ -949,30 +967,36 @@ export function ThemeSettingsSubtab({
               className="h-7 w-10 rounded border-0 bg-transparent cursor-pointer"
             />
           </label>
-          <select
-            value={customPatternId}
-            onChange={(e) => setCustomPatternId(e.target.value as ThemePatternId)}
-            aria-label="Patrón de fondo"
-            className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
-          >
-            {PATTERN_OPTIONS.map((p) => (
-              <option key={p.value} value={p.value}>
-                {p.label}
-              </option>
-            ))}
-          </select>
-          <select
-            value={customAmbientEffect}
-            onChange={(e) => setCustomAmbientEffect(e.target.value as ThemeAmbientEffect)}
-            aria-label="Efecto ambiental"
-            className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
-          >
-            {AMBIENT_OPTIONS.map((a) => (
-              <option key={a.value} value={a.value}>
-                {a.label}
-              </option>
-            ))}
-          </select>
+          <div>
+            <label className="cmj-label">Patrón de fondo</label>
+            <select
+              value={customPatternId}
+              onChange={(e) => setCustomPatternId(e.target.value as ThemePatternId)}
+              aria-label="Patrón de fondo"
+              className="cmj-input"
+            >
+              {PATTERN_OPTIONS.map((p) => (
+                <option key={p.value} value={p.value}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="cmj-label">Efecto ambiental</label>
+            <select
+              value={customAmbientEffect}
+              onChange={(e) => setCustomAmbientEffect(e.target.value as ThemeAmbientEffect)}
+              aria-label="Efecto ambiental"
+              className="cmj-input"
+            >
+              {AMBIENT_OPTIONS.map((a) => (
+                <option key={a.value} value={a.value}>
+                  {a.label}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
 
         <MediaUploader

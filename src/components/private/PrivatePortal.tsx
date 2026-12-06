@@ -1137,7 +1137,7 @@ export function PrivatePortal({
           />
 
           <main
-            className={`flex-1 min-w-0 overflow-x-clip max-w-7xl w-full mx-auto ${
+            className={`flex-1 min-w-0 overflow-x-clip max-w-[1360px] w-full mx-auto ${
               activeModule === 'chat'
                 ? 'p-2 sm:p-4 lg:p-5 pb-20 lg:pb-5'
                 : 'p-4 sm:p-6 lg:p-8 pb-24 lg:pb-8'

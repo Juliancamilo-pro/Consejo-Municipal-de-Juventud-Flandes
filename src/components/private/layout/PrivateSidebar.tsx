@@ -78,7 +78,7 @@ function GroupedNavList({
                         onSelectModule(item.id);
                         onPick?.();
                       }}
-                      className={`relative w-full min-h-[38px] flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                      className={`relative w-full min-h-[42px] flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold transition-colors cursor-pointer text-left ${
                         active
                           ? 'text-[var(--cmj-accent-contrast)]'
                           : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70'
@@ -92,9 +92,9 @@ function GroupedNavList({
                         />
                       )}
                       <span className="relative z-10 flex items-center justify-between gap-2 w-full min-w-0">
-                        <span className="flex items-center gap-2.5 min-w-0">
-                          {item.icon}
-                          <span className="truncate">{item.label}</span>
+                        <span className="flex items-center gap-2.5 min-w-0 leading-snug">
+                          <span className="shrink-0">{item.icon}</span>
+                          <span>{item.label}</span>
                         </span>
                         {item.id === 'permisos' && pendingApprovalsForMe > 0 && (
                           <span
@@ -174,15 +174,15 @@ export function PrivateSidebar({
 
   return (
     <>
-      <aside className="hidden lg:flex w-64 shrink-0 flex-col border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-4 no-print sticky top-0 h-screen">
+      <aside className="hidden lg:flex w-[268px] shrink-0 flex-col border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-4 no-print sticky top-0 h-screen">
         <div className="flex items-center gap-3 px-2 pb-4 border-b border-slate-100 dark:border-slate-800">
-          <BrandLogo size="sm" />
+          <BrandLogo variant="portal" size="sm" />
           <div className="min-w-0">
-            <p className="text-sm font-extrabold truncate text-slate-900 dark:text-white">
+            <p className="text-sm font-extrabold text-slate-900 dark:text-white leading-tight">
               CMJ Flandes
             </p>
             <p
-              className={`text-[11px] font-semibold truncate ${
+              className={`text-[11px] font-semibold mt-0.5 leading-snug ${
                 roleLabel === 'Consejero Departamental'
                   ? 'text-amber-700 dark:text-amber-400'
                   : 'text-[var(--cmj-accent)]'
@@ -253,7 +253,7 @@ export function PrivateSidebar({
           >
             <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
               <div className="flex items-center gap-2.5">
-                <BrandLogo size="sm" />
+                <BrandLogo variant="portal" size="sm" />
                 <span className="font-extrabold text-sm text-slate-900 dark:text-white">
                   Portal Privado CMJ
                 </span>

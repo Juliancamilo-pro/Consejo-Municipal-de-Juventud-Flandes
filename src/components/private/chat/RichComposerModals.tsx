@@ -84,7 +84,7 @@ export function PollComposerModal({
           </div>
         )}
         <div>
-          <label className="flex items-center gap-1.5 text-xs font-bold mb-1">
+          <label className="cmj-label flex items-center gap-1.5">
             <BarChart3 className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />
             Pregunta *
           </label>
@@ -95,14 +95,14 @@ export function PollComposerModal({
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
             placeholder="Ej: ¿Qué día realizamos la mesa juvenil?"
-            className="w-full rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-600"
+            className="cmj-input text-xs"
           />
         </div>
 
-        <div className="space-y-2">
-          <label className="block text-xs font-bold">Opciones (mín. 2, máx. 8)</label>
+        <div className="space-y-2.5">
+          <label className="cmj-label mb-0">Opciones (mín. 2, máx. 8)</label>
           {options.map((opt, idx) => (
-            <div key={idx} className="flex items-center gap-1.5">
+            <div key={idx} className="flex items-center gap-2">
               <input
                 type="text"
                 maxLength={120}
@@ -113,16 +113,16 @@ export function PollComposerModal({
                   setOptions(next);
                 }}
                 placeholder={`Opción ${idx + 1}`}
-                className="flex-1 rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                className="cmj-input flex-1 text-xs"
               />
               {options.length > 2 && (
                 <button
                   type="button"
                   onClick={() => setOptions((prev) => prev.filter((_, i) => i !== idx))}
                   aria-label="Eliminar opción"
-                  className="h-9 w-9 rounded-xl border border-[var(--cmj-border)] hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-500 flex items-center justify-center cursor-pointer"
+                  className="h-11 w-11 shrink-0 rounded-xl border border-[var(--cmj-border)] hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-500 flex items-center justify-center cursor-pointer"
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
+                  <Trash2 className="h-4 w-4" />
                 </button>
               )}
             </div>
@@ -149,18 +149,18 @@ export function PollComposerModal({
           Permitir elegir varias opciones
         </label>
 
-        <div className="flex justify-end gap-2 pt-2">
+        <div className="flex justify-end gap-2.5 pt-2">
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[40px] px-4 rounded-xl border border-[var(--cmj-border)] text-xs font-semibold cursor-pointer"
+            className="cmj-btn-secondary"
           >
             Cancelar
           </button>
           <button
             type="submit"
             disabled={submitting}
-            className="min-h-[40px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+            className="cmj-btn-primary"
           >
             {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             Publicar encuesta
@@ -274,7 +274,7 @@ export function LocationComposerModal({
         </button>
 
         <div>
-          <label className="flex items-center gap-1.5 text-xs font-bold mb-1">
+          <label className="cmj-label flex items-center gap-1.5">
             <MapPin className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />
             Nombre del lugar *
           </label>
@@ -285,59 +285,59 @@ export function LocationComposerModal({
             value={label}
             onChange={(e) => setLabel(e.target.value)}
             placeholder="Ej: Casa de la Juventud / Alcaldía"
-            className="w-full rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-600"
+            className="cmj-input text-xs"
           />
         </div>
 
         <div>
-          <label className="block text-xs font-bold mb-1">Dirección o referencia (opcional)</label>
+          <label className="cmj-label">Dirección o referencia (opcional)</label>
           <input
             type="text"
             maxLength={220}
             value={address}
             onChange={(e) => setAddress(e.target.value)}
             placeholder="Ej: Cra. 8 # 10-24, Flandes"
-            className="w-full rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-600"
+            className="cmj-input text-xs"
           />
         </div>
 
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="block text-[11px] font-bold mb-1">Latitud</label>
+            <label className="cmj-label">Latitud</label>
             <input
               type="number"
               step="any"
               required
               value={lat}
               onChange={(e) => setLat(e.target.value)}
-              className="w-full rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] px-3 py-2 text-xs font-mono-num"
+              className="cmj-input text-xs font-mono-num"
             />
           </div>
           <div>
-            <label className="block text-[11px] font-bold mb-1">Longitud</label>
+            <label className="cmj-label">Longitud</label>
             <input
               type="number"
               step="any"
               required
               value={lng}
               onChange={(e) => setLng(e.target.value)}
-              className="w-full rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] px-3 py-2 text-xs font-mono-num"
+              className="cmj-input text-xs font-mono-num"
             />
           </div>
         </div>
 
-        <div className="flex justify-end gap-2 pt-2">
+        <div className="flex justify-end gap-2.5 pt-2">
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[40px] px-4 rounded-xl border border-[var(--cmj-border)] text-xs font-semibold cursor-pointer"
+            className="cmj-btn-secondary"
           >
             Cancelar
           </button>
           <button
             type="submit"
             disabled={submitting}
-            className="min-h-[40px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+            className="cmj-btn-primary"
           >
             {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             Enviar ubicación
@@ -403,13 +403,13 @@ export function ContactComposerModal({
     >
       <div className="space-y-3">
         <div className="relative">
-          <Search className="h-4 w-4 text-[var(--cmj-text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="h-4 w-4 text-[var(--cmj-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Buscar consejero..."
-            className="w-full rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] pl-9 pr-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-600"
+            className="cmj-input cmj-input-with-icon text-xs"
           />
         </div>
         <div className="max-h-[52vh] overflow-y-auto space-y-1">
@@ -582,13 +582,13 @@ export function ComposerMediaPreviewModal({
         </div>
 
         <div>
-          <label className="block text-xs font-bold mb-1">Comentario o pie de archivo (opcional)</label>
+          <label className="cmj-label">Comentario o pie de archivo (opcional)</label>
           <textarea
             rows={2}
             value={caption}
             onChange={(e) => setCaption(e.target.value)}
             placeholder="Añade una nota descriptiva..."
-            className="w-full rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-600 resize-none"
+            className="cmj-textarea min-h-[88px] text-xs"
           />
         </div>
 
@@ -604,11 +604,11 @@ export function ComposerMediaPreviewModal({
           </label>
         )}
 
-        <div className="flex justify-end gap-2">
+        <div className="flex justify-end gap-2.5">
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[40px] px-4 rounded-xl border border-[var(--cmj-border)] text-xs font-semibold cursor-pointer"
+            className="cmj-btn-secondary"
           >
             Cancelar
           </button>
@@ -623,7 +623,7 @@ export function ComposerMediaPreviewModal({
               });
               onClose();
             }}
-            className="min-h-[40px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            className="cmj-btn-primary"
           >
             <Send className="h-3.5 w-3.5" />
             Subir y adjuntar

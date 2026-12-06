@@ -378,7 +378,7 @@ export function WorkPlanAndCertsModule({
                   setStatusFilter(e.target.value as 'all' | 'planeado' | 'ejecucion' | 'completado');
                   setPage(1);
                 }}
-                className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs"
+                className="cmj-input sm:w-auto text-xs"
               >
                 <option value="all">Todos los estados</option>
                 <option value="planeado">Planeado</option>
@@ -392,7 +392,7 @@ export function WorkPlanAndCertsModule({
                   setCommissionFilter(e.target.value);
                   setPage(1);
                 }}
-                className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs"
+                className="cmj-input sm:w-auto text-xs"
               >
                 <option value="all">Todas las comisiones</option>
                 {commissions.map((c) => (

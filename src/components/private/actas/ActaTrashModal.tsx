@@ -146,7 +146,7 @@ export function ActaTrashModal({
                           Por {a.deletedByName || 'Usuario'} ({formatBogotaDateTime(a.deletedAt || '')})
                         </span>
                       </div>
-                      <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                      <p className="text-sm font-bold text-slate-900 dark:text-white break-words">
                         {a.title}
                       </p>
                       {a.deleteReason && (
@@ -161,7 +161,7 @@ export function ActaTrashModal({
                         type="button"
                         disabled={busyId === a.id}
                         onClick={() => void handleRestore(a)}
-                        className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3.5 py-1.5 text-xs font-bold text-white disabled:opacity-50 cursor-pointer"
+                        className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3.5 py-2 text-xs font-bold text-white disabled:opacity-50 cursor-pointer"
                       >
                         <RotateCcw className="h-3.5 w-3.5" />
                         Restaurar
@@ -173,7 +173,7 @@ export function ActaTrashModal({
                           setPermanentTargetId(isConfirmingPerm ? null : a.id);
                           setPermanentConfirmText('');
                         }}
-                        className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/30 px-3 py-1.5 text-xs font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-100 cursor-pointer"
+                        className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/30 px-3.5 py-2 text-xs font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-100 cursor-pointer"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                         Eliminar definitivo
@@ -182,9 +182,9 @@ export function ActaTrashModal({
                   </div>
 
                   {isConfirmingPerm && (
-                    <div className="rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50/70 dark:bg-rose-950/30 p-3 flex flex-col sm:flex-row sm:items-center gap-2">
-                      <p className="text-[11px] font-semibold text-rose-800 dark:text-rose-200 flex items-center gap-1.5 flex-1">
-                        <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                    <div className="rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50/70 dark:bg-rose-950/30 p-3.5 flex flex-col sm:flex-row sm:items-center gap-3">
+                      <p className="text-xs font-semibold text-rose-800 dark:text-rose-200 flex items-center gap-1.5 flex-1">
+                        <AlertTriangle className="h-4 w-4 shrink-0" />
                         Escribe BORRAR para destruir definitivamente {a.consecutive} (irreversible):
                       </p>
                       <div className="flex items-center gap-2">
@@ -193,7 +193,7 @@ export function ActaTrashModal({
                           value={permanentConfirmText}
                           onChange={(e) => setPermanentConfirmText(e.target.value)}
                           placeholder="BORRAR"
-                          className="w-28 min-h-[34px] rounded-lg border border-rose-300 dark:border-rose-700 bg-white dark:bg-slate-950 px-2.5 py-1 text-xs font-mono-num"
+                          className="w-32 min-h-[44px] rounded-xl border border-rose-300 dark:border-rose-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs font-mono-num"
                         />
                         <button
                           type="button"
@@ -202,7 +202,7 @@ export function ActaTrashModal({
                             permanentConfirmText.trim().toUpperCase() !== 'BORRAR'
                           }
                           onClick={() => void handlePermanentDelete(a)}
-                          className="min-h-[34px] rounded-lg bg-rose-700 hover:bg-rose-800 px-3 py-1 text-xs font-bold text-white disabled:opacity-50 cursor-pointer"
+                          className="cmj-btn-danger"
                         >
                           Confirmar
                         </button>
@@ -215,11 +215,11 @@ export function ActaTrashModal({
           </div>
         )}
 
-        <div className="flex justify-end pt-1">
+        <div className="flex justify-center pt-1">
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-1.5 text-xs font-semibold cursor-pointer"
+            className="cmj-btn-secondary"
           >
             Cerrar
           </button>

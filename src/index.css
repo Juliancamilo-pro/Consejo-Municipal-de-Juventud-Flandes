@@ -4,60 +4,84 @@
 @layer base {
   :root {
     --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-    --font-body: 'DM Sans', system-ui, -apple-system, sans-serif;
+    --font-body: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+    /* Escala de espaciado base (4px) */
+    --space-1: 0.25rem;
+    --space-2: 0.5rem;
+    --space-3: 0.75rem;
+    --space-4: 1rem;
+    --space-6: 1.5rem;
+    --space-8: 2rem;
+    --space-12: 3rem;
+
+    /* Escala tipográfica cohesiva */
+    --text-page: clamp(1.75rem, 2.2vw, 2rem);
+    --text-section: clamp(1.125rem, 1.4vw, 1.375rem);
+    --text-body: 0.9375rem;
+    --text-secondary: 0.875rem;
 
     /* Tokens institucionales CMJ Flandes · Puerta de Oro del Tolima */
     --cmj-bg: #f8fafc;
     --cmj-surface: #ffffff;
     --cmj-surface-muted: #f1f5f9;
-    --cmj-border: #e2e8f0;
+    --cmj-border: #cbd5e1;
+    --cmj-border-soft: #e2e8f0;
     --cmj-text: #0f172a;
     --cmj-text-muted: #475569;
     --cmj-accent: #047857;
     --cmj-accent-strong: #065f46;
     --cmj-accent-contrast: #ffffff;
     --cmj-secondary: #d97706;
+    --cmj-danger: #be123c;
+    --cmj-danger-strong: #9f1239;
     --cmj-maroon: #7f1d1d;
     --cmj-hero-bg: #064e3b;
     --cmj-banner-bg: #065f46;
     --cmj-banner-text: #ffffff;
-    --cmj-ring: rgba(4, 120, 87, 0.25);
+    --cmj-ring: rgba(4, 120, 87, 0.22);
+    --cmj-ring-danger: rgba(190, 18, 60, 0.22);
     --cmj-co-yellow: #fcd116;
     --cmj-co-blue: #003893;
     --cmj-co-red: #ce1126;
     --cmj-tolima: #d97706;
-    --cmj-radius-card: 1.25rem;
-    --cmj-radius-control: 0.75rem;
-    --cmj-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 6px 20px -8px rgba(15, 23, 42, 0.08);
+    --cmj-radius-card: 1rem;
+    --cmj-radius-control: 0.5rem;
+    --cmj-shadow-card: 0 1px 3px rgba(15, 23, 42, 0.05), 0 8px 24px -10px rgba(15, 23, 42, 0.08);
   }
 
   .dark {
     --cmj-bg: #070b14;
     --cmj-surface: #0f172a;
     --cmj-surface-muted: #1e293b;
-    --cmj-border: #1e293b;
+    --cmj-border: #334155;
+    --cmj-border-soft: #1e293b;
     --cmj-text: #f8fafc;
-    --cmj-text-muted: #94a3b8;
+    --cmj-text-muted: #cbd5e1;
     --cmj-accent: #10b981;
     --cmj-accent-strong: #059669;
     --cmj-accent-contrast: #022c22;
     --cmj-secondary: #f59e0b;
+    --cmj-danger: #e11d48;
+    --cmj-danger-strong: #be123c;
     --cmj-maroon: #fda4af;
     --cmj-hero-bg: #022c22;
     --cmj-banner-bg: #064e3b;
     --cmj-banner-text: #ecfdf5;
     --cmj-ring: rgba(16, 185, 129, 0.28);
+    --cmj-ring-danger: rgba(244, 63, 94, 0.28);
     --cmj-co-yellow: #facc15;
     --cmj-co-blue: #2563eb;
     --cmj-co-red: #ef4444;
     --cmj-tolima: #f59e0b;
-    --cmj-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.25), 0 8px 24px -10px rgba(0, 0, 0, 0.5);
+    --cmj-shadow-card: 0 1px 3px rgba(0, 0, 0, 0.35), 0 10px 28px -12px rgba(0, 0, 0, 0.6);
   }
 
   html {
     scroll-behavior: smooth;
     font-family: var(--font-body);
+    line-height: 1.5;
     -webkit-tap-highlight-color: transparent;
     overflow-x: clip;
   }
@@ -66,6 +90,8 @@
     overflow-x: clip;
     background-color: var(--cmj-bg);
     color: var(--cmj-text);
+    font-size: var(--text-body);
+    line-height: 1.5;
     transition: background-color 180ms cubic-bezier(0.16, 1, 0.3, 1), color 150ms cubic-bezier(0.16, 1, 0.3, 1);
   }
 
@@ -132,11 +158,60 @@
   animation: cmj-typing-dot 1.2s infinite ease-in-out;
 }
 
+.cmj-container {
+  width: 100%;
+  max-width: 1360px;
+  margin-inline: auto;
+  padding-inline: var(--space-4);
+}
+
+@media (min-width: 640px) {
+  .cmj-container {
+    padding-inline: var(--space-6);
+  }
+}
+
+@media (min-width: 1024px) {
+  .cmj-container {
+    padding-inline: var(--space-8);
+  }
+}
+
 .cmj-card {
   background-color: var(--cmj-surface);
-  border: 1px solid var(--cmj-border);
+  border: 1px solid var(--cmj-border-soft);
   border-radius: var(--cmj-radius-card);
   box-shadow: var(--cmj-shadow-card);
+}
+
+.cmj-section-card {
+  background-color: var(--cmj-surface);
+  border: 1px solid var(--cmj-border-soft);
+  border-radius: var(--cmj-radius-card);
+  box-shadow: var(--cmj-shadow-card);
+  padding: var(--space-6);
+}
+
+.cmj-section-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 1.25rem;
+}
+
+.cmj-section-title {
+  font-family: var(--font-display);
+  font-size: 1rem;
+  font-weight: 800;
+  line-height: 1.35;
+  color: var(--cmj-accent);
+  letter-spacing: 0.01em;
+}
+
+.cmj-section-subtitle {
+  font-size: var(--text-secondary);
+  color: var(--cmj-text-muted);
+  line-height: 1.5;
+  margin-top: 0.25rem;
 }
 
 .cmj-tricolor-hairline {
@@ -152,37 +227,39 @@
 }
 
 .cmj-glass {
-  background: rgba(255, 255, 255, 0.78);
+  background: rgba(255, 255, 255, 0.86);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
 }
 
 .dark .cmj-glass {
-  background: rgba(9, 13, 22, 0.8);
+  background: rgba(9, 13, 22, 0.86);
 }
 
 .cmj-btn-primary {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.45rem;
-  min-height: 2.5rem;
-  padding: 0.5rem 1rem;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0.625rem 1.25rem;
   border-radius: var(--cmj-radius-control);
   background-color: var(--cmj-accent);
   color: var(--cmj-accent-contrast, #ffffff);
-  font-size: 0.75rem;
-  font-weight: 600;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  line-height: 1.2;
   transition: background-color 150ms ease, transform 150ms ease, box-shadow 150ms ease;
   cursor: pointer;
 }
 
 .cmj-btn-primary:hover:not(:disabled) {
   background-color: var(--cmj-accent-strong);
+  box-shadow: 0 4px 12px -4px var(--cmj-ring);
 }
 
 .cmj-btn-primary:disabled {
-  opacity: 0.6;
+  opacity: 0.55;
   cursor: not-allowed;
 }
 
@@ -190,79 +267,244 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.45rem;
-  min-height: 2.5rem;
-  padding: 0.5rem 1rem;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0.625rem 1.125rem;
   border-radius: var(--cmj-radius-control);
   border: 1px solid var(--cmj-border);
   background-color: var(--cmj-surface);
   color: var(--cmj-text);
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   font-weight: 600;
+  line-height: 1.2;
   transition: background-color 150ms ease, border-color 150ms ease;
   cursor: pointer;
 }
 
 .cmj-btn-secondary:hover:not(:disabled) {
   background-color: var(--cmj-surface-muted);
+  border-color: var(--cmj-accent);
+}
+
+.cmj-btn-secondary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.cmj-btn-danger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0.625rem 1.125rem;
+  border-radius: var(--cmj-radius-control);
+  background-color: var(--cmj-danger);
+  color: #ffffff;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  line-height: 1.2;
+  transition: background-color 150ms ease;
+  cursor: pointer;
+}
+
+.cmj-btn-danger:hover:not(:disabled) {
+  background-color: var(--cmj-danger-strong);
+}
+
+.cmj-btn-danger:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.cmj-label {
+  display: block;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--cmj-text-muted);
+  margin-bottom: 0.5rem;
 }
 
 .cmj-input {
   width: 100%;
-  min-height: 2.5rem;
+  min-height: 2.75rem;
   border-radius: var(--cmj-radius-control);
   border: 1px solid var(--cmj-border);
   background-color: var(--cmj-surface);
   color: var(--cmj-text);
-  padding: 0.5rem 0.85rem;
+  padding: 0.6875rem 0.875rem;
   font-size: 0.875rem;
-  transition: border-color 150ms ease, box-shadow 150ms ease;
+  line-height: 1.4;
+  transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+}
+
+.cmj-input::placeholder {
+  color: #94a3b8;
+}
+
+.cmj-input:hover:not(:disabled) {
+  border-color: #94a3b8;
+}
+
+.dark .cmj-input:hover:not(:disabled) {
+  border-color: #64748b;
 }
 
 .cmj-input:focus {
   border-color: var(--cmj-accent);
+  box-shadow: 0 0 0 3px var(--cmj-ring);
   outline: none;
+}
+
+.cmj-input:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.cmj-input[aria-invalid="true"],
+.cmj-input-error {
+  border-color: var(--cmj-danger);
+  box-shadow: 0 0 0 3px var(--cmj-ring-danger);
+}
+
+.cmj-input-with-icon {
+  padding-left: 2.625rem !important;
+}
+
+.cmj-textarea {
+  width: 100%;
+  min-height: 7.5rem;
+  resize: vertical;
+  border-radius: var(--cmj-radius-control);
+  border: 1px solid var(--cmj-border);
+  background-color: var(--cmj-surface);
+  color: var(--cmj-text);
+  padding: 0.75rem 0.875rem;
+  font-size: 0.875rem;
+  line-height: 1.55;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.cmj-textarea::placeholder {
+  color: #94a3b8;
+}
+
+.cmj-textarea:hover:not(:disabled) {
+  border-color: #94a3b8;
+}
+
+.cmj-textarea:focus {
+  border-color: var(--cmj-accent);
+  box-shadow: 0 0 0 3px var(--cmj-ring);
+  outline: none;
+}
+
+.cmj-textarea:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.cmj-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border-radius: var(--cmj-radius-card);
+  border: 1px solid var(--cmj-border-soft);
+  background-color: var(--cmj-surface);
+}
+
+.cmj-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.cmj-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  padding: 0.875rem 1rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--cmj-text-muted);
+  background-color: var(--cmj-surface-muted);
+  border-bottom: 1px solid var(--cmj-border-soft);
+}
+
+.cmj-table tbody tr {
+  border-bottom: 1px solid var(--cmj-border-soft);
+  transition: background-color 120ms ease;
+}
+
+.cmj-table tbody tr:nth-child(even) {
+  background-color: rgba(241, 245, 249, 0.45);
+}
+
+.dark .cmj-table tbody tr:nth-child(even) {
+  background-color: rgba(30, 41, 59, 0.35);
+}
+
+.cmj-table tbody tr:hover {
+  background-color: rgba(4, 120, 87, 0.06);
+}
+
+.cmj-table tbody td {
+  padding: 0.875rem 1rem;
+  font-size: 0.8125rem;
+  vertical-align: middle;
 }
 
 .cmj-badge {
   display: inline-flex;
   align-items: center;
-  gap: 0.25rem;
+  gap: 0.3rem;
   border-radius: 0.5rem;
-  padding: 0.15rem 0.5rem;
-  font-size: 0.6875rem;
+  padding: 0.2rem 0.6rem;
+  font-size: 0.75rem;
   font-weight: 600;
-  line-height: 1.25;
+  line-height: 1.3;
 }
 
 .cmj-badge-success {
-  background-color: rgba(16, 185, 129, 0.12);
+  background-color: rgba(16, 185, 129, 0.14);
   color: #065f46;
 }
 
 .dark .cmj-badge-success {
-  background-color: rgba(16, 185, 129, 0.18);
+  background-color: rgba(16, 185, 129, 0.2);
   color: #6ee7b7;
 }
 
 .cmj-badge-warning {
-  background-color: rgba(245, 158, 11, 0.14);
+  background-color: rgba(245, 158, 11, 0.16);
   color: #92400e;
 }
 
 .dark .cmj-badge-warning {
-  background-color: rgba(245, 158, 11, 0.2);
+  background-color: rgba(245, 158, 11, 0.22);
   color: #fcd34d;
 }
 
 .cmj-badge-danger {
-  background-color: rgba(244, 63, 94, 0.12);
+  background-color: rgba(244, 63, 94, 0.14);
   color: #9f1239;
 }
 
 .dark .cmj-badge-danger {
-  background-color: rgba(244, 63, 94, 0.2);
+  background-color: rgba(244, 63, 94, 0.22);
   color: #fda4af;
+}
+
+.cmj-badge-info {
+  background-color: rgba(14, 165, 233, 0.14);
+  color: #075985;
+}
+
+.dark .cmj-badge-info {
+  background-color: rgba(14, 165, 233, 0.22);
+  color: #7dd3fc;
 }
 
 /* Custom subtle scrollbars */
@@ -345,10 +587,15 @@
   }
 }
 
-/* Print support for official letter templates, actas, sessions, votes, and spreadsheets */
+/* Impresión oficial para Actas, Certificados, Oficios y Tablas CMJ */
 @page {
   size: letter;
   margin: 2.5cm;
+  @bottom-center {
+    content: "Consejo Municipal de Juventudes de Flandes, Tolima · Página " counter(page) " de " counter(pages);
+    font-size: 8.5pt;
+    color: #334155;
+  }
 }
 
 @media print {
@@ -364,9 +611,9 @@
   html,
   body {
     background: #ffffff !important;
-    color: #0f172a !important;
+    color: #000000 !important;
     font-size: 10.5pt !important;
-    line-height: 1.45 !important;
+    line-height: 1.5 !important;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
@@ -374,13 +621,32 @@
   main,
   section,
   article,
-  .cmj-card {
+  .cmj-card,
+  .cmj-section-card {
     background: #ffffff !important;
-    color: #0f172a !important;
+    color: #000000 !important;
     box-shadow: none !important;
     margin: 0 !important;
     max-width: none !important;
     width: 100% !important;
+  }
+
+  .acta-document-sheet {
+    border: none !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  .cmj-print-prose {
+    text-align: justify !important;
+    line-height: 1.55 !important;
+    color: #000000 !important;
+  }
+
+  .cmj-print-logo {
+    max-height: 80px !important;
+    object-fit: contain !important;
   }
 
   .overflow-x-auto,
@@ -416,8 +682,6 @@
   h4 {
     break-after: avoid !important;
     page-break-after: avoid !important;
-    color: #0f172a !important;
+    color: #000000 !important;
   }
 }
-
-

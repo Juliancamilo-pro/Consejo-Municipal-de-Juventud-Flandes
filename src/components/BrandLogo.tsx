@@ -97,14 +97,14 @@ export function BrandLogo({
 
   const actaSizeCls =
     size === 'sm'
-      ? 'h-9 w-28 sm:w-32 rounded-xl px-2 py-1'
+      ? 'h-9 w-auto max-w-[136px] rounded-xl px-2 py-1'
       : size === 'lg'
-      ? 'h-14 w-44 sm:w-52 rounded-2xl px-2.5 py-1.5'
+      ? 'h-14 w-auto max-w-[220px] rounded-xl px-3 py-1.5'
       : size === 'xl'
-      ? 'h-20 w-60 rounded-2xl px-3 py-1.5'
+      ? 'h-20 max-h-[80px] w-auto max-w-[260px] rounded-2xl px-3 py-1.5'
       : size === 'hero'
-      ? 'h-24 w-72 sm:h-28 sm:w-84 rounded-2xl px-4 py-2.5'
-      : 'h-10 w-32 sm:w-40 rounded-xl px-2 py-1';
+      ? 'h-20 sm:h-24 w-auto max-w-[300px] rounded-2xl px-4 py-2'
+      : 'h-11 w-auto max-w-[168px] rounded-xl px-2.5 py-1';
 
   if (failed || !effectiveSrc) {
     return (
@@ -120,14 +120,14 @@ export function BrandLogo({
   if (variant === 'acta') {
     return (
       <div
-        className={`${actaSizeCls} shrink-0 overflow-hidden bg-white ring-1 ring-emerald-900/12 dark:ring-white/20 shadow-xs flex items-center justify-center ${className}`}
+        className={`${actaSizeCls} shrink-0 overflow-hidden bg-white ring-1 ring-emerald-900/12 dark:ring-white/20 shadow-xs inline-flex items-center justify-center ${className}`}
       >
         <img
           src={effectiveSrc}
           alt="Logo oficial Consejo de Juventudes Flandes, Tolima"
           onError={() => setFailed(true)}
           referrerPolicy="no-referrer"
-          className="h-full w-full object-contain object-center select-none"
+          className="h-full max-h-[80px] w-auto max-w-full object-contain object-center select-none cmj-print-logo"
         />
       </div>
     );

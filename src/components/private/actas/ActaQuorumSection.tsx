@@ -503,13 +503,13 @@ export function ActaQuorumSection({
   const ringOffset = ringCirc - (snapshot.attendancePct / 100) * ringCirc;
 
   return (
-    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-4 sm:p-5 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="cmj-section-card space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h4 className="text-xs font-extrabold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+          <h4 className="cmj-section-title">
             Sección 2 · Verificación de Quórum y Asistencia
           </h4>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+          <p className="cmj-section-subtitle tabular-nums">
             {snapshot.summaryText} · Quórum reglamentario según Ley 1622 y Ley 1885
           </p>
         </div>
@@ -520,7 +520,7 @@ export function ActaQuorumSection({
               type="button"
               disabled={syncingSession}
               onClick={() => void handleSyncFromLinkedSession()}
-              className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 px-3 py-1.5 text-xs font-semibold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 cursor-pointer disabled:opacity-50"
+              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 px-3.5 py-2 text-xs font-semibold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 cursor-pointer disabled:opacity-50"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${syncingSession ? 'animate-spin' : ''}`} />
               Sincronizar desde sesión
@@ -530,7 +530,7 @@ export function ActaQuorumSection({
             <button
               type="button"
               onClick={() => setShowSessionPicker((v) => !v)}
-              className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-emerald-600 cursor-pointer"
+              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-emerald-600 cursor-pointer"
             >
               <Link2 className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />
               {linkedSession ? 'Cambiar sesión vinculada' : 'Vincular sesión'}
@@ -540,7 +540,7 @@ export function ActaQuorumSection({
             <button
               type="button"
               onClick={() => setShowManualForm((v) => !v)}
-              className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3 py-1.5 text-xs font-bold text-white cursor-pointer"
+              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3.5 py-2 text-xs font-bold text-white cursor-pointer"
             >
               <Plus className="h-3.5 w-3.5" /> Agregar asistente
             </button>
@@ -550,7 +550,7 @@ export function ActaQuorumSection({
 
       {/* Aviso explícito cuando la asistencia está bloqueada */}
       {locked && (
-        <div className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/25 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+        <div className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/25 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
           <div className="flex items-start gap-2.5 text-amber-950 dark:text-amber-100">
             <Lock className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
             <div>
@@ -580,7 +580,7 @@ export function ActaQuorumSection({
                   setReopening(false);
                 }
               }}
-              className="min-h-[36px] shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 px-3.5 py-1.5 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+              className="min-h-[40px] shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 px-3.5 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
             >
               <Unlock className="h-3.5 w-3.5" />
               {reopening ? 'Reabriendo...' : 'Reabrir a revisión'}
@@ -590,39 +590,9 @@ export function ActaQuorumSection({
       )}
 
       {/* KPI Cards + Donut */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3 flex items-center justify-between gap-3">
-          <div>
-            <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-              Asistentes válidos
-            </p>
-            <div className="flex items-center gap-1.5 mt-1">
-              <input
-                type="number"
-                min={0}
-                disabled={locked}
-                aria-label="Asistentes válidos"
-                value={Number.isFinite(editQuorumCount) ? editQuorumCount : 0}
-                onChange={(e) => onQuorumCountChange(Math.max(0, Number(e.target.value) || 0))}
-                className="w-14 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-sm font-extrabold font-mono-num text-slate-900 dark:text-white"
-              />
-              <span className="text-xs text-slate-500">de</span>
-              <input
-                type="number"
-                min={0}
-                disabled={locked}
-                aria-label="Quórum requerido"
-                value={Number.isFinite(editQuorumRequired) ? editQuorumRequired : 0}
-                onChange={(e) => onQuorumRequiredChange(Math.max(0, Number(e.target.value) || 0))}
-                className="w-14 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-sm font-extrabold font-mono-num text-slate-900 dark:text-white"
-              />
-            </div>
-            <p className="text-[10px] text-slate-500 mt-1 font-mono-num tabular-nums">
-              {snapshot.validAttendees} de {snapshot.totalMembers} integrantes · {snapshot.guestCount}{' '}
-              invitado(s)
-            </p>
-          </div>
-          <svg viewBox="0 0 56 56" className="h-14 w-14 shrink-0" aria-hidden="true">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 items-stretch">
+        <div className="h-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-4 flex flex-col justify-between items-center text-center gap-2.5">
+          <svg viewBox="0 0 56 56" className="h-16 w-16 shrink-0" aria-hidden="true">
             <circle
               cx="28"
               cy="28"
@@ -660,27 +630,55 @@ export function ActaQuorumSection({
               {snapshot.attendancePct}%
             </text>
           </svg>
+          <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+            Asistentes válidos
+          </p>
+          <div className="flex items-center justify-center gap-2">
+            <input
+              type="number"
+              min={0}
+              disabled={locked}
+              aria-label="Asistentes válidos"
+              value={Number.isFinite(editQuorumCount) ? editQuorumCount : 0}
+              onChange={(e) => onQuorumCountChange(Math.max(0, Number(e.target.value) || 0))}
+              className="w-[72px] min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-2 text-center text-sm font-extrabold font-mono-num tabular-nums text-slate-900 dark:text-white"
+            />
+            <span className="text-xs font-bold text-slate-500">de</span>
+            <input
+              type="number"
+              min={0}
+              disabled={locked}
+              aria-label="Quórum requerido"
+              value={Number.isFinite(editQuorumRequired) ? editQuorumRequired : 0}
+              onChange={(e) => onQuorumRequiredChange(Math.max(0, Number(e.target.value) || 0))}
+              className="w-[72px] min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-2 text-center text-sm font-extrabold font-mono-num tabular-nums text-slate-900 dark:text-white"
+            />
+          </div>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono-num tabular-nums">
+            {snapshot.validAttendees} de {snapshot.totalMembers} integrantes · {snapshot.guestCount}{' '}
+            invitado(s)
+          </p>
         </div>
 
         <div
-          className={`rounded-xl border p-3 flex flex-col justify-between ${
+          className={`h-full rounded-xl border p-4 flex flex-col justify-between items-center text-center gap-2.5 ${
             snapshot.deliberativeMet
               ? 'border-emerald-200 dark:border-emerald-900 bg-emerald-50/60 dark:bg-emerald-950/25'
               : 'border-amber-200 dark:border-amber-900 bg-amber-50/50 dark:bg-amber-950/20'
           }`}
         >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+          <div className="flex items-center justify-center gap-2">
+            {snapshot.deliberativeMet ? (
+              <CheckCircle2 className="h-5 w-5 text-emerald-700 dark:text-emerald-400 shrink-0" />
+            ) : (
+              <AlertTriangle className="h-5 w-5 text-amber-600 dark:text-amber-400 shrink-0" />
+            )}
+            <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
               Quórum deliberatorio (1/3)
             </span>
-            {snapshot.deliberativeMet ? (
-              <CheckCircle2 className="h-4 w-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
-            ) : (
-              <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0" />
-            )}
           </div>
           <p
-            className={`text-sm font-extrabold mt-1 ${
+            className={`text-base font-extrabold ${
               snapshot.deliberativeMet
                 ? 'text-emerald-800 dark:text-emerald-300'
                 : 'text-amber-800 dark:text-amber-300'
@@ -688,30 +686,30 @@ export function ActaQuorumSection({
           >
             {snapshot.deliberativeMet ? 'Alcanzado' : 'No alcanzado'}
           </p>
-          <p className="text-[10px] text-slate-500 dark:text-slate-400">
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">
             Permite instalar sesión y debatir
           </p>
         </div>
 
         <div
-          className={`rounded-xl border p-3 flex flex-col justify-between ${
+          className={`h-full rounded-xl border p-4 flex flex-col justify-between items-center text-center gap-2.5 ${
             snapshot.decisoryMet
               ? 'border-emerald-200 dark:border-emerald-900 bg-emerald-50/60 dark:bg-emerald-950/25'
               : 'border-rose-200 dark:border-rose-900 bg-rose-50/50 dark:bg-rose-950/20'
           }`}
         >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+          <div className="flex items-center justify-center gap-2">
+            {snapshot.decisoryMet ? (
+              <CheckCircle2 className="h-5 w-5 text-emerald-700 dark:text-emerald-400 shrink-0" />
+            ) : (
+              <AlertTriangle className="h-5 w-5 text-rose-600 dark:text-rose-400 shrink-0" />
+            )}
+            <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
               Quórum decisorio
             </span>
-            {snapshot.decisoryMet ? (
-              <CheckCircle2 className="h-4 w-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
-            ) : (
-              <AlertTriangle className="h-4 w-4 text-rose-600 dark:text-rose-400 shrink-0" />
-            )}
           </div>
           <p
-            className={`text-sm font-extrabold mt-1 ${
+            className={`text-base font-extrabold ${
               snapshot.decisoryMet
                 ? 'text-emerald-800 dark:text-emerald-300'
                 : 'text-rose-800 dark:text-rose-300'
@@ -719,24 +717,24 @@ export function ActaQuorumSection({
           >
             {snapshot.decisoryMet ? 'Habilitado para votar' : 'Insuficiente para decidir'}
           </p>
-          <p className="text-[10px] text-slate-500 dark:text-slate-400 font-mono-num">
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono-num tabular-nums">
             Requiere {snapshot.quorumRequired || 1} asistentes válidos
           </p>
         </div>
 
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3 flex flex-col justify-between">
-          <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+        <div className="h-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-4 flex flex-col justify-between items-center text-center gap-2.5">
+          <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
             Excusas vs. Ausencias
           </span>
-          <div className="flex items-baseline gap-3 mt-1 font-mono-num">
-            <span className="text-sm font-extrabold text-sky-700 dark:text-sky-400">
+          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 font-mono-num tabular-nums">
+            <span className="text-sm font-extrabold text-sky-700 dark:text-sky-400 whitespace-nowrap">
               {snapshot.excusedCount} excusa(s)
             </span>
-            <span className="text-sm font-extrabold text-rose-700 dark:text-rose-400">
+            <span className="text-sm font-extrabold text-rose-700 dark:text-rose-400 whitespace-nowrap">
               {snapshot.unexcusedCount} sin excusa
             </span>
           </div>
-          <p className="text-[10px] text-slate-500 dark:text-slate-400 font-mono-num">
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono-num tabular-nums">
             {snapshot.tardeCount} tarde · {snapshot.salioAntesCount} salió antes
           </p>
         </div>
@@ -746,39 +744,48 @@ export function ActaQuorumSection({
       {showManualForm && !locked && (
         <form
           onSubmit={handleAddManualAttendee}
-          className="rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/40 dark:bg-emerald-950/20 p-3.5 space-y-3"
+          className="rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/40 dark:bg-emerald-950/20 p-5 space-y-4"
         >
           <p className="text-xs font-bold text-slate-900 dark:text-white">
             Agregar asistente o invitado(a) a esta acta
           </p>
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
-            <input
-              type="text"
-              required
-              value={manualName}
-              onChange={(e) => setManualName(e.target.value)}
-              placeholder="Nombre completo..."
-              className="sm:col-span-2 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs"
-            />
-            <input
-              type="text"
-              value={manualRole}
-              onChange={(e) => setManualRole(e.target.value)}
-              placeholder="Ej: Alcaldía / Personería / Consejero"
-              className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs"
-            />
-            <select
-              aria-label="Estado asistente manual"
-              value={manualStatus}
-              onChange={(e) => setManualStatus(e.target.value as ActaAttendanceDetailStatus)}
-              className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs"
-            >
-              {ATTENDANCE_CHIP_OPTIONS.map((opt) => (
-                <option key={opt.id} value={opt.id}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="sm:col-span-2">
+              <label className="cmj-label">Nombre completo *</label>
+              <input
+                type="text"
+                required
+                value={manualName}
+                onChange={(e) => setManualName(e.target.value)}
+                placeholder="Ej: María Fernanda Gómez..."
+                className="cmj-input"
+              />
+            </div>
+            <div>
+              <label className="cmj-label">Cargo o entidad</label>
+              <input
+                type="text"
+                value={manualRole}
+                onChange={(e) => setManualRole(e.target.value)}
+                placeholder="Ej: Alcaldía / Personería"
+                className="cmj-input"
+              />
+            </div>
+            <div>
+              <label className="cmj-label">Estado de asistencia</label>
+              <select
+                aria-label="Estado asistente manual"
+                value={manualStatus}
+                onChange={(e) => setManualStatus(e.target.value as ActaAttendanceDetailStatus)}
+                className="cmj-input"
+              >
+                {ATTENDANCE_CHIP_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <label className="inline-flex items-center gap-2 text-xs text-slate-700 dark:text-slate-200 cursor-pointer">
@@ -827,13 +834,13 @@ export function ActaQuorumSection({
             )}
           </div>
           <div className="relative">
-            <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="h-4 w-4 text-slate-400 pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={sessionSearch}
               onChange={(e) => setSessionSearch(e.target.value)}
               placeholder="Buscar sesión por fecha, título o recinto..."
-              className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 pl-8 pr-3 py-1.5 text-xs"
+              className="cmj-input cmj-input-with-icon"
             />
           </div>
           {filteredSessions.length === 0 ? (
@@ -882,9 +889,9 @@ export function ActaQuorumSection({
       )}
 
       {/* Listado de consejeros con control inmediato de asistencia */}
-      <div className="space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+      <div className="space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
             <p className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
               <Users className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
               Registro nominal de consejeros ({councilorRows.length})
@@ -901,19 +908,22 @@ export function ActaQuorumSection({
               </button>
             )}
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              type="text"
-              value={councilorSearch}
-              onChange={(e) => setCouncilorSearch(e.target.value)}
-              placeholder="Filtrar consejero o curul..."
-              className="min-h-[34px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1 text-xs"
-            />
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 w-full sm:w-auto">
+            <div className="relative flex-1 sm:min-w-[260px]">
+              <Search className="h-4 w-4 text-slate-400 pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={councilorSearch}
+                onChange={(e) => setCouncilorSearch(e.target.value)}
+                placeholder="Filtrar consejero o curul..."
+                className="cmj-input cmj-input-with-icon"
+              />
+            </div>
             <select
               aria-label="Filtrar estado de asistencia"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
-              className="min-h-[34px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1 text-xs"
+              className="cmj-input sm:w-48"
             >
               <option value="todos">Todos los estados</option>
               {ATTENDANCE_CHIP_OPTIONS.map((opt) => (
@@ -931,17 +941,17 @@ export function ActaQuorumSection({
             <p>Aún no hay consejeros activos registrados en el directorio.</p>
           </div>
         ) : (
-          <div className="divide-y divide-slate-200 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-800 max-h-80 overflow-y-auto">
+          <div className="divide-y divide-slate-200 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-800 max-h-96 overflow-y-auto">
             {councilorRows.map(({ councilor, status, note, isExcluded }) => (
               <div
                 key={councilor.uid}
-                className={`p-3 flex flex-col xl:flex-row xl:items-center justify-between gap-2.5 ${
+                className={`p-3.5 flex flex-col xl:flex-row xl:items-center justify-between gap-3 ${
                   isExcluded
                     ? 'bg-slate-100/70 dark:bg-slate-900/80 opacity-65'
                     : 'bg-white dark:bg-slate-950/40'
                 }`}
               >
-                <div className="flex items-center gap-2.5 min-w-0">
+                <div className="flex items-center gap-3 min-w-0">
                   <AvatarBadge
                     name={councilor.fullName}
                     photoUrl={councilor.photoUrl}
@@ -949,18 +959,18 @@ export function ActaQuorumSection({
                     size="xs"
                   />
                   <div className="min-w-0">
-                    <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                    <p className="text-xs font-bold text-slate-900 dark:text-white break-words">
                       {councilor.fullName}
                       {isExcluded ? ' (Excluido del acta)' : ''}
                     </p>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 break-words">
                       {councilor.roleLabel}
                       {councilor.affiliationName ? ` · ${councilor.affiliationName}` : ''}
                     </p>
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-2">
                   {!isExcluded &&
                     ATTENDANCE_CHIP_OPTIONS.map((opt) => {
                       const active = status === opt.id;
@@ -970,7 +980,7 @@ export function ActaQuorumSection({
                           type="button"
                           disabled={syncingUid === councilor.uid}
                           onClick={() => void handleStatusSelect(councilor, opt.id)}
-                          className={`min-h-[30px] rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors duration-150 ${
+                          className={`min-h-[36px] rounded-xl border px-2.5 py-1.5 text-[11px] font-semibold transition-colors duration-150 ${
                             locked
                               ? 'opacity-50 cursor-not-allowed'
                               : 'cursor-pointer'
@@ -1056,7 +1066,7 @@ export function ActaQuorumSection({
                 className="p-3 bg-white dark:bg-slate-950/40 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
               >
                 <div className="min-w-0">
-                  <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                  <p className="text-xs font-bold text-slate-900 dark:text-white break-words">
                     {item.fullName}
                   </p>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">

@@ -62,14 +62,14 @@ export function NewChatModal({
     >
       <div className="space-y-3">
         <div className="relative">
-          <Search className="h-4 w-4 text-[var(--cmj-text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="h-4 w-4 text-[var(--cmj-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="search"
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Buscar consejero por nombre, cargo o comisión..."
-            className="w-full rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] pl-9 pr-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-600"
+            className="cmj-input cmj-input-with-icon text-xs"
           />
         </div>
 
@@ -108,11 +108,11 @@ export function NewChatModal({
                   size="sm"
                 />
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs font-bold flex items-center gap-1 truncate">
-                    <span className="truncate">{c.fullName}</span>
+                  <p className="text-xs font-bold flex items-center gap-1 leading-snug">
+                    <span>{c.fullName}</span>
                     {c.verificado && <VerifiedBadge size="xs" />}
                   </p>
-                  <p className="text-[11px] text-[var(--cmj-text-muted)] truncate">
+                  <p className="text-[11px] text-[var(--cmj-text-muted)] leading-snug">
                     {c.roleLabel} · {c.commissionName}
                   </p>
                 </div>

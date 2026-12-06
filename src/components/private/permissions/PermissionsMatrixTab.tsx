@@ -271,8 +271,8 @@ export function PermissionsMatrixTab({
             Aún no se han registrado cambios de rol en el historial.
           </p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs border-collapse">
+          <div className="cmj-table-wrap">
+            <table className="cmj-table text-xs">
               <thead>
                 <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
                   <th className="py-2.5 px-2 font-semibold">Fecha</th>

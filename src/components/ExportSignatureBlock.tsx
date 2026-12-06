@@ -51,7 +51,7 @@ function HandwrittenSignatureFlourish({
         />
       </svg>
       <p
-        className={`font-serif italic font-semibold text-base leading-tight tracking-tight truncate max-w-full ${
+        className={`font-serif italic font-semibold text-base leading-tight tracking-tight text-center break-words max-w-full ${
           forceLightPaper ? 'text-slate-900' : 'text-slate-900 dark:text-white'
         }`}
       >
@@ -122,9 +122,9 @@ export function ExportSignatureBlock({
     <section
       className={`cmj-signature-block pt-6 border-t ${containerBorder} print:border-slate-300 space-y-4 ${className}`}
     >
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-col items-center text-center gap-2.5">
         <div className="space-y-0.5">
-          <p className={`text-[11px] font-extrabold uppercase tracking-wider ${headerText}`}>
+          <p className={`text-xs font-extrabold uppercase tracking-wider ${headerText}`}>
             {title}
           </p>
           {hasSignaturesContext && (
@@ -135,10 +135,10 @@ export function ExportSignatureBlock({
         </div>
 
         {hasSignaturesContext && (
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center justify-center gap-2.5">
             {summary.isFullySigned ? (
               <span
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-bold ${
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1 text-xs font-bold ${
                   forceLightPaper
                     ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
                     : 'border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
@@ -148,7 +148,7 @@ export function ExportSignatureBlock({
                 Firmada completamente
               </span>
             ) : (
-              <div className="flex items-center gap-2 min-w-[140px]">
+              <div className="flex items-center gap-2 min-w-[180px]">
                 <div
                   className={`h-2 flex-1 rounded-full overflow-hidden ${
                     forceLightPaper ? 'bg-slate-200' : 'bg-slate-200 dark:bg-slate-800'

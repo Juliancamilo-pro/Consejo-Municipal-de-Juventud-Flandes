@@ -584,8 +584,8 @@ export function UserDirectoryTab({
       </div>
 
       {/* Vista escritorio */}
-      <div className="hidden md:block overflow-x-auto">
-        <table className="w-full text-left text-xs border-collapse">
+      <div className="hidden md:block cmj-table-wrap">
+        <table className="cmj-table text-xs">
           <thead>
             <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
               <th className="py-3 px-2">

@@ -123,22 +123,22 @@ export function CitizenCasesTab({
           mobileShowThread && activeCase ? 'hidden md:flex' : 'flex'
         } md:col-span-4 border-b md:border-b-0 md:border-r border-slate-200 dark:border-slate-800 flex-col min-h-0`}
       >
-        <div className="p-3 border-b border-slate-100 dark:border-slate-800 space-y-2 shrink-0">
+        <div className="p-3 border-b border-slate-100 dark:border-slate-800 space-y-2.5 shrink-0">
           <div className="relative">
-            <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Buscar radicado o asunto..."
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 pl-8 pr-3 py-1.5 text-xs"
+              className="cmj-input cmj-input-with-icon"
             />
           </div>
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as 'todos' | CitizenCase['status'])}
             aria-label="Filtrar radicados por estado"
-            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-xs"
+            className="cmj-input"
           >
             <option value="todos">Todos los estados ({cases.length})</option>
             <option value="recibido">Recibido</option>
@@ -258,7 +258,7 @@ export function CitizenCasesTab({
               </div>
 
               {/* Barra de progreso de 4 pasos */}
-              <div className="grid grid-cols-4 gap-1.5 pt-1">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
                 {CASE_TIMELINE_STEPS.map((step, index) => {
                   const stepNumber = index + 1;
                   const completed = currentStep >= stepNumber;
@@ -270,7 +270,7 @@ export function CitizenCasesTab({
                         }`}
                       />
                       <p
-                        className={`text-[10px] font-semibold truncate ${
+                        className={`text-[11px] font-semibold leading-tight ${
                           completed
                             ? 'text-teal-700 dark:text-teal-400'
                             : 'text-slate-400 dark:text-slate-500'
@@ -413,7 +413,10 @@ export function CitizenCasesTab({
                   </div>
                 )}
                 <div className="flex items-center gap-2">
-                  <label className="min-h-[42px] min-w-[42px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer">
+                  <label
+                    title="Adjuntar archivo"
+                    className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+                  >
                     <Paperclip className="h-4 w-4" />
                     <input
                       type="file"
@@ -428,12 +431,12 @@ export function CitizenCasesTab({
                     value={replyText}
                     onChange={(e) => onReplyTextChange(e.target.value)}
                     placeholder="Escribe una respuesta o aclaración..."
-                    className="flex-1 min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-xs"
+                    className="cmj-input flex-1"
                   />
                   <button
                     type="submit"
                     disabled={sendingReply || (!replyText.trim() && pendingAttachments.length === 0)}
-                    className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 px-4 py-2 text-xs font-bold text-white disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                    className="cmj-btn-primary shrink-0"
                   >
                     <Send className="h-3.5 w-3.5" />
                     Enviar

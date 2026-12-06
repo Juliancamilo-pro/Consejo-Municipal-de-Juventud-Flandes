@@ -533,7 +533,7 @@ export function RoleTermsPanel({
               aria-label="Filtrar historial por estado"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as 'todos' | RoleTermStatus)}
-              className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs"
+              className="cmj-input sm:w-auto text-xs"
             >
               <option value="todos">Todos los estados</option>
               <option value="vigente">Vigentes</option>
@@ -545,7 +545,7 @@ export function RoleTermsPanel({
               aria-label="Filtrar historial por cargo"
               value={roleFilter}
               onChange={(e) => setRoleFilter(e.target.value)}
-              className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs"
+              className="cmj-input sm:w-auto text-xs"
             >
               <option value="todos">Todos los cargos</option>
               <option value="Presidente">Presidente</option>
@@ -564,8 +564,8 @@ export function RoleTermsPanel({
             description="Ajusta el filtro de cargo o estado para consultar los periodos históricos."
           />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[680px] text-xs">
+          <div className="cmj-table-wrap">
+            <table className="cmj-table min-w-[680px] text-xs">
               <thead>
                 <tr className="border-b border-slate-200 dark:border-slate-800 text-left text-[11px] uppercase tracking-wider text-slate-500">
                   <th className="py-2.5 px-2">Cargo</th>

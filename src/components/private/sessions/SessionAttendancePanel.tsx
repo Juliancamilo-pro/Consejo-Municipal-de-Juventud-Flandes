@@ -306,22 +306,22 @@ export function SessionAttendancePanel({
       </div>
 
       {/* Buscador y filtros por comisión/cargo */}
-      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+      <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
         <div className="sm:col-span-5 relative">
-          <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             value={searchText}
             onChange={(e) => setSearchText(e.target.value)}
             placeholder="Filtrar consejero por nombre o cargo..."
-            className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 pl-9 pr-3 py-2 text-xs"
+            className="cmj-input cmj-input-with-icon text-xs"
           />
         </div>
         <select
           aria-label="Filtrar lista por comisión"
           value={commissionFilter}
           onChange={(e) => setCommissionFilter(e.target.value)}
-          className="sm:col-span-4 min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
+          className="sm:col-span-4 cmj-input text-xs"
         >
           <option value="todas">Todas las comisiones</option>
           {commissions.map((c) => (
@@ -334,7 +334,7 @@ export function SessionAttendancePanel({
           aria-label="Filtrar lista por cargo"
           value={roleFilter}
           onChange={(e) => setRoleFilter(e.target.value)}
-          className="sm:col-span-3 min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
+          className="sm:col-span-3 cmj-input text-xs"
         >
           <option value="todos">Todos los cargos</option>
           {uniqueRoles.map((r) => (
@@ -399,10 +399,10 @@ export function SessionAttendancePanel({
                   size="sm"
                 />
                 <div className="min-w-0">
-                  <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                  <p className="text-sm font-bold text-slate-900 dark:text-white leading-snug">
                     {c.fullName}
                   </p>
-                  <p className="text-[11px] text-slate-500 truncate">
+                  <p className="text-[11px] text-slate-500 leading-snug">
                     {c.roleLabel} {c.commissionName ? `· ${c.commissionName}` : ''}
                   </p>
                   <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[10px] text-slate-500">
@@ -512,27 +512,33 @@ export function SessionAttendancePanel({
         maxWidthClass="sm:max-w-md"
       >
         <form onSubmit={confirmPostCloseEdit} className="space-y-4">
-          <textarea
-            rows={3}
-            required
-            minLength={5}
-            value={postCloseReason}
-            onChange={(e) => setPostCloseReason(e.target.value)}
-            placeholder="Ej: Soporte médico allegado posterior al cierre de plenaria..."
-            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5 text-xs"
-          />
-          <div className="flex justify-end gap-2">
+          <div>
+            <label htmlFor="post-close-reason" className="cmj-label">
+              Motivo de la corrección *
+            </label>
+            <textarea
+              id="post-close-reason"
+              rows={3}
+              required
+              minLength={5}
+              value={postCloseReason}
+              onChange={(e) => setPostCloseReason(e.target.value)}
+              placeholder="Ej: Soporte médico allegado posterior al cierre de plenaria..."
+              className="cmj-textarea text-sm"
+            />
+          </div>
+          <div className="flex justify-end gap-2.5 pt-1">
             <button
               type="button"
               onClick={() => setPostClosePrompt(null)}
-              className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2 text-xs font-semibold cursor-pointer"
+              className="cmj-btn-secondary"
             >
               Cancelar
             </button>
             <button
               type="submit"
               disabled={submittingPostClose}
-              className="min-h-[40px] rounded-xl bg-emerald-700 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-60 cursor-pointer"
+              className="cmj-btn-primary"
             >
               {submittingPostClose ? 'Registrando...' : 'Guardar corrección'}
             </button>

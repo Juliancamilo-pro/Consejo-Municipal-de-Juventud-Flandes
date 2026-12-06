@@ -283,7 +283,7 @@ export function ChatSidebar({
 
         {/* Buscador global */}
         <div className="relative">
-          <Search className="h-3.5 w-3.5 text-[var(--cmj-text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="h-4 w-4 text-[var(--cmj-text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="search"
             value={query}
@@ -294,14 +294,14 @@ export function ChatSidebar({
                 : 'Buscar salas, consejeros o mensajes...'
             }
             aria-label="Buscar conversación o mensajes"
-            className="w-full min-h-[38px] rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] pl-8 pr-8 py-2 text-xs text-[var(--cmj-text)] placeholder:text-[var(--cmj-text-muted)] focus:outline-none focus:ring-2 focus:ring-emerald-600/40 focus:border-emerald-600 transition-colors"
+            className="w-full min-h-[42px] rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] pl-9 pr-9 py-2 text-xs text-[var(--cmj-text)] placeholder:text-[var(--cmj-text-muted)] focus:outline-none focus:ring-2 focus:ring-emerald-600/40 focus:border-emerald-600 transition-colors"
           />
           {query && (
             <button
               type="button"
               onClick={() => setQuery('')}
               aria-label="Limpiar búsqueda"
-              className="absolute right-1.5 top-1/2 -translate-y-1/2 h-7 w-7 rounded-lg flex items-center justify-center text-[var(--cmj-text-muted)] hover:text-[var(--cmj-text)] hover:bg-[var(--cmj-surface)] cursor-pointer"
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 h-8 w-8 rounded-lg flex items-center justify-center text-[var(--cmj-text-muted)] hover:text-[var(--cmj-text)] hover:bg-[var(--cmj-surface)] cursor-pointer"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -350,14 +350,14 @@ export function ChatSidebar({
 
         {/* Filtros de casos ciudadanos */}
         {tab === 'ciudadanos' && (
-          <div className="grid grid-cols-2 gap-1.5">
+          <div className="grid grid-cols-2 gap-2">
             <select
               value={citizenStatusFilter}
               onChange={(e) =>
                 setCitizenStatusFilter(e.target.value as 'todos' | CitizenCaseStatus)
               }
               aria-label="Filtrar por estado"
-              className="rounded-lg border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] px-2 py-1.5 text-[11px] text-[var(--cmj-text)]"
+              className="min-h-[38px] rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] px-2.5 py-1.5 text-xs text-[var(--cmj-text)]"
             >
               <option value="todos">Estado: Todos</option>
               <option value="recibido">Recibido</option>
@@ -369,7 +369,7 @@ export function ChatSidebar({
               value={citizenCategoryFilter}
               onChange={(e) => setCitizenCategoryFilter(e.target.value)}
               aria-label="Filtrar por categoría"
-              className="rounded-lg border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] px-2 py-1.5 text-[11px] text-[var(--cmj-text)]"
+              className="min-h-[38px] rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] px-2.5 py-1.5 text-xs text-[var(--cmj-text)]"
             >
               <option value="todas">Categoría: Todas</option>
               {citizenCategories.map((cat) => (

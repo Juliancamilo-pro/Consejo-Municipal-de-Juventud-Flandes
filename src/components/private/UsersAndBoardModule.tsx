@@ -606,86 +606,107 @@ export function UsersAndBoardModule({
             {canCreateUsers ? (
               <form
                 onSubmit={handleCreateCouncilor}
-                className="mt-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3"
+                className="mt-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end"
               >
-                <input
-                  type="text"
-                  required
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  placeholder="Nombre completo *"
-                  aria-label="Nombre completo"
-                  className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-sm"
-                />
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="Correo electrónico *"
-                  aria-label="Correo electrónico"
-                  className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-sm"
-                />
-                <input
-                  type="text"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="WhatsApp / Teléfono"
-                  aria-label="WhatsApp o teléfono"
-                  className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-sm"
-                />
-                <select
-                  value={roleLabel}
-                  onChange={(e) => {
-                    setRoleLabel(e.target.value as RoleLabel);
-                    setReplaceExistingRole(false);
-                  }}
-                  aria-label="Cargo"
-                  className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm"
-                >
-                  <option value="Consejero">Consejero</option>
-                  <option value="Consejero Departamental">Consejero Departamental</option>
-                  {canSelectPresidente && <option value="Presidente">Presidente</option>}
-                  <option value="Vicepresidente">Vicepresidente</option>
-                  <option value="Secretario">Secretario</option>
-                  <option value="Administrador técnico">Administrador técnico</option>
-                </select>
-                <select
-                  value={commissionId}
-                  onChange={(e) => setCommissionId(e.target.value)}
-                  aria-label="Comisión asignada"
-                  className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm"
-                >
-                  <option value="">Sin comisión asignada</option>
-                  {commissions.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  value={affiliationType}
-                  onChange={(e) => setAffiliationType(e.target.value as AffiliationType)}
-                  aria-label="Tipo de filiación"
-                  className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm"
-                >
-                  <option value="">Filiación (opcional)</option>
-                  <option value="partido">Partido político</option>
-                  <option value="fundacion">Fundación / Organización</option>
-                  <option value="independiente">Independiente</option>
-                </select>
-                <input
-                  type="text"
-                  value={affiliationName}
-                  onChange={(e) => setAffiliationName(e.target.value)}
-                  placeholder="Nombre de partido, fundación o lista"
-                  aria-label="Nombre de organización"
-                  className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-sm"
-                />
+                <div>
+                  <label htmlFor="user-create-name" className="cmj-label">Nombre completo *</label>
+                  <input
+                    id="user-create-name"
+                    type="text"
+                    required
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder="Nombre y apellidos"
+                    className="cmj-input"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="user-create-email" className="cmj-label">Correo electrónico *</label>
+                  <input
+                    id="user-create-email"
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="correo@ejemplo.com"
+                    className="cmj-input"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="user-create-phone" className="cmj-label">WhatsApp / Teléfono</label>
+                  <input
+                    id="user-create-phone"
+                    type="text"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder="300 000 0000"
+                    className="cmj-input"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="user-create-role" className="cmj-label">Cargo institucional</label>
+                  <select
+                    id="user-create-role"
+                    value={roleLabel}
+                    onChange={(e) => {
+                      setRoleLabel(e.target.value as RoleLabel);
+                      setReplaceExistingRole(false);
+                    }}
+                    className="cmj-input"
+                  >
+                    <option value="Consejero">Consejero</option>
+                    <option value="Consejero Departamental">Consejero Departamental</option>
+                    {canSelectPresidente && <option value="Presidente">Presidente</option>}
+                    <option value="Vicepresidente">Vicepresidente</option>
+                    <option value="Secretario">Secretario</option>
+                    <option value="Administrador técnico">Administrador técnico</option>
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="user-create-comm" className="cmj-label">Comisión asignada</label>
+                  <select
+                    id="user-create-comm"
+                    value={commissionId}
+                    onChange={(e) => setCommissionId(e.target.value)}
+                    className="cmj-input"
+                  >
+                    <option value="">Sin comisión asignada</option>
+                    {commissions.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="user-create-aff-type" className="cmj-label">Tipo de filiación</label>
+                  <select
+                    id="user-create-aff-type"
+                    value={affiliationType}
+                    onChange={(e) => setAffiliationType(e.target.value as AffiliationType)}
+                    className="cmj-input"
+                  >
+                    <option value="">Filiación (opcional)</option>
+                    <option value="partido">Partido político</option>
+                    <option value="fundacion">Fundación / Organización</option>
+                    <option value="independiente">Independiente</option>
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="user-create-aff-name" className="cmj-label">Organización / Lista</label>
+                  <input
+                    id="user-create-aff-name"
+                    type="text"
+                    value={affiliationName}
+                    onChange={(e) => setAffiliationName(e.target.value)}
+                    placeholder="Nombre de partido, fundación o lista"
+                    className="cmj-input"
+                  />
+                </div>
                 <button
                   type="submit"
                   disabled={creating}
-                  className="min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                  className="cmj-btn-primary w-full"
                 >
                   <Plus className="h-4 w-4" />
                   {creating ? 'Guardando...' : 'Agregar consejero'}
@@ -942,23 +963,35 @@ export function UsersAndBoardModule({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <input
-                    type="text"
-                    minLength={4}
-                    value={newInviteCode}
-                    onChange={(e) => setNewInviteCode(e.target.value)}
-                    placeholder="Nuevo código de invitación (opcional)"
-                    className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-sm"
-                  />
-                  <input
-                    type="text"
-                    minLength={6}
-                    value={newInitialPwd}
-                    onChange={(e) => setNewInitialPwd(e.target.value)}
-                    placeholder="Nueva clave inicial de provisión (opcional)"
-                    className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-sm"
-                  />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label htmlFor="sec-invite-code" className="cmj-label">
+                      Nuevo código de invitación (opcional)
+                    </label>
+                    <input
+                      id="sec-invite-code"
+                      type="text"
+                      minLength={4}
+                      value={newInviteCode}
+                      onChange={(e) => setNewInviteCode(e.target.value)}
+                      placeholder="Mínimo 4 caracteres"
+                      className="cmj-input"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="sec-initial-pwd" className="cmj-label">
+                      Nueva clave inicial (opcional)
+                    </label>
+                    <input
+                      id="sec-initial-pwd"
+                      type="text"
+                      minLength={6}
+                      value={newInitialPwd}
+                      onChange={(e) => setNewInitialPwd(e.target.value)}
+                      placeholder="Mínimo 6 caracteres"
+                      className="cmj-input"
+                    />
+                  </div>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">

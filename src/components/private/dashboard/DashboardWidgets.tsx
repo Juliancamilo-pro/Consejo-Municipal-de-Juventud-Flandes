@@ -135,10 +135,10 @@ export function DashboardWidgetCard({
             {meta.icon}
           </div>
           <div className="min-w-0">
-            <h3 className="text-base font-bold text-slate-900 dark:text-white truncate">
+            <h3 className="text-base font-bold text-slate-900 dark:text-white leading-snug">
               {meta.title}
             </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+            <p className="text-xs text-slate-500 dark:text-slate-400 leading-snug mt-0.5">
               {meta.subtitle}
             </p>
           </div>
@@ -416,15 +416,15 @@ export function RoleQuickActionsWidget({
         )}
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 pt-1 border-t border-slate-100 dark:border-slate-800">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
         <button
           type="button"
           onClick={() => onNavigate('plan_trabajo')}
-          className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 dark:border-slate-800 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/70 cursor-pointer"
+          className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 dark:border-slate-800 px-3 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/70 cursor-pointer text-left"
         >
-          <span className="inline-flex items-center gap-1.5 truncate">
+          <span className="inline-flex items-center gap-1.5 leading-snug">
             <FolderKanban className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" />
-            <span className="truncate">Plan de Trabajo</span>
+            <span>Plan de Trabajo</span>
           </span>
           <span className="font-mono-num text-[11px] font-bold text-slate-500 dark:text-slate-400 shrink-0">
             {workPlansCount}
@@ -433,11 +433,11 @@ export function RoleQuickActionsWidget({
         <button
           type="button"
           onClick={() => onNavigate('plan_trabajo')}
-          className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 dark:border-slate-800 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/70 cursor-pointer"
+          className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 dark:border-slate-800 px-3 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/70 cursor-pointer text-left"
         >
-          <span className="inline-flex items-center gap-1.5 truncate">
+          <span className="inline-flex items-center gap-1.5 leading-snug">
             <Award className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-            <span className="truncate">Mis Certificados</span>
+            <span>Mis Certificados</span>
           </span>
           <span className="font-mono-num text-[11px] font-bold text-slate-500 dark:text-slate-400 shrink-0">
             {myCertificatesCount}
@@ -446,11 +446,11 @@ export function RoleQuickActionsWidget({
         <button
           type="button"
           onClick={() => onNavigate('encuestas')}
-          className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 dark:border-slate-800 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/70 cursor-pointer"
+          className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 dark:border-slate-800 px-3 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/70 cursor-pointer text-left"
         >
-          <span className="inline-flex items-center gap-1.5 truncate">
+          <span className="inline-flex items-center gap-1.5 leading-snug">
             <Megaphone className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
-            <span className="truncate">Avisos y Encuestas</span>
+            <span>Avisos y Encuestas</span>
           </span>
           <span
             className={`font-mono-num text-[11px] font-bold shrink-0 ${
@@ -465,11 +465,11 @@ export function RoleQuickActionsWidget({
         <button
           type="button"
           onClick={() => onNavigate('buzon')}
-          className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 dark:border-slate-800 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/70 cursor-pointer"
+          className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 dark:border-slate-800 px-3 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/70 cursor-pointer text-left"
         >
-          <span className="inline-flex items-center gap-1.5 truncate">
+          <span className="inline-flex items-center gap-1.5 leading-snug">
             <Lightbulb className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400 shrink-0" />
-            <span className="truncate">Banco de Ideas</span>
+            <span>Banco de Ideas</span>
           </span>
           <span className="font-mono-num text-[11px] font-bold text-slate-500 dark:text-slate-400 shrink-0">
             {ideasCount}
@@ -501,9 +501,9 @@ function QuickActionButton({
     >
       {icon}
       <div className="min-w-0">
-        <p className="text-sm font-bold text-slate-900 dark:text-white truncate">{title}</p>
+        <p className="text-sm font-bold text-slate-900 dark:text-white leading-snug">{title}</p>
         <p
-          className={`text-xs text-slate-500 dark:text-slate-400 truncate ${
+          className={`text-xs text-slate-500 dark:text-slate-400 leading-snug mt-0.5 ${
             monoSubtitle ? 'font-mono-num' : ''
           }`}
         >
@@ -571,13 +571,13 @@ export function AgendaUpcomingWidget({
                     {ev.dateIso} · {ev.startTime}–{ev.endTime}
                   </span>
                 </p>
-                <p className="text-sm font-bold text-slate-900 dark:text-white truncate mt-0.5">
+                <p className="text-sm font-bold text-slate-900 dark:text-white leading-snug mt-0.5">
                   {ev.title}
                 </p>
                 {ev.location && (
-                  <p className="text-[11px] text-slate-500 flex items-center gap-1 truncate">
+                  <p className="text-[11px] text-slate-500 flex items-center gap-1 leading-snug mt-0.5">
                     <MapPin className="h-3 w-3 shrink-0" />
-                    {ev.location}
+                    <span>{ev.location}</span>
                   </p>
                 )}
               </div>
@@ -664,7 +664,7 @@ export function CommitmentsWidget({
                   <CheckCircle2 className="h-5 w-5" />
                 </button>
                 <p
-                  className={`text-sm font-semibold truncate ${
+                  className={`text-sm font-semibold leading-snug ${
                     c.status === 'cumplido'
                       ? 'line-through text-slate-400'
                       : 'text-slate-900 dark:text-white'
@@ -722,10 +722,10 @@ export function SessionsWidget({
             <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
               {ses.sessionType} · <span className="font-mono-num">{ses.dateIso}</span>
             </p>
-            <p className="mt-0.5 text-sm font-bold text-slate-900 dark:text-white truncate">
+            <p className="mt-0.5 text-sm font-bold text-slate-900 dark:text-white leading-snug">
               {ses.title}
             </p>
-            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 truncate">
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 leading-snug">
               {ses.timeRange ? `${ses.timeRange} · ` : ''}
               {ses.location}
             </p>
@@ -794,7 +794,7 @@ export function CommissionsActivityWidget({
         return (
           <div key={comm.id} className="space-y-1.5">
             <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="font-semibold text-slate-800 dark:text-slate-100 truncate">
+              <span className="font-semibold text-slate-800 dark:text-slate-100 leading-snug">
                 {comm.name}
                 {isMine && (
                   <span className="ml-1.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
@@ -923,10 +923,10 @@ export function CitizenCasesWidget({
         <div className="divide-y divide-slate-100 dark:divide-slate-800">
           {recent.map((m) => (
             <div key={m.id} className="py-2.5 first:pt-0 last:pb-0">
-              <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+              <p className="text-xs font-bold text-slate-900 dark:text-white leading-snug">
                 {m.subject}
               </p>
-              <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 truncate">
+              <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
                 {m.senderName} · {m.category || 'Consulta'} ·{' '}
                 {m.status === 'nuevo'
                   ? 'Nuevo'
@@ -980,10 +980,10 @@ export function RecentActivityWidget({
           {recentLogs.map((log) => (
             <div key={log.id} className="py-2.5 first:pt-0 last:pb-0 flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                <p className="text-xs font-semibold text-slate-900 dark:text-white leading-snug">
                   {log.action}: {log.targetTitle}
                 </p>
-                <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
                   {log.actorName} · {log.module}
                 </p>
               </div>

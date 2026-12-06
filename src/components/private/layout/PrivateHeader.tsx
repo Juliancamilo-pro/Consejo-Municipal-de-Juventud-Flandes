@@ -1,6 +1,7 @@
 import React from 'react';
 import { Bell, KeyRound, Menu, Moon, Search, Sun, X } from 'lucide-react';
 import type { PrivateModule, RoleLabel } from '../../../types/cmj';
+import { BrandLogo } from '../../BrandLogo';
 import { PWAInstallButton } from '../../PWAInstallButton';
 import { HeaderUpdateIndicator } from '../../PWAUpdatePrompt';
 import { VerifiedBadge } from '../../VerifiedBadge';
@@ -67,8 +68,9 @@ export function PrivateHeader({
   onOpenProfile,
 }: PrivateHeaderProps) {
   return (
-    <header className="sticky top-0 z-30 h-16 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-950/95 backdrop-blur-md px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-3 no-print">
-      <div className="flex items-center gap-2 min-w-0">
+    <header className="sticky top-0 z-30 h-16 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-950/95 backdrop-blur-md px-3 sm:px-6 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 sm:gap-4 no-print">
+      {/* Zona 1: Menú móvil + emblema institucional del portal */}
+      <div className="flex items-center gap-2.5 min-w-0">
         <button
           type="button"
           onClick={onOpenMobileSidebar}
@@ -77,34 +79,44 @@ export function PrivateHeader({
         >
           <Menu className="h-5 w-5" />
         </button>
-        <div className="min-w-0">
-          <nav
-            aria-label="Ruta de navegación"
-            className="hidden sm:flex items-center gap-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate"
-          >
-            <span>Portal CMJ · Flandes</span>
-            <span aria-hidden="true">/</span>
-            <span className="text-emerald-700 dark:text-emerald-400 font-semibold truncate">
-              {activeModuleLabel}
-            </span>
-          </nav>
-          <h1 className="text-sm font-bold truncate text-slate-900 dark:text-white leading-tight">
-            {activeModuleLabel}
-          </h1>
+        <div className="flex items-center gap-2 min-w-0 lg:hidden">
+          <BrandLogo variant="portal" size="sm" />
         </div>
+        <nav
+          aria-label="Ruta de navegación"
+          className="hidden lg:flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap shrink-0"
+        >
+          <BrandLogo variant="portal" size="sm" />
+          <span>Portal CMJ</span>
+          <span aria-hidden="true">/</span>
+          <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
+            {activeModuleLabel}
+          </span>
+        </nav>
       </div>
 
-      <div className="flex items-center gap-1 sm:gap-2 relative shrink-0">
+      {/* Zona 2: Título centrado institucional y módulo activo */}
+      <div className="min-w-0 text-center px-1 sm:px-3">
+        <p className="hidden md:block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 leading-none mb-1">
+          Consejo Municipal de Juventudes · Flandes
+        </p>
+        <h1 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white leading-tight truncate">
+          {activeModuleLabel}
+        </h1>
+      </div>
+
+      {/* Zona 3: Acciones rápidas y perfil */}
+      <div className="flex items-center justify-end gap-1 sm:gap-2 relative shrink-0">
         <button
           type="button"
           onClick={onOpenSearch}
           title="Búsqueda global (Ctrl+K)"
           aria-label="Búsqueda global"
-          className="min-h-[44px] min-w-[44px] sm:min-h-[40px] sm:min-w-0 inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-600 dark:text-slate-300 hover:border-emerald-600 cursor-pointer whitespace-nowrap"
+          className="min-h-[44px] min-w-[44px] sm:min-w-0 inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:border-emerald-600 cursor-pointer whitespace-nowrap"
         >
-          <Search className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+          <Search className="h-4 w-4 sm:h-3.5 sm:w-3.5 shrink-0" />
           <span className="hidden md:inline">Buscar...</span>
-          <kbd className="hidden lg:inline rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-1.5 py-0.5 text-[10px] font-mono-num">
+          <kbd className="hidden xl:inline rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-1.5 py-0.5 text-[10px] font-mono-num">
             Ctrl+K
           </kbd>
         </button>

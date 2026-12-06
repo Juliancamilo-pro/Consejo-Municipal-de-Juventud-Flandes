@@ -222,7 +222,7 @@ export function PublicTransparencySection({
       id="transparencia"
       className="py-16 border-t border-slate-200/80 dark:border-slate-800/80"
     >
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 space-y-6">
+      <div className="mx-auto max-w-[1360px] px-4 sm:px-6 lg:px-8 space-y-6">
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
           <div className="space-y-1.5 max-w-2xl">
             <span className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
@@ -237,15 +237,15 @@ export function PublicTransparencySection({
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 lg:w-auto">
-            <div className="relative">
-              <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 lg:w-auto">
+            <div className="relative sm:min-w-[220px]">
+              <Search className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Buscar votación..."
-                className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 pl-9 pr-3 py-2 text-xs"
+                className="cmj-input cmj-input-with-icon"
               />
             </div>
 
@@ -253,7 +253,7 @@ export function PublicTransparencySection({
               aria-label="Filtrar por alcance"
               value={scopeFilter}
               onChange={(e) => setScopeFilter(e.target.value as 'todos' | VoteScope)}
-              className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium"
+              className="cmj-input"
             >
               <option value="todos">Todos los alcances</option>
               <option value="plenaria">Plenaria CMJ</option>
@@ -267,7 +267,7 @@ export function PublicTransparencySection({
               onChange={(e) =>
                 setAvailabilityFilter(e.target.value as 'todos' | 'publicados' | 'programados')
               }
-              className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium"
+              className="cmj-input"
             >
               <option value="todos">Todos los resultados</option>
               <option value="publicados">Publicados</option>
@@ -475,7 +475,7 @@ export function PublicTransparencySection({
               e.preventDefault();
               void runCertVerification(certCodeInput);
             }}
-            className="flex flex-col sm:flex-row gap-2"
+            className="flex flex-col sm:flex-row gap-3"
           >
             <input
               type="text"
@@ -483,14 +483,14 @@ export function PublicTransparencySection({
               onChange={(e) => setCertCodeInput(e.target.value)}
               placeholder="Ej: CMJ-CERT-2026-A1B2C3"
               aria-label="Código de verificación de certificado CMJ"
-              className="flex-1 min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-mono-num uppercase"
+              className="cmj-input flex-1 font-mono-num uppercase"
             />
             <button
               type="submit"
               disabled={verifyingCert}
-              className="min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-4 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-60 whitespace-nowrap"
+              className="cmj-btn-primary whitespace-nowrap shrink-0"
             >
-              <Search className="h-3.5 w-3.5" />
+              <Search className="h-4 w-4" />
               {verifyingCert ? 'Verificando...' : 'Verificar certificado'}
             </button>
           </form>
@@ -536,8 +536,8 @@ export function PublicTransparencySection({
                       </p>
                     )}
                   </div>
-                  <div className="grid grid-cols-3 gap-2 pt-1">
-                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 px-3 py-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 px-3 py-2.5 text-center">
                       <p className="text-[10px] uppercase tracking-wider text-slate-500">
                         Asistencia
                       </p>
@@ -547,7 +547,7 @@ export function PublicTransparencySection({
                         {certVerifyResult.certificate.metrics?.sessionsTotal ?? 0})
                       </p>
                     </div>
-                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 px-3 py-2">
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 px-3 py-2.5 text-center">
                       <p className="text-[10px] uppercase tracking-wider text-slate-500">
                         Tareas cumplidas
                       </p>
@@ -555,7 +555,7 @@ export function PublicTransparencySection({
                         {certVerifyResult.certificate.metrics?.tasksCompleted ?? 0}
                       </p>
                     </div>
-                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 px-3 py-2">
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 px-3 py-2.5 text-center">
                       <p className="text-[10px] uppercase tracking-wider text-slate-500">
                         Votaciones
                       </p>
@@ -617,7 +617,7 @@ export function PublicTransparencySection({
           >
             <div className="flex items-start justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-4">
               <div className="flex items-center gap-3 min-w-0">
-                <BrandLogo size="md" />
+                <BrandLogo variant="portal" size="md" />
                 <div className="min-w-0">
                   <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
                     Reporte Ciudadano de Votación · CMJ Flandes
@@ -701,19 +701,13 @@ export function PublicTransparencySection({
               </div>
             )}
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs border border-slate-200 dark:border-slate-700">
+            <div className="cmj-table-wrap">
+              <table className="cmj-table">
                 <thead>
-                  <tr className="bg-slate-50 dark:bg-slate-800/80">
-                    <th className="border-b border-slate-200 dark:border-slate-700 p-2.5 text-left">
-                      Opción
-                    </th>
-                    <th className="border-b border-slate-200 dark:border-slate-700 p-2.5 text-right">
-                      Votos
-                    </th>
-                    <th className="border-b border-slate-200 dark:border-slate-700 p-2.5 text-right">
-                      Porcentaje
-                    </th>
+                  <tr>
+                    <th>Opción</th>
+                    <th className="text-right">Votos</th>
+                    <th className="text-right">Porcentaje</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -724,10 +718,10 @@ export function PublicTransparencySection({
                         ? Math.round((cnt / selectedVote.totalVotesCast) * 100)
                         : 0;
                     return (
-                      <tr key={opt} className="border-b border-slate-100 dark:border-slate-800">
-                        <td className="p-2.5 font-semibold">{opt}</td>
-                        <td className="p-2.5 text-right font-mono-num">{cnt}</td>
-                        <td className="p-2.5 text-right font-mono-num">{pct}%</td>
+                      <tr key={opt}>
+                        <td className="font-semibold">{opt}</td>
+                        <td className="text-right font-mono-num">{cnt}</td>
+                        <td className="text-right font-mono-num">{pct}%</td>
                       </tr>
                     );
                   })}
@@ -749,13 +743,13 @@ export function PublicTransparencySection({
                   <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
                     Sentido nominal del voto ({Object.keys(selectedVote.nominalBallots).length})
                   </h4>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                     {Object.entries(selectedVote.nominalBallots).map(([name, choice]) => (
                       <div
                         key={name}
-                        className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 dark:border-slate-800 px-3 py-2"
+                        className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 dark:border-slate-800 px-3 py-2.5"
                       >
-                        <span className="font-medium truncate">{name}</span>
+                        <span className="font-medium break-words">{name}</span>
                         <span className="font-bold text-emerald-700 dark:text-emerald-400 shrink-0">
                           {choice}
                         </span>

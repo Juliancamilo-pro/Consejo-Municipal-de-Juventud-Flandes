@@ -342,7 +342,7 @@ export function MyProfileModal({
         )}
 
         <div>
-          <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+          <label className="cmj-label">
             Nombre completo *
           </label>
           <input
@@ -351,12 +351,12 @@ export function MyProfileModal({
             value={editName}
             onChange={(e) => setEditName(e.target.value)}
             placeholder="Nombre completo"
-            className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-sm"
+            className="cmj-input"
           />
         </div>
 
         <div>
-          <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+          <label className="cmj-label">
             Correo público de contacto
           </label>
           <input
@@ -364,9 +364,9 @@ export function MyProfileModal({
             value={editEmail}
             onChange={(e) => setEditEmail(e.target.value)}
             placeholder="correo@ejemplo.com"
-            className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-xs"
+            className="cmj-input"
           />
-          <p className="mt-1 text-[11px] text-slate-400">
+          <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
             {canEditCommission
               ? 'Como administración autorizada, se sincroniza también con tu correo de acceso.'
               : 'Se muestra en tu ficha pública para contacto ciudadano.'}
@@ -374,27 +374,27 @@ export function MyProfileModal({
         </div>
 
         <div>
-          <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+          <label className="cmj-label">
             Reseña o perfil juvenil
           </label>
           <textarea
-            rows={3}
+            rows={4}
             value={editBio}
             onChange={(e) => setEditBio(e.target.value)}
             placeholder="Cuéntale a la juventud de Flandes sobre tu labor y causas..."
-            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-xs"
+            className="cmj-textarea"
           />
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+            <label className="cmj-label">
               Filiación
             </label>
             <select
               value={editAffiliationType}
               onChange={(e) => setEditAffiliationType(e.target.value as AffiliationType)}
-              className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
+              className="cmj-input"
             >
               <option value="">Filiación (opcional)</option>
               <option value="partido">Partido político</option>
@@ -403,7 +403,7 @@ export function MyProfileModal({
             </select>
           </div>
           <div>
-            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+            <label className="cmj-label">
               Nombre de organización o partido
             </label>
             <input
@@ -417,20 +417,20 @@ export function MyProfileModal({
                   ? 'Nombre de la fundación u org.'
                   : 'Nombre de lista o colectivo'
               }
-              className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-xs"
+              className="cmj-input"
             />
           </div>
         </div>
 
         {canEditCommission && (
           <div>
-            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+            <label className="cmj-label">
               Comisión asignada
             </label>
             <select
               value={editCommissionId}
               onChange={(e) => setEditCommissionId(e.target.value)}
-              className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
+              className="cmj-input"
             >
               <option value="">Sin comisión asignada</option>
               {commissions.map((c) => (
@@ -442,9 +442,9 @@ export function MyProfileModal({
           </div>
         )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+            <label className="cmj-label">
               Teléfono / WhatsApp
             </label>
             <input
@@ -452,11 +452,11 @@ export function MyProfileModal({
               value={editPhone}
               onChange={(e) => setEditPhone(e.target.value)}
               placeholder="Ej: 3101234567"
-              className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-xs"
+              className="cmj-input"
             />
           </div>
           <div>
-            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+            <label className="cmj-label">
               Instagram
             </label>
             <input
@@ -464,13 +464,13 @@ export function MyProfileModal({
               value={editIg}
               onChange={(e) => setEditIg(e.target.value)}
               placeholder="@usuario o enlace"
-              className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-xs"
+              className="cmj-input"
             />
           </div>
         </div>
 
         <div>
-          <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+          <label className="cmj-label">
             Facebook (opcional)
           </label>
           <input
@@ -478,14 +478,14 @@ export function MyProfileModal({
             value={editFb}
             onChange={(e) => setEditFb(e.target.value)}
             placeholder="Usuario o enlace de Facebook"
-            className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-xs"
+            className="cmj-input"
           />
         </div>
 
         <button
           type="submit"
           disabled={savingProfile}
-          className="w-full min-h-[44px] rounded-xl bg-emerald-700 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-60 cursor-pointer"
+          className="cmj-btn-primary w-full"
         >
           {savingProfile ? 'Guardando perfil...' : 'Guardar perfil'}
         </button>
@@ -493,38 +493,38 @@ export function MyProfileModal({
 
       <form
         onSubmit={handleChangePassword}
-        className="pt-5 border-t border-slate-200 dark:border-slate-800 space-y-3"
+        className="pt-6 border-t border-slate-200 dark:border-slate-800 space-y-4"
       >
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5">
           <KeyRound className="h-4 w-4 text-blue-600 dark:text-cyan-400 shrink-0" />
           <div>
             <h3 className="text-sm font-bold text-slate-900 dark:text-white">
               Cambiar mi contraseña
             </h3>
-            <p className="text-[11px] text-slate-500">
+            <p className="text-xs text-slate-500">
               Usa una clave personal de al menos 8 caracteres para proteger tu cuenta.
             </p>
           </div>
         </div>
 
         {pwdError && (
-          <div className="rounded-xl border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/50 px-3 py-2 text-xs font-semibold text-rose-700 dark:text-rose-300">
+          <div className="rounded-xl border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/50 px-3.5 py-2.5 text-xs font-semibold text-rose-700 dark:text-rose-300">
             {pwdError}
           </div>
         )}
         {pwdSuccess && (
-          <div className="rounded-xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/50 px-3 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
+          <div className="rounded-xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/50 px-3.5 py-2.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
             <CheckCircle2 className="h-4 w-4 shrink-0" />
             <span>{pwdSuccess}</span>
           </div>
         )}
 
         <div>
-          <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+          <label className="cmj-label">
             Contraseña actual *
           </label>
           <div className="relative">
-            <Lock className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Lock className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type={showCurPass ? 'text' : 'password'}
               required
@@ -532,26 +532,26 @@ export function MyProfileModal({
               value={currentPassword}
               onChange={(e) => setCurrentPassword(e.target.value)}
               placeholder="Tu contraseña actual"
-              className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 pl-8 pr-9 py-2 text-xs"
+              className="cmj-input cmj-input-with-icon pr-11"
             />
             <button
               type="button"
               onClick={() => setShowCurPass((v) => !v)}
               aria-label="Mostrar u ocultar contraseña actual"
-              className="absolute right-1 top-1/2 -translate-y-1/2 min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 cursor-pointer"
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 cursor-pointer"
             >
-              {showCurPass ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+              {showCurPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
             </button>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+            <label className="cmj-label">
               Nueva contraseña *
             </label>
             <div className="relative">
-              <KeyRound className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <KeyRound className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type={showNewPass ? 'text' : 'password'}
                 required
@@ -560,21 +560,21 @@ export function MyProfileModal({
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 placeholder="Mínimo 8 caracteres"
-                className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 pl-8 pr-9 py-2 text-xs"
+                className="cmj-input cmj-input-with-icon pr-11"
               />
               <button
                 type="button"
                 onClick={() => setShowNewPass((v) => !v)}
                 aria-label="Mostrar u ocultar nueva contraseña"
-                className="absolute right-1 top-1/2 -translate-y-1/2 min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 cursor-pointer"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 cursor-pointer"
               >
-                {showNewPass ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                {showNewPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
             </div>
           </div>
 
           <div>
-            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+            <label className="cmj-label">
               Confirmar nueva contraseña *
             </label>
             <input
@@ -585,7 +585,7 @@ export function MyProfileModal({
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               placeholder="Repite la nueva clave"
-              className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-xs"
+              className="cmj-input"
             />
           </div>
         </div>
@@ -593,7 +593,7 @@ export function MyProfileModal({
         <button
           type="submit"
           disabled={changingPassword}
-          className="w-full min-h-[42px] rounded-xl bg-[var(--cmj-accent)] py-2 text-xs font-semibold text-[var(--cmj-accent-contrast)] hover:bg-[var(--cmj-accent-strong)] disabled:opacity-60 cursor-pointer"
+          className="cmj-btn-primary w-full"
         >
           {changingPassword ? 'Actualizando contraseña...' : 'Actualizar contraseña'}
         </button>

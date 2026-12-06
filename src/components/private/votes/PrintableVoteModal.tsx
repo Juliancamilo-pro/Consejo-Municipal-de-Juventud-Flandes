@@ -33,7 +33,7 @@ export function PrintableVoteModal({
       <div className="w-full max-w-2xl bg-white text-slate-900 rounded-none sm:rounded-2xl max-h-[100dvh] sm:max-h-[90dvh] overflow-y-auto p-4 sm:p-8 pb-safe-bottom space-y-5 shadow-2xl my-0 sm:my-auto print:shadow-none print:max-w-none print:max-h-none print:p-2">
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-300 pb-4">
           <div className="flex items-center gap-3">
-            <BrandLogo size="md" />
+            <BrandLogo variant="portal" size="md" className="cmj-print-logo shrink-0" />
             <div>
               <p className="text-xs font-bold uppercase text-emerald-700">
                 Acta de Escrutinio Oficial · CMJ Flandes, Tolima
@@ -130,13 +130,13 @@ export function PrintableVoteModal({
           </div>
         )}
 
-        <div className="overflow-x-auto -mx-1 px-1 sm:mx-0 sm:px-0">
-          <table className="w-full min-w-[360px] text-xs border border-slate-300">
+        <div className="cmj-table-wrap">
+          <table className="cmj-table min-w-[360px] text-xs border border-slate-300">
             <thead>
               <tr className="bg-slate-100">
-                <th className="border border-slate-300 p-2 text-left">Opción</th>
-                <th className="border border-slate-300 p-2 text-right">Votos</th>
-                <th className="border border-slate-300 p-2 text-right">%</th>
+                <th className="border border-slate-300 text-left">Opción</th>
+                <th className="border border-slate-300 text-right">Votos</th>
+                <th className="border border-slate-300 text-right">%</th>
               </tr>
             </thead>
             <tbody>
@@ -147,9 +147,9 @@ export function PrintableVoteModal({
                   : 0;
                 return (
                   <tr key={opt}>
-                    <td className="border border-slate-300 p-2 font-semibold">{opt}</td>
-                    <td className="border border-slate-300 p-2 text-right font-mono-num">{cnt}</td>
-                    <td className="border border-slate-300 p-2 text-right font-mono-num">{pct}%</td>
+                    <td className="border border-slate-300 font-semibold">{opt}</td>
+                    <td className="border border-slate-300 text-right font-mono-num">{cnt}</td>
+                    <td className="border border-slate-300 text-right font-mono-num">{pct}%</td>
                   </tr>
                 );
               })}
@@ -162,13 +162,13 @@ export function PrintableVoteModal({
           Object.keys(vote.nominalBallots).length > 0 && (
             <div>
               <h3 className="text-xs font-bold uppercase mb-1.5">Voto Nominal Individual</h3>
-              <div className="overflow-x-auto -mx-1 px-1 sm:mx-0 sm:px-0">
-                <table className="w-full min-w-[420px] text-xs border border-slate-300">
+              <div className="cmj-table-wrap">
+                <table className="cmj-table min-w-[420px] text-xs border border-slate-300">
                   <thead>
                     <tr className="bg-slate-100">
-                      <th className="border border-slate-300 p-2 text-left">Consejero(a)</th>
-                      <th className="border border-slate-300 p-2 text-left">Cargo</th>
-                      <th className="border border-slate-300 p-2 text-left">Decisión</th>
+                      <th className="border border-slate-300 text-left">Consejero(a)</th>
+                      <th className="border border-slate-300 text-left">Cargo</th>
+                      <th className="border border-slate-300 text-left">Decisión</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -176,13 +176,13 @@ export function PrintableVoteModal({
                       const c = publicCouncilors.find((u) => u.uid === vUid);
                       return (
                         <tr key={vUid}>
-                          <td className="border border-slate-300 p-2">
+                          <td className="border border-slate-300">
                             {c?.fullName || 'Consejero'}
                           </td>
-                          <td className="border border-slate-300 p-2">
+                          <td className="border border-slate-300">
                             {c?.roleLabel || 'Consejero'}
                           </td>
-                          <td className="border border-slate-300 p-2 font-semibold">{choice}</td>
+                          <td className="border border-slate-300 font-semibold">{choice}</td>
                         </tr>
                       );
                     })}

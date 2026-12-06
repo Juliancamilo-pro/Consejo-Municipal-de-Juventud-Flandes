@@ -159,14 +159,14 @@ export function ActaPropositionsSection({
   };
 
   return (
-    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-4 sm:p-5 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="cmj-section-card space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h4 className="text-xs font-extrabold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
+          <h4 className="cmj-section-title flex items-center gap-1.5">
             <Scale className="h-4 w-4" />
             Sección 5 · Proposiciones, Decisiones y Votaciones Vinculadas
           </h4>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+          <p className="cmj-section-subtitle">
             Conecta proposiciones directamente con el módulo de Votaciones y verifica quórum decisorio y mayorías.
           </p>
         </div>
@@ -177,7 +177,7 @@ export function ActaPropositionsSection({
               <button
                 type="button"
                 onClick={handleAddProposition}
-                className="min-h-[34px] inline-flex items-center gap-1 rounded-xl bg-emerald-700 px-3 py-1 text-xs font-bold text-white hover:bg-emerald-800 cursor-pointer"
+                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-800 cursor-pointer"
               >
                 <Plus className="h-3.5 w-3.5" /> Nueva proposición
               </button>
@@ -185,7 +185,7 @@ export function ActaPropositionsSection({
                 <button
                   type="button"
                   onClick={() => setShowNewVoteForm((v) => !v)}
-                  className="min-h-[34px] inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-1 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-emerald-600 cursor-pointer"
+                  className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-emerald-600 cursor-pointer"
                 >
                   <VoteIcon className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" /> Crear votación
                 </button>
@@ -195,15 +195,15 @@ export function ActaPropositionsSection({
           <button
             type="button"
             onClick={() => setRawMode((v) => !v)}
-            className="min-h-[34px] inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300 cursor-pointer"
+            className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 cursor-pointer"
           >
-            <FileText className="h-3 w-3" /> {rawMode ? 'Tarjetas estructuradas' : 'Texto libre'}
+            <FileText className="h-3.5 w-3.5" /> {rawMode ? 'Tarjetas estructuradas' : 'Texto libre'}
           </button>
         </div>
       </div>
 
       {/* Confirmación de sesión sin votaciones */}
-      <label className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 px-3 py-2 text-xs text-slate-700 dark:text-slate-200 cursor-pointer">
+      <label className="min-h-[44px] flex items-center gap-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 px-3.5 py-2.5 text-xs text-slate-700 dark:text-slate-200 cursor-pointer">
         <input
           type="checkbox"
           disabled={locked}
@@ -221,43 +221,49 @@ export function ActaPropositionsSection({
       {showNewVoteForm && !locked && (
         <form
           onSubmit={handleCreateLinkedVote}
-          className="rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/50 dark:bg-emerald-950/20 p-3.5 space-y-2.5"
+          className="rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/50 dark:bg-emerald-950/20 p-5 space-y-4"
         >
           <p className="text-xs font-bold text-slate-900 dark:text-white">
             Crear votación oficial vinculada en el módulo Votos
           </p>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            <input
-              type="text"
-              required
-              value={newVoteTitle}
-              onChange={(e) => setNewVoteTitle(e.target.value)}
-              placeholder="Título de la proposición o acuerdo a votar..."
-              className="sm:col-span-2 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs"
-            />
-            <select
-              value={newVoteMajority}
-              onChange={(e) => setNewVoteMajority(e.target.value as MajorityType)}
-              className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
-            >
-              <option value="simple">Mayoría simple</option>
-              <option value="absoluta">Mayoría absoluta (mitad + 1)</option>
-              <option value="dos_tercios">Mayoría calificada (2/3)</option>
-              <option value="unanimidad">Unanimidad</option>
-            </select>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="sm:col-span-2">
+              <label className="cmj-label">Título de la proposición o acuerdo a votar *</label>
+              <input
+                type="text"
+                required
+                value={newVoteTitle}
+                onChange={(e) => setNewVoteTitle(e.target.value)}
+                placeholder="Ej: Aprobación del Plan de Acción Juvenil"
+                className="cmj-input"
+              />
+            </div>
+            <div>
+              <label className="cmj-label">Tipo de mayoría</label>
+              <select
+                value={newVoteMajority}
+                onChange={(e) => setNewVoteMajority(e.target.value as MajorityType)}
+                className="cmj-input"
+              >
+                <option value="simple">Mayoría simple</option>
+                <option value="absoluta">Mayoría absoluta (mitad + 1)</option>
+                <option value="dos_tercios">Mayoría calificada (2/3)</option>
+                <option value="unanimidad">Unanimidad</option>
+              </select>
+            </div>
           </div>
-          <div className="flex justify-end gap-2">
+          <div className="flex justify-center gap-3 pt-1">
             <button
               type="button"
               onClick={() => setShowNewVoteForm(false)}
-              className="min-h-[34px] rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1 text-xs font-semibold cursor-pointer"
+              className="cmj-btn-secondary"
             >
               Cancelar
             </button>
             <button
               type="submit"
               disabled={creatingVote}
-              className="min-h-[34px] rounded-lg bg-emerald-700 px-3.5 py-1 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-60 cursor-pointer"
+              className="cmj-btn-primary"
             >
               {creatingVote ? 'Creando...' : 'Crear y vincular'}
             </button>
@@ -266,115 +272,133 @@ export function ActaPropositionsSection({
       )}
 
       {rawMode ? (
-        <textarea
-          rows={5}
-          disabled={locked}
-          value={editPropositions}
-          onChange={(e) => onPropositionsChange(e.target.value)}
-          placeholder="Describe las proposiciones, constancias y acuerdos aprobados..."
-          className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5 text-xs leading-relaxed disabled:opacity-60"
-        />
+        <div>
+          <label className="cmj-label">Proposiciones y decisiones en texto libre</label>
+          <textarea
+            rows={5}
+            disabled={locked}
+            value={editPropositions}
+            onChange={(e) => onPropositionsChange(e.target.value)}
+            placeholder="Describe las proposiciones, constancias y acuerdos aprobados..."
+            className="cmj-textarea"
+          />
+        </div>
       ) : (
-        <div className="space-y-3">
+        <div className="space-y-4">
           {items.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-4 text-center space-y-2">
+            <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-6 text-center space-y-2">
               <p className="text-xs text-slate-500">
                 {editPropositions.trim()
                   ? 'Texto actual registrado en proposiciones (puedes añadir tarjetas estructuradas o editar en "Texto libre"):'
                   : 'No hay proposiciones estructuradas todavía.'}
               </p>
               {editPropositions.trim() && (
-                <p className="text-[11px] text-slate-600 dark:text-slate-300 whitespace-pre-wrap text-left bg-slate-50 dark:bg-slate-950 p-3 rounded-xl border border-slate-200 dark:border-slate-800">
+                <p className="text-xs text-slate-600 dark:text-slate-300 whitespace-pre-wrap text-left bg-slate-50 dark:bg-slate-950 p-4 rounded-xl border border-slate-200 dark:border-slate-800 leading-relaxed">
                   {editPropositions}
                 </p>
               )}
             </div>
           ) : (
-            <div className="space-y-2.5">
+            <div className="space-y-4">
               {items.map((prop) => {
                 const pMeta = PROP_STATUS_META[prop.status || 'aprobada'];
                 return (
                   <div
                     key={prop.id}
-                    className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/50 p-3.5 space-y-2.5"
+                    className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/50 p-4 space-y-4"
                   >
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-                      <input
-                        type="text"
-                        disabled={locked}
-                        value={prop.number}
-                        onChange={(e) =>
-                          handleUpdateProposition(prop.id, { number: e.target.value })
-                        }
-                        placeholder="Ej: Prop. 01"
-                        className="min-h-[34px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs font-mono-num font-bold"
-                      />
-                      <input
-                        type="text"
-                        list="cmj-prop-authors"
-                        disabled={locked}
-                        value={prop.authorName}
-                        onChange={(e) =>
-                          handleUpdateProposition(prop.id, { authorName: e.target.value })
-                        }
-                        placeholder="Autor / Ponente"
-                        className="min-h-[34px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs"
-                      />
-                      <select
-                        disabled={locked}
-                        value={prop.status}
-                        onChange={(e) =>
-                          handleUpdateProposition(prop.id, {
-                            status: e.target.value as ActaPropositionItem['status'],
-                          })
-                        }
-                        className={`min-h-[34px] rounded-lg border px-2.5 py-1 text-xs font-bold ${pMeta.badgeCls}`}
-                      >
-                        <option value="aprobada">Aprobada</option>
-                        <option value="negada">Negada</option>
-                        <option value="aplazada">Aplazada</option>
-                        <option value="retirada">Retirada</option>
-                      </select>
-                      <div className="flex items-center gap-1">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
+                      <div>
+                        <label className="cmj-label">Número</label>
+                        <input
+                          type="text"
+                          disabled={locked}
+                          value={prop.number}
+                          onChange={(e) =>
+                            handleUpdateProposition(prop.id, { number: e.target.value })
+                          }
+                          placeholder="Ej: Prop. 01"
+                          className="cmj-input font-mono-num font-bold"
+                        />
+                      </div>
+                      <div>
+                        <label className="cmj-label">Autor / Ponente</label>
+                        <input
+                          type="text"
+                          list="cmj-prop-authors"
+                          disabled={locked}
+                          value={prop.authorName}
+                          onChange={(e) =>
+                            handleUpdateProposition(prop.id, { authorName: e.target.value })
+                          }
+                          placeholder="Autor / Ponente"
+                          className="cmj-input"
+                        />
+                      </div>
+                      <div>
+                        <label className="cmj-label">Decisión</label>
                         <select
                           disabled={locked}
-                          aria-label="Votación vinculada a la proposición"
-                          value={prop.linkedVoteId || ''}
+                          value={prop.status}
                           onChange={(e) =>
-                            handleUpdateProposition(prop.id, { linkedVoteId: e.target.value })
+                            handleUpdateProposition(prop.id, {
+                              status: e.target.value as ActaPropositionItem['status'],
+                            })
                           }
-                          className="flex-1 min-h-[34px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs truncate"
+                          className={`cmj-input font-bold ${pMeta.badgeCls}`}
                         >
-                          <option value="">Sin votación vinculada</option>
-                          {votes.slice(0, 20).map((v) => (
-                            <option key={v.id} value={v.id}>
-                              {v.title}
-                            </option>
-                          ))}
+                          <option value="aprobada">Aprobada</option>
+                          <option value="negada">Negada</option>
+                          <option value="aplazada">Aplazada</option>
+                          <option value="retirada">Retirada</option>
                         </select>
-                        {!locked && (
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveProposition(prop.id)}
-                            aria-label="Eliminar proposición"
-                            className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer shrink-0"
+                      </div>
+                      <div>
+                        <label className="cmj-label">Votación vinculada</label>
+                        <div className="flex items-center gap-2">
+                          <select
+                            disabled={locked}
+                            aria-label="Votación vinculada a la proposición"
+                            value={prop.linkedVoteId || ''}
+                            onChange={(e) =>
+                              handleUpdateProposition(prop.id, { linkedVoteId: e.target.value })
+                            }
+                            className="cmj-input flex-1"
                           >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        )}
+                            <option value="">Sin votación vinculada</option>
+                            {votes.slice(0, 20).map((v) => (
+                              <option key={v.id} value={v.id}>
+                                {v.title}
+                              </option>
+                            ))}
+                          </select>
+                          {!locked && (
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveProposition(prop.id)}
+                              aria-label="Eliminar proposición"
+                              className="h-11 w-11 inline-flex items-center justify-center rounded-xl border border-rose-200 dark:border-rose-900 bg-white dark:bg-slate-900 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer shrink-0"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </div>
 
-                    <textarea
-                      rows={2}
-                      disabled={locked}
-                      value={prop.text}
-                      onChange={(e) =>
-                        handleUpdateProposition(prop.id, { text: e.target.value })
-                      }
-                      placeholder="Texto completo de la proposición o decisión..."
-                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs leading-relaxed"
-                    />
+                    <div>
+                      <label className="cmj-label">Texto de la proposición o decisión</label>
+                      <textarea
+                        rows={3}
+                        disabled={locked}
+                        value={prop.text}
+                        onChange={(e) =>
+                          handleUpdateProposition(prop.id, { text: e.target.value })
+                        }
+                        placeholder="Texto completo de la proposición o decisión..."
+                        className="cmj-textarea"
+                      />
+                    </div>
                   </div>
                 );
               })}
@@ -392,20 +416,20 @@ export function ActaPropositionsSection({
 
       {/* Selector rápido de votaciones del módulo + Resultados detallados */}
       {votes.length > 0 && (
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/50 p-3.5 space-y-3">
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/50 p-4 space-y-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-              <VoteIcon className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />
+              <VoteIcon className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
               Votaciones del sistema vinculadas al acta ({linkedVotes.length})
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2.5">
             {votes.slice(0, 16).map((v) => {
               const checked = editLinkedVoteIds.includes(v.id);
               return (
                 <label
                   key={v.id}
-                  className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
+                  className={`min-h-[40px] inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold cursor-pointer ${
                     checked
                       ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300'
                       : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300'
@@ -417,7 +441,7 @@ export function ActaPropositionsSection({
                     checked={checked}
                     onChange={() => onToggleVoteId(v.id)}
                   />
-                  <span className="truncate max-w-[220px]">{v.title}</span>
+                  <span className="break-words">{v.title}</span>
                 </label>
               );
             })}

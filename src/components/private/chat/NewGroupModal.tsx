@@ -268,7 +268,7 @@ export function NewGroupModal({
                 )}
               </button>
               <div className="flex-1 min-w-0">
-                <label className="block text-xs font-bold mb-1">Nombre del grupo *</label>
+                <label className="cmj-label">Nombre del grupo *</label>
                 <input
                   type="text"
                   required
@@ -276,18 +276,18 @@ export function NewGroupModal({
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Ej: Mesa Logística Semana de la Juventud"
-                  className="w-full rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="cmj-input text-xs"
                 />
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
               <div>
-                <label className="block text-xs font-bold mb-1">Categoría</label>
+                <label className="cmj-label">Categoría</label>
                 <select
                   value={groupCategory}
                   onChange={(e) => setGroupCategory(e.target.value as ChatGroupCategory)}
-                  className="w-full rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="cmj-input text-xs"
                 >
                   {GROUP_CATEGORIES.map((c) => (
                     <option key={c.value} value={c.value}>
@@ -297,25 +297,25 @@ export function NewGroupModal({
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-bold mb-1">Descripción (opcional)</label>
+                <label className="cmj-label">Descripción (opcional)</label>
                 <input
                   type="text"
                   maxLength={300}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="Objetivo del grupo..."
-                  className="w-full rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="cmj-input text-xs"
                 />
               </div>
               <div>
-                <label className="flex items-center gap-1 text-xs font-bold mb-1">
+                <label className="cmj-label flex items-center gap-1">
                   <Clock className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />
                   Temporales
                 </label>
                 <select
                   value={disappearingSec}
                   onChange={(e) => setDisappearingSec(Number(e.target.value))}
-                  className="w-full rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="cmj-input text-xs"
                 >
                   {DISAPPEARING_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>
@@ -372,13 +372,13 @@ export function NewGroupModal({
                 )}
               </div>
               <div className="relative">
-                <Search className="h-3.5 w-3.5 text-[var(--cmj-text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+                <Search className="h-4 w-4 text-[var(--cmj-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="search"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder="Filtrar consejeros..."
-                  className="w-full rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] pl-8 pr-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="cmj-input cmj-input-with-icon text-xs"
                 />
               </div>
 
@@ -437,18 +437,18 @@ export function NewGroupModal({
               </div>
             </div>
 
-            <div className="flex justify-end gap-2 pt-2">
+            <div className="flex justify-end gap-2.5 pt-2">
               <button
                 type="button"
                 onClick={onClose}
-                className="min-h-[40px] px-4 rounded-xl border border-[var(--cmj-border)] text-xs font-semibold cursor-pointer"
+                className="cmj-btn-secondary"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
                 disabled={submitting}
-                className="min-h-[40px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                className="cmj-btn-primary"
               >
                 {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                 Crear grupo
@@ -462,28 +462,28 @@ export function NewGroupModal({
               incorporarte de inmediato.
             </div>
             <div>
-              <label className="block text-xs font-bold mb-1">Código de invitación *</label>
+              <label className="cmj-label">Código de invitación *</label>
               <input
                 type="text"
                 required
                 value={inviteCode}
                 onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
                 placeholder="Ej: A1B2C3D4E5"
-                className="w-full rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] px-3 py-2.5 text-sm font-mono-num uppercase tracking-widest focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                className="cmj-input text-sm font-mono-num uppercase tracking-widest"
               />
             </div>
-            <div className="flex justify-end gap-2 pt-2">
+            <div className="flex justify-end gap-2.5 pt-2">
               <button
                 type="button"
                 onClick={onClose}
-                className="min-h-[40px] px-4 rounded-xl border border-[var(--cmj-border)] text-xs font-semibold cursor-pointer"
+                className="cmj-btn-secondary"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
                 disabled={submitting}
-                className="min-h-[40px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                className="cmj-btn-primary"
               >
                 {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                 Unirme al grupo

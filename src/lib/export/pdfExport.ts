@@ -85,6 +85,7 @@ function drawInstitutionalBanner(
   }
 ): number {
   const pageWidth = doc.internal.pageSize.getWidth();
+  const centerX = pageWidth / 2;
   const margin = 14;
 
   // Tricolor top stripe
@@ -96,44 +97,46 @@ function drawInstitutionalBanner(
   doc.setFillColor(206, 17, 38);
   doc.rect(margin + stripeW * 0.75, 10, stripeW * 0.25, 1.5, 'F');
 
-  // Logo or monogram preserving aspect ratio
-  let logoUsedWidth = 14;
+  // Centered institutional logo preserving aspect ratio
+  let cursorY = 14;
   if (logo) {
     try {
       const ratio = logo.width / Math.max(1, logo.height);
-      const maxH = 14;
-      const maxW = 45;
+      const maxH = 16;
+      const maxW = 54;
       let drawW = maxH * ratio;
       let drawH = maxH;
       if (drawW > maxW) {
         drawW = maxW;
         drawH = maxW / ratio;
       }
-      const drawY = 12.5 + (14.5 - drawH) / 2;
-      doc.addImage(logo.dataUrl, 'PNG', margin, drawY, drawW, drawH);
-      logoUsedWidth = drawW;
+      doc.addImage(logo.dataUrl, 'PNG', centerX - drawW / 2, cursorY, drawW, drawH);
+      cursorY += drawH + 3.5;
     } catch {
       doc.setFillColor(4, 120, 87);
-      doc.roundedRect(margin, 13.5, 14, 14, 2, 2, 'F');
+      doc.roundedRect(centerX - 7, cursorY, 14, 14, 2, 2, 'F');
+      cursorY += 17;
     }
   } else {
     doc.setFillColor(4, 120, 87);
-    doc.roundedRect(margin, 13.5, 14, 14, 2, 2, 'F');
+    doc.roundedRect(centerX - 7, cursorY, 14, 14, 2, 2, 'F');
     doc.setTextColor(255, 255, 255);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8);
-    doc.text('CMJ', margin + 7, 22, { align: 'center' });
+    doc.text('CMJ', centerX, cursorY + 8.5, { align: 'center' });
+    cursorY += 17;
   }
 
-  const textX = margin + logoUsedWidth + 4;
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10);
+  doc.setFontSize(10.5);
   doc.setTextColor(6, 95, 70);
   doc.text(
     params.organizationTitle || 'CONSEJO MUNICIPAL DE JUVENTUDES DE FLANDES · TOLIMA',
-    textX,
-    18
+    centerX,
+    cursorY,
+    { align: 'center' }
   );
+  cursorY += 4.5;
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
@@ -141,30 +144,34 @@ function drawInstitutionalBanner(
   doc.text(
     params.headerSubtitle ||
       `Ley Estatutaria 1622 de 2013 y Ley 1885 de 2018 · Módulo: ${params.moduleName}`,
-    textX,
-    22.5
+    centerX,
+    cursorY,
+    { align: 'center' }
   );
+  cursorY += 4;
 
   doc.setFontSize(7.5);
   const nowStr = formatBogotaDateTime(new Date().toISOString());
   doc.text(
     `Generado: ${nowStr}${params.generatedBy ? ` · Por: ${params.generatedBy}` : ''}`,
-    textX,
-    26.5
+    centerX,
+    cursorY,
+    { align: 'center' }
   );
+  cursorY += 3;
 
   // Divider
   doc.setDrawColor(4, 120, 87);
   doc.setLineWidth(0.5);
-  doc.line(margin, 29.5, pageWidth - margin, 29.5);
+  doc.line(margin, cursorY, pageWidth - margin, cursorY);
 
-  // Title block
-  let y = 36;
+  // Centered title block
+  let y = cursorY + 6.5;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(13.5);
   doc.setTextColor(15, 23, 42);
   const titleLines = doc.splitTextToSize(params.reportTitle, pageWidth - margin * 2);
-  doc.text(titleLines, margin, y);
+  doc.text(titleLines, centerX, y, { align: 'center' });
   y += titleLines.length * 5.6;
 
   if (params.subtitle) {
@@ -172,7 +179,7 @@ function drawInstitutionalBanner(
     doc.setFontSize(9);
     doc.setTextColor(51, 65, 85);
     const subLines = doc.splitTextToSize(params.subtitle, pageWidth - margin * 2);
-    doc.text(subLines, margin, y);
+    doc.text(subLines, centerX, y, { align: 'center' });
     y += subLines.length * 4.2 + 1;
   }
 
@@ -184,7 +191,7 @@ function drawInstitutionalBanner(
       `Filtros aplicados: ${params.filtersSummary}`,
       pageWidth - margin * 2
     );
-    doc.text(filterLines, margin, y);
+    doc.text(filterLines, centerX, y, { align: 'center' });
     y += filterLines.length * 3.8 + 1.5;
   }
 

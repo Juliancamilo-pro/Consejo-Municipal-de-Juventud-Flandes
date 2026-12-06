@@ -617,9 +617,9 @@ export function DepartamentalModule({
       <div className="cmj-card p-6 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1 min-w-0">
-            <h2 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
+            <h2 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2 leading-snug">
               <Building2 className="h-5 w-5 text-purple-600 dark:text-purple-400 shrink-0" />
-              <span className="truncate">Gestión e Interlocución Departamental · Tolima</span>
+              <span>Gestión e Interlocución Departamental · Tolima</span>
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               Articulación con el Consejo Departamental de Juventud del Tolima (Ley 1622 de 2013 y Ley 1885 de 2018): propuestas, veeduría juvenil e informes de gestión.

@@ -343,22 +343,22 @@ export function RoleGuideModule({
           </div>
         </div>
 
-        <div className="flex flex-col sm:flex-row gap-2.5">
+        <div className="flex flex-col sm:flex-row gap-3">
           <div className="relative flex-1">
-            <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Buscar acción, módulo o permiso (ej. actas, agenda, galería)..."
-              className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 pl-9 pr-3 py-2 text-xs"
+              className="cmj-input cmj-input-with-icon"
             />
           </div>
           <select
             aria-label="Filtrar por módulo"
             value={moduleFilter}
             onChange={(e) => setModuleFilter(e.target.value)}
-            className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
+            className="cmj-input sm:w-auto"
           >
             <option value="all">Todos los módulos ({PERMISSIONS_CATALOG.length})</option>
             {modules.map((m) => (
@@ -502,34 +502,31 @@ export function RoleGuideModule({
           )}
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-[11px] border-collapse">
+        <div className="cmj-table-wrap">
+          <table className="cmj-table text-[11px]">
             <thead>
-              <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
-                <th className="py-2.5 px-2 font-semibold">Módulo</th>
-                <th className="py-2.5 px-2 font-semibold">Permiso y detalle</th>
+              <tr className="text-slate-500">
+                <th>Módulo</th>
+                <th>Permiso y detalle</th>
                 {MATRIX_ROLES.map((r) => (
-                  <th key={r.key} className="py-2.5 px-2 font-semibold text-center whitespace-nowrap">
+                  <th key={r.key} className="text-center whitespace-nowrap">
                     {r.short}
                   </th>
                 ))}
-                <th className="py-2.5 px-2 font-semibold text-center">Coord. Com.</th>
-                <th className="py-2.5 px-2 font-semibold text-center">Solicitable</th>
+                <th className="text-center whitespace-nowrap">Coord. Com.</th>
+                <th className="text-center whitespace-nowrap">Solicitable</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+            <tbody>
               {filteredCatalog.map((row) => {
                 const isCoord = COORDINATOR_SCOPED_PERMISSIONS.includes(row.key);
                 const legacyNote = legacyContextMap.get(row.key);
                 return (
-                  <tr
-                    key={row.key}
-                    className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30"
-                  >
-                    <td className="py-2.5 px-2 font-semibold text-slate-900 dark:text-white whitespace-nowrap">
+                  <tr key={row.key}>
+                    <td className="font-semibold text-slate-900 dark:text-white whitespace-nowrap">
                       {row.moduleLabel}
                     </td>
-                    <td className="py-2.5 px-2 text-slate-700 dark:text-slate-200 max-w-[300px]">
+                    <td className="text-slate-700 dark:text-slate-200 min-w-[240px] max-w-[320px]">
                       <div className="font-semibold">{row.label}</div>
                       <div className="text-[10px] text-slate-500 dark:text-slate-400">
                         {legacyNote ? `${row.description} (${legacyNote})` : row.description}
@@ -545,7 +542,7 @@ export function RoleGuideModule({
                         return (
                           <td
                             key={r.key}
-                            className="py-2.5 px-2 text-center font-semibold text-rose-700 dark:text-rose-400"
+                            className="text-center font-semibold text-rose-700 dark:text-rose-400 whitespace-nowrap"
                           >
                             <span className="inline-flex items-center gap-0.5">
                               <Lock className="h-3 w-3" /> Sin voto
@@ -556,7 +553,7 @@ export function RoleGuideModule({
                       return (
                         <td
                           key={r.key}
-                          className={`py-2.5 px-2 text-center ${
+                          className={`text-center whitespace-nowrap ${
                             hasPerm
                               ? 'font-bold text-emerald-700 dark:text-emerald-300'
                               : 'text-slate-400'
@@ -566,10 +563,10 @@ export function RoleGuideModule({
                         </td>
                       );
                     })}
-                    <td className="py-2.5 px-2 text-center font-semibold text-teal-700 dark:text-teal-300">
+                    <td className="text-center font-semibold text-teal-700 dark:text-teal-300 whitespace-nowrap">
                       {isCoord ? 'Su comisión' : '—'}
                     </td>
-                    <td className="py-2.5 px-2 text-center">
+                    <td className="text-center whitespace-nowrap">
                       {row.requestable ? (
                         <span className="rounded bg-emerald-50 dark:bg-emerald-950/50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
                           Sí

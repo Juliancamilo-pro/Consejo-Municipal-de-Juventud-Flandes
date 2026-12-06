@@ -308,9 +308,9 @@ export function LetterComposer({
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       {/* Panel izquierdo: Selector y variables */}
-      <div className="lg:col-span-5 cmj-card p-5 space-y-4 no-print">
+      <div className="lg:col-span-5 cmj-card p-6 space-y-5 no-print">
         <div>
-          <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+          <label className="cmj-label">
             Plantilla base
           </label>
           <select
@@ -320,7 +320,7 @@ export function LetterComposer({
               setManualBodyMode(false);
               setLastSavedLetter(null);
             }}
-            className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs font-semibold"
+            className="cmj-input font-semibold"
           >
             {templates.map((t) => (
               <option key={t.id} value={t.id}>
@@ -329,40 +329,40 @@ export function LetterComposer({
             ))}
           </select>
           {selected.description && (
-            <p className="text-[11px] text-slate-500 mt-1">{selected.description}</p>
+            <p className="text-[11px] text-slate-500 mt-1.5">{selected.description}</p>
           )}
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-[11px] font-semibold text-slate-500 mb-1">Destinatario</label>
+            <label className="cmj-label">Destinatario</label>
             <input
               type="text"
               value={destinatario}
               onChange={(e) => setDestinatario(e.target.value)}
-              className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs"
+              className="cmj-input"
             />
           </div>
           <div>
-            <label className="block text-[11px] font-semibold text-slate-500 mb-1">Cargo</label>
+            <label className="cmj-label">Cargo</label>
             <input
               type="text"
               value={cargoDestinatario}
               onChange={(e) => setCargoDestinatario(e.target.value)}
-              className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs"
+              className="cmj-input"
             />
           </div>
           <div>
-            <label className="block text-[11px] font-semibold text-slate-500 mb-1">Entidad</label>
+            <label className="cmj-label">Entidad</label>
             <input
               type="text"
               value={entidad}
               onChange={(e) => setEntidad(e.target.value)}
-              className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs"
+              className="cmj-input"
             />
           </div>
           <div>
-            <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+            <label className="cmj-label">
               Correo (para envío)
             </label>
             <input
@@ -370,29 +370,29 @@ export function LetterComposer({
               value={recipientEmail}
               onChange={(e) => setRecipientEmail(e.target.value)}
               placeholder="correo@entidad.gov.co"
-              className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs"
+              className="cmj-input"
             />
           </div>
         </div>
 
         <div>
-          <label className="block text-[11px] font-semibold text-slate-500 mb-1">Asunto</label>
+          <label className="cmj-label">Asunto</label>
           <input
             type="text"
             value={asunto}
             onChange={(e) => setAsunto(e.target.value)}
-            className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs font-medium"
+            className="cmj-input font-medium"
           />
         </div>
 
         <div>
-          <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+          <label className="cmj-label">
             Ámbito de firmas
           </label>
           <select
             value={selectedCommissionId}
             onChange={(e) => setSelectedCommissionId(e.target.value)}
-            className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs"
+            className="cmj-input"
           >
             <option value="">Mesa Directiva CMJ (Presidente, Vicepresidente, Secretario)</option>
             {commissions.map((c) => (
@@ -403,9 +403,9 @@ export function LetterComposer({
           </select>
         </div>
 
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between">
-            <label className="text-[11px] font-semibold text-slate-500">
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <label className="cmj-label mb-0">
               {manualBodyMode ? 'Texto libre completo' : 'Contenido / Solicitud'}
             </label>
             <button
@@ -424,7 +424,7 @@ export function LetterComposer({
               rows={9}
               value={manualBodyText}
               onChange={(e) => setManualBodyText(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs font-mono"
+              className="cmj-textarea font-mono text-xs"
             />
           ) : (
             <textarea
@@ -432,28 +432,28 @@ export function LetterComposer({
               value={contenido}
               onChange={(e) => setContenido(e.target.value)}
               placeholder="Redacta los puntos, fechas, compromisos o solicitudes específicas..."
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
+              className="cmj-textarea text-xs"
             />
           )}
         </div>
 
-        <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+        <div className="flex flex-wrap gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
           <button
             type="button"
             disabled={submitting !== null}
             onClick={() => void handleEmitOrDraft(false)}
-            className="min-h-[38px] flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3.5 py-2 text-xs font-semibold text-white cursor-pointer disabled:opacity-60"
+            className="cmj-btn-primary flex-1"
           >
-            <CheckCircle2 className="h-3.5 w-3.5" />
+            <CheckCircle2 className="h-4 w-4" />
             {submitting === 'emit' ? 'Emitiendo...' : 'Emitir con Consecutivo'}
           </button>
           <button
             type="button"
             disabled={submitting !== null}
             onClick={() => void handleEmitOrDraft(true)}
-            className="min-h-[38px] inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-semibold cursor-pointer disabled:opacity-60"
+            className="cmj-btn-secondary"
           >
-            <Save className="h-3.5 w-3.5" /> Borrador
+            <Save className="h-4 w-4" /> Borrador
           </button>
         </div>
 
@@ -598,7 +598,9 @@ export function LetterComposer({
           <div className="h-1 w-full rounded-full cmj-tricolor-hairline" />
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-300 pb-4">
             <div className="flex items-center gap-3">
-              {selected.letterheadConfig?.showEmblem !== false && <BrandLogo size="sm" />}
+              {selected.letterheadConfig?.showEmblem !== false && (
+                <BrandLogo variant="portal" size="sm" className="cmj-print-logo shrink-0" />
+              )}
               <div>
                 <p className="text-xs font-extrabold uppercase text-emerald-800">
                   {selected.letterheadConfig?.orgTitle ||

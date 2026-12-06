@@ -258,8 +258,8 @@ export function DeptOverviewPanel({
           {commissionBreakdown.length === 0 ? (
             <p className="text-xs text-slate-500 py-4">Sin comisiones configuradas.</p>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs">
+            <div className="cmj-table-wrap">
+              <table className="cmj-table text-xs">
                 <thead>
                   <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] text-slate-500">
                     <th className="py-2 text-left font-semibold">Comisión</th>

@@ -209,24 +209,30 @@ export function DocumentUploadModal({
       onClose={onClose}
     >
       <div className="space-y-4">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <input
-            type="text"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="Título (opcional si subes varios)"
-            aria-label="Título del documento"
-            className="sm:col-span-2 min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm"
-          />
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="sm:col-span-2">
+            <label htmlFor="doc-upload-title" className="cmj-label">
+              Título del documento (opcional si subes varios)
+            </label>
+            <input
+              id="doc-upload-title"
+              type="text"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="Ej: Acta de Plenaria No. 08 o Plan de Acción"
+              className="cmj-input"
+            />
+          </div>
 
           <div>
-            <label className="block text-[11px] font-semibold text-slate-500 mb-1">Carpeta</label>
+            <label htmlFor="doc-upload-folder" className="cmj-label">Carpeta</label>
             <input
+              id="doc-upload-folder"
               type="text"
               list="cmj-upload-folders"
               value={folder}
               onChange={(e) => setFolder(e.target.value)}
-              className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
+              className="cmj-input text-xs"
             />
             <datalist id="cmj-upload-folders">
               {folders.map((f) => (
@@ -235,13 +241,14 @@ export function DocumentUploadModal({
             </datalist>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-[11px] font-semibold text-slate-500 mb-1">Categoría</label>
+              <label htmlFor="doc-upload-category" className="cmj-label">Categoría</label>
               <select
+                id="doc-upload-category"
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
-                className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-2 text-xs"
+                className="cmj-input text-xs"
               >
                 {DOCUMENT_CATEGORIES.map((cat) => (
                   <option key={cat} value={cat}>
@@ -251,34 +258,40 @@ export function DocumentUploadModal({
               </select>
             </div>
             <div>
-              <label className="block text-[11px] font-semibold text-slate-500 mb-1">Versión</label>
+              <label htmlFor="doc-upload-version" className="cmj-label">Versión</label>
               <input
+                id="doc-upload-version"
                 type="text"
                 value={version}
                 onChange={(e) => setVersion(e.target.value)}
-                className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-2 text-xs font-mono-num"
+                className="cmj-input text-xs font-mono-num"
               />
             </div>
           </div>
         </div>
 
-        <textarea
-          rows={2}
-          value={description}
-          onChange={(e) => setDescription(e.target.value)}
-          placeholder="Descripción o resumen ejecutivo del documento..."
-          className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
-        />
+        <div>
+          <label htmlFor="doc-upload-desc" className="cmj-label">Descripción o resumen</label>
+          <textarea
+            id="doc-upload-desc"
+            rows={2}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="Descripción o resumen ejecutivo del documento..."
+            className="cmj-textarea min-h-[92px] text-xs"
+          />
+        </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+            <label htmlFor="doc-upload-scope" className="cmj-label">
               Alcance de acceso
             </label>
             <select
+              id="doc-upload-scope"
               value={accessScope}
               onChange={(e) => setAccessScope(e.target.value as DocumentAccessScope)}
-              className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
+              className="cmj-input text-xs"
             >
               {(Object.keys(ACCESS_SCOPE_META) as DocumentAccessScope[]).map((sc) => (
                 <option key={sc} value={sc}>
@@ -286,17 +299,18 @@ export function DocumentUploadModal({
                 </option>
               ))}
             </select>
-            <p className="text-[11px] text-slate-500 mt-1">{ACCESS_SCOPE_META[accessScope]?.desc}</p>
+            <p className="text-[11px] text-slate-500 mt-1.5 leading-snug">{ACCESS_SCOPE_META[accessScope]?.desc}</p>
           </div>
 
           <div>
-            <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+            <label htmlFor="doc-upload-comm" className="cmj-label">
               Comisión responsable
             </label>
             <select
+              id="doc-upload-comm"
               value={commissionId}
               onChange={(e) => setCommissionId(e.target.value)}
-              className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
+              className="cmj-input text-xs"
             >
               <option value="">General / Todas</option>
               {commissions.map((c) => (
@@ -313,21 +327,21 @@ export function DocumentUploadModal({
             <p className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
               Comisiones autorizadas para consultar este documento:
             </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {commissions.map((c) => {
                 const checked = allowedCommissionIds.includes(c.id);
                 return (
                   <label
                     key={c.id}
-                    className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer"
+                    className="flex items-start gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer leading-snug"
                   >
                     <input
                       type="checkbox"
                       checked={checked}
                       onChange={() => toggleAllowedCommission(c.id)}
-                      className="rounded border-slate-300 text-emerald-700"
+                      className="mt-0.5 rounded border-slate-300 text-emerald-700 shrink-0"
                     />
-                    <span className="truncate">{c.name}</span>
+                    <span>{c.name}</span>
                   </label>
                 );
               })}
@@ -336,18 +350,19 @@ export function DocumentUploadModal({
         )}
 
         {/* Vinculación con registro de la plataforma */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+            <label htmlFor="doc-upload-linked-type" className="cmj-label">
               Vincular con módulo (opcional)
             </label>
             <select
+              id="doc-upload-linked-type"
               value={linkedEntityType}
               onChange={(e) => {
                 setLinkedEntityType(e.target.value as DocumentLinkedEntityType);
                 setLinkedEntityId('');
               }}
-              className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs"
+              className="cmj-input text-xs"
             >
               <option value="">Sin vinculación específica</option>
               {(Object.keys(LINKED_ENTITY_LABELS) as Array<Exclude<DocumentLinkedEntityType, ''>>).map(
@@ -362,13 +377,14 @@ export function DocumentUploadModal({
 
           {linkedEntityType && (
             <div>
-              <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+              <label htmlFor="doc-upload-linked-id" className="cmj-label">
                 Registro vinculado
               </label>
               <select
+                id="doc-upload-linked-id"
                 value={linkedEntityId}
                 onChange={(e) => setLinkedEntityId(e.target.value)}
-                className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs"
+                className="cmj-input text-xs"
               >
                 <option value="">Selecciona registro...</option>
                 {entityOptions.map((opt) => (
@@ -382,11 +398,13 @@ export function DocumentUploadModal({
         </div>
 
         {/* Etiquetas */}
-        <div className="space-y-1.5">
-          <div className="flex gap-2">
+        <div className="space-y-2">
+          <label htmlFor="doc-upload-tag" className="cmj-label">Etiquetas (opcional)</label>
+          <div className="flex gap-2.5">
             <div className="relative flex-1">
-              <Tag className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Tag className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
+                id="doc-upload-tag"
                 type="text"
                 value={tagDraft}
                 onChange={(e) => setTagDraft(e.target.value)}
@@ -397,13 +415,13 @@ export function DocumentUploadModal({
                   }
                 }}
                 placeholder="Agregar etiqueta (ej: presupuesto, ley1622)..."
-                className="w-full min-h-[36px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 pl-8 pr-3 py-1.5 text-xs"
+                className="cmj-input cmj-input-with-icon text-xs"
               />
             </div>
             <button
               type="button"
               onClick={addTag}
-              className="min-h-[36px] rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              className="cmj-btn-secondary shrink-0"
             >
               Añadir
             </button>

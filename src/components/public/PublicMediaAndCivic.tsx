@@ -588,7 +588,7 @@ export function PublicMediaAndCivic({
         id="noticias"
         className="py-16 border-t border-slate-200/80 dark:border-slate-800/80"
       >
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 space-y-6">
+        <div className="mx-auto max-w-[1360px] px-4 sm:px-6 lg:px-8 space-y-6">
           <div>
             <span className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
               Actualidad Juvenil
@@ -679,7 +679,7 @@ export function PublicMediaAndCivic({
         id="galeria"
         className="py-16 border-t border-slate-200/80 dark:border-slate-800/80"
       >
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 space-y-6">
+        <div className="mx-auto max-w-[1360px] px-4 sm:px-6 lg:px-8 space-y-6">
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
             <div>
               <span className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
@@ -690,13 +690,13 @@ export function PublicMediaAndCivic({
               </h2>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2.5">
               {publishedAlbums.length > 0 && (
                 <select
                   value={albumFilter}
                   onChange={(e) => setAlbumFilter(e.target.value)}
                   aria-label="Filtrar por álbum"
-                  className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
+                  className="cmj-input sm:w-auto"
                 >
                   <option value="todos">Todos los álbumes</option>
                   {publishedAlbums.map((al) => (
@@ -710,7 +710,7 @@ export function PublicMediaAndCivic({
                 value={galCommFilter}
                 onChange={(e) => setGalCommFilter(e.target.value)}
                 aria-label="Filtrar por comisión"
-                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
+                className="cmj-input sm:w-auto"
               >
                 <option value="todas">Todas las comisiones</option>
                 {commissions.map((c) => (
@@ -719,13 +719,13 @@ export function PublicMediaAndCivic({
                   </option>
                 ))}
               </select>
-              <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-1">
+              <div className="inline-flex min-h-[44px] items-center rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-1">
                 {(['all', 'image', 'video'] as const).map((t) => (
                   <button
                     key={t}
                     type="button"
                     onClick={() => setMediaFilter(t)}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                    className={`min-h-[36px] rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
                       mediaFilter === t
                         ? 'bg-emerald-700 text-white'
                         : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -845,7 +845,7 @@ export function PublicMediaAndCivic({
         id="documentos"
         className="py-16 border-t border-slate-200/80 dark:border-slate-800/80"
       >
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 space-y-6">
+        <div className="mx-auto max-w-[1360px] px-4 sm:px-6 lg:px-8 space-y-6">
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
             <div>
               <span className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
@@ -856,8 +856,8 @@ export function PublicMediaAndCivic({
               </h2>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex flex-wrap gap-1 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-1">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="inline-flex min-h-[44px] flex-wrap items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-1">
                 <button
                   type="button"
                   onClick={() => setTransparencyTab('documentos')}
@@ -893,14 +893,14 @@ export function PublicMediaAndCivic({
                   Gestión Departamental ({publicDeptTotal})
                 </button>
               </div>
-              <div className="relative w-full sm:w-auto">
-                <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <div className="relative w-full sm:w-64">
+                <Search className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="search"
                   value={docSearch}
                   onChange={(e) => setDocSearch(e.target.value)}
                   placeholder="Buscar acta, informe o documento..."
-                  className="w-full sm:w-56 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 pl-9 pr-3 py-2 text-xs"
+                  className="cmj-input cmj-input-with-icon"
                 />
               </div>
               {transparencyTab === 'documentos' && (
@@ -908,7 +908,7 @@ export function PublicMediaAndCivic({
                   value={docCategory}
                   onChange={(e) => setDocCategory(e.target.value)}
                   aria-label="Categoría de documento"
-                  className="w-full sm:w-auto rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
+                  className="cmj-input w-full sm:w-auto"
                 >
                   <option value="todas">Todas las categorías</option>
                   {docCategories.map((cat) => (
@@ -1086,21 +1086,21 @@ export function PublicMediaAndCivic({
                   </div>
                 </div>
 
-                <form onSubmit={handleVerifyActaCode} className="flex flex-col sm:flex-row gap-2">
+                <form onSubmit={handleVerifyActaCode} className="flex flex-col sm:flex-row gap-3">
                   <input
                     type="text"
                     value={verifyCodeInput}
                     onChange={(e) => setVerifyCodeInput(e.target.value)}
                     placeholder="Ej: ACTA-2026-001 o código SHA-256..."
                     aria-label="Código o consecutivo de acta a verificar"
-                    className="flex-1 min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-mono-num"
+                    className="cmj-input flex-1 font-mono-num"
                   />
                   <button
                     type="submit"
                     disabled={verifyingActa}
-                    className="min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-4 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                    className="cmj-btn-primary whitespace-nowrap shrink-0"
                   >
-                    <Search className="h-3.5 w-3.5" />
+                    <Search className="h-4 w-4" />
                     {verifyingActa ? 'Verificando...' : 'Verificar autenticidad'}
                   </button>
                 </form>
@@ -1392,7 +1392,7 @@ export function PublicMediaAndCivic({
         id="convocatorias"
         className="py-16 border-t border-slate-200/80 dark:border-slate-800/80"
       >
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 space-y-6">
+        <div className="mx-auto max-w-[1360px] px-4 sm:px-6 lg:px-8 space-y-6">
           <div>
             <span className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
               Incidencia Directa
@@ -1523,7 +1523,7 @@ export function PublicMediaAndCivic({
         id="contacto"
         className="py-16 border-t border-slate-200/80 dark:border-slate-800/80"
       >
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-8">
+        <div className="mx-auto max-w-[1360px] px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-8">
           <div className="lg:col-span-5 space-y-5">
             <div>
               <span className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
@@ -1644,7 +1644,7 @@ export function PublicMediaAndCivic({
           <div className="lg:col-span-7">
             <form
               onSubmit={handleSendContact}
-              className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8 space-y-4"
+              className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8 space-y-5"
             >
               {!citizenAccount && (
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-2xl border border-amber-200 dark:border-amber-900/50 bg-amber-50/70 dark:bg-amber-950/30 px-4 py-3 text-xs text-amber-900 dark:text-amber-200">
@@ -1662,7 +1662,7 @@ export function PublicMediaAndCivic({
               )}
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                <label className="cmj-label">
                   Dirigido a
                 </label>
                 <select
@@ -1677,7 +1677,7 @@ export function PublicMediaAndCivic({
                       setTargetUid(val.slice(2));
                     }
                   }}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5 text-sm"
+                  className="cmj-input"
                 >
                   <option value="board">
                     Mesa Directiva (Presidente, Vicepresidente y Secretario)
@@ -1698,7 +1698,7 @@ export function PublicMediaAndCivic({
               {!citizenAccount && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                    <label className="cmj-label">
                       Nombre completo
                     </label>
                     <input
@@ -1707,11 +1707,11 @@ export function PublicMediaAndCivic({
                       value={senderName}
                       onChange={(e) => setSenderName(e.target.value)}
                       placeholder="Tu nombre"
-                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5 text-sm"
+                      className="cmj-input"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                    <label className="cmj-label">
                       Correo electrónico
                     </label>
                     <input
@@ -1720,7 +1720,7 @@ export function PublicMediaAndCivic({
                       value={senderEmail}
                       onChange={(e) => setSenderEmail(e.target.value)}
                       placeholder="correo@ejemplo.com"
-                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5 text-sm"
+                      className="cmj-input"
                     />
                   </div>
                 </div>
@@ -1728,13 +1728,13 @@ export function PublicMediaAndCivic({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  <label className="cmj-label">
                     Categoría
                   </label>
                   <select
                     value={category}
                     onChange={(e) => setCategory(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5 text-sm"
+                    className="cmj-input"
                   >
                     <option>Propuesta juvenil</option>
                     <option>Solicitud de espacio o audiencia</option>
@@ -1745,7 +1745,7 @@ export function PublicMediaAndCivic({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  <label className="cmj-label">
                     Asunto
                   </label>
                   <input
@@ -1754,13 +1754,13 @@ export function PublicMediaAndCivic({
                     value={subject}
                     onChange={(e) => setSubject(e.target.value)}
                     placeholder="Resumen breve del mensaje"
-                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5 text-sm"
+                    className="cmj-input"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                <label className="cmj-label">
                   Mensaje
                 </label>
                 <textarea
@@ -1769,22 +1769,24 @@ export function PublicMediaAndCivic({
                   value={messageText}
                   onChange={(e) => setMessageText(e.target.value)}
                   placeholder="Cuéntanos tu idea, barrio o institución educativa..."
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5 text-sm"
+                  className="cmj-textarea"
                 />
               </div>
 
-              <button
-                type="submit"
-                disabled={sendingMsg}
-                className="min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-[var(--cmj-accent)] px-5 py-2.5 text-sm font-semibold text-[var(--cmj-accent-contrast)] hover:bg-[var(--cmj-accent-strong)] disabled:opacity-60 cursor-pointer"
-              >
-                <Send className="h-4 w-4" />
-                {sendingMsg
-                  ? 'Enviando...'
-                  : citizenAccount
-                  ? 'Radicar y abrir seguimiento'
-                  : 'Enviar al buzón abierto'}
-              </button>
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={sendingMsg}
+                  className="cmj-btn-primary w-full sm:w-auto"
+                >
+                  <Send className="h-4 w-4" />
+                  {sendingMsg
+                    ? 'Enviando...'
+                    : citizenAccount
+                    ? 'Radicar y abrir seguimiento'
+                    : 'Enviar al buzón abierto'}
+                </button>
+              </div>
             </form>
           </div>
         </div>
@@ -1894,35 +1896,35 @@ export function PublicMediaAndCivic({
             )}
 
             <div className="space-y-4 text-xs leading-relaxed">
-              <div>
+              <div className="cmj-print-keep">
                 <h4 className="font-bold uppercase text-emerald-700 dark:text-emerald-400 mb-1">
                   Orden del Día
                 </h4>
-                <p className="whitespace-pre-wrap text-slate-700 dark:text-slate-200">
+                <p className="cmj-print-prose whitespace-pre-wrap text-slate-700 dark:text-slate-200">
                   {selectedPublicActa.agenda || 'Sin registrar.'}
                 </p>
               </div>
-              <div>
+              <div className="cmj-print-keep">
                 <h4 className="font-bold uppercase text-emerald-700 dark:text-emerald-400 mb-1">
                   Desarrollo
                 </h4>
-                <p className="whitespace-pre-wrap text-slate-700 dark:text-slate-200">
+                <p className="cmj-print-prose whitespace-pre-wrap text-slate-700 dark:text-slate-200">
                   {selectedPublicActa.development || 'Sin registrar.'}
                 </p>
               </div>
-              <div>
+              <div className="cmj-print-keep">
                 <h4 className="font-bold uppercase text-emerald-700 dark:text-emerald-400 mb-1">
                   Proposiciones y Acuerdos
                 </h4>
-                <p className="whitespace-pre-wrap text-slate-700 dark:text-slate-200">
+                <p className="cmj-print-prose whitespace-pre-wrap text-slate-700 dark:text-slate-200">
                   {selectedPublicActa.propositions || 'Sin registrar.'}
                 </p>
               </div>
-              <div>
+              <div className="cmj-print-keep">
                 <h4 className="font-bold uppercase text-emerald-700 dark:text-emerald-400 mb-1">
                   Compromisos
                 </h4>
-                <p className="whitespace-pre-wrap text-slate-700 dark:text-slate-200">
+                <p className="cmj-print-prose whitespace-pre-wrap text-slate-700 dark:text-slate-200">
                   {selectedPublicActa.commitmentsSummary || 'Sin registrar.'}
                 </p>
               </div>
@@ -2030,7 +2032,7 @@ export function PublicMediaAndCivic({
           >
             <div className="flex items-start justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-3">
               <div className="flex items-center gap-2.5">
-                <BrandLogo size="sm" />
+                <BrandLogo variant="acta" size="sm" />
                 <div>
                   <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
                     Verificación Pública de Acta Oficial
@@ -2392,39 +2394,52 @@ export function PublicMediaAndCivic({
               )
             )}
 
-            <input
-              type="text"
-              required
-              value={respondentName}
-              onChange={(e) => setRespondentName(e.target.value)}
-              placeholder={
-                activeSurvey.anonymous
-                  ? 'Alias o iniciales (encuesta anónima)'
-                  : 'Tu nombre completo'
-              }
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-sm"
-            />
-            {!activeSurvey.anonymous && (
-              <input
-                type="email"
-                value={respondentEmail}
-                onChange={(e) => setRespondentEmail(e.target.value)}
-                placeholder="Correo electrónico (opcional)"
-                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-sm"
-              />
-            )}
-            <textarea
-              rows={2}
-              value={surveyComment}
-              onChange={(e) => setSurveyComment(e.target.value)}
-              placeholder="Comentario o barrio (opcional)"
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-sm"
-            />
+            <div className="space-y-4">
+              <div>
+                <label className="cmj-label">
+                  {activeSurvey.anonymous ? 'Alias o iniciales (encuesta anónima) *' : 'Tu nombre completo *'}
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={respondentName}
+                  onChange={(e) => setRespondentName(e.target.value)}
+                  placeholder={
+                    activeSurvey.anonymous
+                      ? 'Ej: J.G. / Juventud Flandes'
+                      : 'Nombres y apellidos'
+                  }
+                  className="cmj-input"
+                />
+              </div>
+              {!activeSurvey.anonymous && (
+                <div>
+                  <label className="cmj-label">Correo electrónico (opcional)</label>
+                  <input
+                    type="email"
+                    value={respondentEmail}
+                    onChange={(e) => setRespondentEmail(e.target.value)}
+                    placeholder="correo@ejemplo.com"
+                    className="cmj-input"
+                  />
+                </div>
+              )}
+              <div>
+                <label className="cmj-label">Comentario o barrio (opcional)</label>
+                <textarea
+                  rows={2}
+                  value={surveyComment}
+                  onChange={(e) => setSurveyComment(e.target.value)}
+                  placeholder="Cuéntanos desde qué barrio o colegio participas..."
+                  className="cmj-textarea !min-h-[90px]"
+                />
+              </div>
+            </div>
 
             <button
               type="submit"
               disabled={submittingSurvey}
-              className="w-full rounded-xl bg-emerald-700 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-60 cursor-pointer"
+              className="cmj-btn-primary w-full"
             >
               {submittingSurvey ? 'Enviando...' : 'Enviar participación'}
             </button>

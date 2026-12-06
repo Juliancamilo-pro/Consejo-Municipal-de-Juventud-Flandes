@@ -237,52 +237,52 @@ export function ActaCommitmentsSection({
   };
 
   return (
-    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-4 sm:p-5 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="cmj-section-card space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h4 className="text-xs font-extrabold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
+          <h4 className="cmj-section-title flex items-center gap-1.5">
             <ListChecks className="h-4 w-4" />
             Sección 6 · Compromisos y Responsables
           </h4>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-mono-num">
+          <p className="cmj-section-subtitle font-mono-num tabular-nums">
             {completionMetrics.completed} de {completionMetrics.total} cumplidos ({completionMetrics.pct}%)
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 p-0.5 bg-slate-50 dark:bg-slate-950">
+          <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 p-1 bg-slate-50 dark:bg-slate-950">
             <button
               type="button"
               onClick={() => setViewMode('table')}
-              className={`min-h-[30px] inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
+              className={`min-h-[36px] inline-flex items-center gap-1 rounded-lg px-3 py-1 text-xs font-semibold cursor-pointer ${
                 viewMode === 'table'
                   ? 'bg-white dark:bg-slate-800 text-emerald-700 dark:text-emerald-400 shadow-sm'
                   : 'text-slate-500'
               }`}
             >
-              <Table2 className="h-3 w-3" /> Tabla
+              <Table2 className="h-3.5 w-3.5" /> Tabla
             </button>
             <button
               type="button"
               onClick={() => setViewMode('kanban')}
-              className={`min-h-[30px] inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
+              className={`min-h-[36px] inline-flex items-center gap-1 rounded-lg px-3 py-1 text-xs font-semibold cursor-pointer ${
                 viewMode === 'kanban'
                   ? 'bg-white dark:bg-slate-800 text-emerald-700 dark:text-emerald-400 shadow-sm'
                   : 'text-slate-500'
               }`}
             >
-              <Columns3 className="h-3 w-3" /> Kanban
+              <Columns3 className="h-3.5 w-3.5" /> Kanban
             </button>
             <button
               type="button"
               onClick={() => setViewMode('text')}
-              className={`min-h-[30px] inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
+              className={`min-h-[36px] inline-flex items-center gap-1 rounded-lg px-3 py-1 text-xs font-semibold cursor-pointer ${
                 viewMode === 'text'
                   ? 'bg-white dark:bg-slate-800 text-emerald-700 dark:text-emerald-400 shadow-sm'
                   : 'text-slate-500'
               }`}
             >
-              <FileText className="h-3 w-3" /> Resumen acta
+              <FileText className="h-3.5 w-3.5" /> Resumen acta
             </button>
           </div>
 
@@ -291,14 +291,14 @@ export function ActaCommitmentsSection({
               <button
                 type="button"
                 onClick={handleImportPreviousPending}
-                className="min-h-[34px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-1 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-emerald-600 cursor-pointer"
+                className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-emerald-600 cursor-pointer"
               >
                 Traer pendientes anteriores
               </button>
               <button
                 type="button"
                 onClick={() => setShowNewForm((v) => !v)}
-                className="min-h-[34px] inline-flex items-center gap-1 rounded-xl bg-emerald-700 px-3 py-1 text-xs font-bold text-white hover:bg-emerald-800 cursor-pointer"
+                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-800 cursor-pointer"
               >
                 <Plus className="h-3.5 w-3.5" /> Nuevo compromiso
               </button>
@@ -308,7 +308,7 @@ export function ActaCommitmentsSection({
       </div>
 
       {/* Barra global de cumplimiento + Alertas */}
-      <div className="space-y-2">
+      <div className="space-y-2.5">
         <div className="h-2 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
           <div
             className="h-full rounded-full bg-emerald-600 transition-all duration-300"
@@ -316,7 +316,7 @@ export function ActaCommitmentsSection({
           />
         </div>
         {(completionMetrics.overdue > 0 || completionMetrics.dueSoon > 0) && (
-          <div className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/25 px-3 py-2 text-xs text-amber-900 dark:text-amber-200 flex flex-wrap items-center gap-2">
+          <div className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/25 px-4 py-2.5 text-xs text-amber-900 dark:text-amber-200 flex flex-wrap items-center gap-2">
             <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
             <span>
               {completionMetrics.overdue > 0 && (
@@ -334,69 +334,87 @@ export function ActaCommitmentsSection({
       {showNewForm && !locked && (
         <form
           onSubmit={handleCreateCommitment}
-          className="rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/40 dark:bg-emerald-950/20 p-3.5 space-y-2.5"
+          className="rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/40 dark:bg-emerald-950/20 p-5 space-y-4"
         >
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-            <input
-              type="text"
-              required
-              value={newTitle}
-              onChange={(e) => setNewTitle(e.target.value)}
-              placeholder="Compromiso o tarea concreta..."
-              className="sm:col-span-2 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs"
-            />
-            <select
-              value={newRespUid}
-              onChange={(e) => setNewRespUid(e.target.value)}
-              className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
-            >
-              {activeCouncilors.map((c) => (
-                <option key={c.uid} value={c.uid}>
-                  {c.fullName}
-                </option>
-              ))}
-            </select>
-            <div className="flex items-center gap-1.5">
+          <p className="text-xs font-bold text-slate-900 dark:text-white">
+            Nuevo compromiso oficial del acta
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="sm:col-span-2">
+              <label className="cmj-label">Compromiso o tarea concreta *</label>
               <input
-                type="date"
-                value={newDueDate}
-                onChange={(e) => setNewDueDate(e.target.value)}
-                aria-label="Fecha límite"
-                className="flex-1 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                type="text"
+                required
+                value={newTitle}
+                onChange={(e) => setNewTitle(e.target.value)}
+                placeholder="Describe el compromiso asignado..."
+                className="cmj-input"
               />
+            </div>
+            <div>
+              <label className="cmj-label">Responsable</label>
               <select
-                aria-label="Prioridad"
-                value={newPriority}
-                onChange={(e) => setNewPriority(e.target.value as PriorityLevel)}
-                className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
+                value={newRespUid}
+                onChange={(e) => setNewRespUid(e.target.value)}
+                className="cmj-input"
               >
-                {PRIORITY_LEVELS.map((p) => (
-                  <option key={p} value={p}>
-                    {p}
+                {activeCouncilors.map((c) => (
+                  <option key={c.uid} value={c.uid}>
+                    {c.fullName}
                   </option>
                 ))}
               </select>
             </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="cmj-label">Plazo</label>
+                <input
+                  type="date"
+                  value={newDueDate}
+                  onChange={(e) => setNewDueDate(e.target.value)}
+                  aria-label="Fecha límite"
+                  className="cmj-input"
+                />
+              </div>
+              <div>
+                <label className="cmj-label">Prioridad</label>
+                <select
+                  aria-label="Prioridad"
+                  value={newPriority}
+                  onChange={(e) => setNewPriority(e.target.value as PriorityLevel)}
+                  className="cmj-input"
+                >
+                  {PRIORITY_LEVELS.map((p) => (
+                    <option key={p} value={p}>
+                      {p}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
           </div>
-          <input
-            type="text"
-            value={newNotes}
-            onChange={(e) => setNewNotes(e.target.value)}
-            placeholder="Observaciones iniciales o entregable esperado..."
-            className="w-full min-h-[36px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs"
-          />
-          <div className="flex justify-end gap-2">
+          <div>
+            <label className="cmj-label">Observaciones iniciales o entregable esperado</label>
+            <input
+              type="text"
+              value={newNotes}
+              onChange={(e) => setNewNotes(e.target.value)}
+              placeholder="Ej: Entregar matriz en próxima plenaria..."
+              className="cmj-input"
+            />
+          </div>
+          <div className="flex justify-center gap-3 pt-1">
             <button
               type="button"
               onClick={() => setShowNewForm(false)}
-              className="min-h-[34px] rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1 text-xs font-semibold cursor-pointer"
+              className="cmj-btn-secondary"
             >
               Cancelar
             </button>
             <button
               type="submit"
               disabled={savingNew}
-              className="min-h-[34px] rounded-lg bg-emerald-700 px-3.5 py-1 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-60 cursor-pointer"
+              className="cmj-btn-primary"
             >
               {savingNew ? 'Guardando...' : 'Guardar compromiso'}
             </button>
@@ -405,13 +423,14 @@ export function ActaCommitmentsSection({
       )}
 
       {viewMode === 'text' ? (
-        <div className="space-y-2">
-          <div className="flex justify-end">
+        <div className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <label className="cmj-label !mb-0">Resumen de compromisos para impresión</label>
             {!locked && scopedCommitments.length > 0 && (
               <button
                 type="button"
                 onClick={() => syncSummaryText(scopedCommitments)}
-                className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
+                className="text-xs font-bold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
               >
                 Regenerar resumen desde compromisos activos
               </button>
@@ -423,7 +442,7 @@ export function ActaCommitmentsSection({
             value={editCommitmentsSummary}
             onChange={(e) => onCommitmentsSummaryChange(e.target.value)}
             placeholder="Resumen de compromisos que aparecerá impreso en el acta..."
-            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5 text-xs leading-relaxed disabled:opacity-60"
+            className="cmj-textarea"
           />
         </div>
       ) : viewMode === 'kanban' ? (
@@ -588,27 +607,27 @@ export function ActaCommitmentsSection({
 
       {/* Resumen impreso en el acta siempre visible abajo en modo tabla/kanban */}
       {viewMode !== 'text' && (
-        <div className="pt-1">
-          <div className="flex items-center justify-between mb-1">
-            <label className="text-[11px] font-semibold text-slate-500 flex items-center gap-1">
-              <CheckCircle2 className="h-3 w-3 text-emerald-700" /> Texto de constancia de compromisos en el acta:
+        <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="cmj-label !mb-0 flex items-center gap-1.5">
+              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700" /> Texto de constancia de compromisos en el acta
             </label>
             {!locked && scopedCommitments.length > 0 && (
               <button
                 type="button"
                 onClick={() => syncSummaryText(scopedCommitments)}
-                className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
+                className="text-xs font-bold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
               >
                 Sincronizar lista al texto
               </button>
             )}
           </div>
           <textarea
-            rows={3}
+            rows={4}
             disabled={locked}
             value={editCommitmentsSummary}
             onChange={(e) => onCommitmentsSummaryChange(e.target.value)}
-            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs leading-relaxed disabled:opacity-60"
+            className="cmj-textarea"
           />
         </div>
       )}

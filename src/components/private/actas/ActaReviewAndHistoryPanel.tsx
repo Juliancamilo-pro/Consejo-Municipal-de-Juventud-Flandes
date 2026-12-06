@@ -336,11 +336,11 @@ export function ActaReviewAndHistoryPanel({
         )}
 
         {/* Casillas institucionales mapeadas por cargo */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 pt-1">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2">
           {signatureCompletion.slots.map((slot) => (
             <div
               key={slot.key}
-              className={`rounded-xl border p-3 text-xs space-y-1 ${
+              className={`rounded-xl border p-3.5 text-xs space-y-1.5 ${
                 slot.status === 'firmado'
                   ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50/50 dark:bg-emerald-950/25'
                   : slot.status === 'rechazado'
@@ -351,22 +351,22 @@ export function ActaReviewAndHistoryPanel({
               <div className="flex items-center justify-between gap-2">
                 <span className="font-bold text-slate-900 dark:text-white">{slot.roleLabel}</span>
                 {slot.status === 'firmado' ? (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
                     <CheckCircle2 className="h-3.5 w-3.5" /> Firmado
                   </span>
                 ) : slot.status === 'rechazado' ? (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-rose-700 dark:text-rose-400">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-700 dark:text-rose-400">
                     <XCircle className="h-3.5 w-3.5" /> Observado
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-500">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500">
                     <Clock className="h-3 w-3" /> Pendiente
                   </span>
                 )}
               </div>
               {slot.status === 'firmado' ? (
                 <>
-                  <p className="font-semibold text-slate-800 dark:text-slate-100 truncate">
+                  <p className="font-semibold text-slate-800 dark:text-slate-100 break-words">
                     {slot.signedByName}
                   </p>
                   <p className="font-mono-num text-[10px] text-slate-500">
@@ -375,7 +375,7 @@ export function ActaReviewAndHistoryPanel({
                 </>
               ) : slot.status === 'rechazado' ? (
                 <>
-                  <p className="font-semibold text-rose-800 dark:text-rose-300 truncate">
+                  <p className="font-semibold text-rose-800 dark:text-rose-300 break-words">
                     {slot.signedByName}
                   </p>
                   <p className="text-[11px] text-rose-700 dark:text-rose-300">
@@ -383,7 +383,7 @@ export function ActaReviewAndHistoryPanel({
                   </p>
                 </>
               ) : (
-                <p className="text-[11px] text-slate-500 truncate">
+                <p className="text-[11px] text-slate-500 break-words">
                   {slot.assignedHolderName
                     ? `Titular: ${slot.assignedHolderName}`
                     : 'Cargo sin titular asignado aún'}
@@ -405,7 +405,7 @@ export function ActaReviewAndHistoryPanel({
             aria-label="Filtrar comentarios por sección"
             value={filterCommentSection}
             onChange={(e) => setFilterCommentSection(e.target.value as 'todas' | ActaSectionKey)}
-            className="min-h-[34px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-2.5 py-1 text-xs"
+            className="cmj-input sm:w-56"
           >
             <option value="todas">Todas las secciones</option>
             {Object.entries(ACTA_SECTION_LABELS).map(([k, lbl]) => (
@@ -417,36 +417,42 @@ export function ActaReviewAndHistoryPanel({
         </div>
 
         {canCommentActa && (
-          <form onSubmit={handleSubmitComment} className="space-y-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-3">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <select
-                aria-label="Sección del comentario"
-                value={commentSection}
-                onChange={(e) => setCommentSection(e.target.value as ActaSectionKey)}
-                className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 text-xs"
-              >
-                {Object.entries(ACTA_SECTION_LABELS).map(([k, lbl]) => (
-                  <option key={k} value={k}>
-                    Sección: {lbl}
-                  </option>
-                ))}
-              </select>
-              <select
-                aria-label="Mencionar consejero"
-                value={mentionUid}
-                onChange={(e) => handleAddMention(e.target.value)}
-                className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 text-xs"
-              >
-                <option value="">@ Mencionar a un consejero...</option>
-                {activeCouncilors.map((c) => (
-                  <option key={c.uid} value={c.uid}>
-                    {c.fullName} ({c.roleLabel})
-                  </option>
-                ))}
-              </select>
+          <form onSubmit={handleSubmitComment} className="space-y-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="cmj-label">Sección del acta</label>
+                <select
+                  aria-label="Sección del comentario"
+                  value={commentSection}
+                  onChange={(e) => setCommentSection(e.target.value as ActaSectionKey)}
+                  className="cmj-input"
+                >
+                  {Object.entries(ACTA_SECTION_LABELS).map(([k, lbl]) => (
+                    <option key={k} value={k}>
+                      Sección: {lbl}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="cmj-label">Mencionar consejero</label>
+                <select
+                  aria-label="Mencionar consejero"
+                  value={mentionUid}
+                  onChange={(e) => handleAddMention(e.target.value)}
+                  className="cmj-input"
+                >
+                  <option value="">@ Mencionar a un consejero...</option>
+                  {activeCouncilors.map((c) => (
+                    <option key={c.uid} value={c.uid}>
+                      {c.fullName} ({c.roleLabel})
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
             {selectedMentions.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap gap-2">
                 {selectedMentions.map((m) => (
                   <button
                     key={m.uid}
@@ -454,25 +460,25 @@ export function ActaReviewAndHistoryPanel({
                     onClick={() =>
                       setSelectedMentions((prev) => prev.filter((x) => x.uid !== m.uid))
                     }
-                    className="rounded-lg bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 px-2 py-0.5 text-[11px] font-semibold cursor-pointer"
+                    className="rounded-lg bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 px-2.5 py-1 text-xs font-semibold cursor-pointer"
                   >
                     @{m.name} ×
                   </button>
                 ))}
               </div>
             )}
-            <div className="flex flex-col sm:flex-row gap-2">
+            <div className="flex flex-col sm:flex-row gap-3">
               <input
                 type="text"
                 value={commentBody}
                 onChange={(e) => setCommentBody(e.target.value)}
                 placeholder="Escribe observación o solicitud de ajuste..."
-                className="flex-1 min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs"
+                className="cmj-input flex-1"
               />
               <button
                 type="submit"
                 disabled={sendingComment}
-                className="min-h-[40px] rounded-xl bg-emerald-700 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-60 cursor-pointer"
+                className="cmj-btn-primary shrink-0"
               >
                 {sendingComment ? 'Enviando...' : 'Publicar observación'}
               </button>

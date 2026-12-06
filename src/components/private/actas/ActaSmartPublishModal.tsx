@@ -196,91 +196,89 @@ export function ActaSmartPublishModal({
                 Versión Adaptada (Formato Oficial · Editable)
               </p>
               <div>
-                <label className="block font-bold text-slate-700 dark:text-slate-200 mb-1">
+                <label className="cmj-label">
                   Sección 3 · Orden del día
                 </label>
                 <textarea
                   rows={3}
                   value={agenda}
                   onChange={(e) => setAgenda(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-2.5 text-xs"
+                  className="cmj-textarea min-h-[100px]"
                 />
               </div>
               <div>
-                <label className="block font-bold text-slate-700 dark:text-slate-200 mb-1">
+                <label className="cmj-label">
                   Sección 4 · Desarrollo
                 </label>
                 <textarea
                   rows={6}
                   value={development}
                   onChange={(e) => setDevelopment(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-2.5 text-xs"
+                  className="cmj-textarea"
                 />
               </div>
               <div>
-                <label className="block font-bold text-slate-700 dark:text-slate-200 mb-1">
+                <label className="cmj-label">
                   Sección 5 · Proposiciones y Decisiones
                 </label>
                 <textarea
                   rows={3}
                   value={propositions}
                   onChange={(e) => setPropositions(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-2.5 text-xs"
+                  className="cmj-textarea min-h-[100px]"
                 />
               </div>
               <div>
-                <label className="block font-bold text-slate-700 dark:text-slate-200 mb-1">
+                <label className="cmj-label">
                   Sección 6 · Compromisos
                 </label>
                 <textarea
                   rows={3}
                   value={commitmentsSummary}
                   onChange={(e) => setCommitmentsSummary(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-2.5 text-xs"
+                  className="cmj-textarea min-h-[100px]"
                 />
               </div>
               <div>
-                <label className="block font-bold text-slate-700 dark:text-slate-200 mb-1">
+                <label className="cmj-label">
                   Sección 7 · Cierre y Constancias
                 </label>
                 <textarea
                   rows={2}
                   value={closingNotes}
                   onChange={(e) => setClosingNotes(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-2.5 text-xs"
+                  className="cmj-textarea min-h-[90px]"
                 />
               </div>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
             <button
               type="button"
               disabled={busy}
               onClick={() => setStep('prompt')}
-              className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2 text-xs font-semibold cursor-pointer"
+              className="cmj-btn-secondary"
             >
               Volver
             </button>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void onPublishAsIs(acta)}
-                className="min-h-[40px] rounded-xl border border-slate-300 dark:border-slate-600 px-4 py-2 text-xs font-bold cursor-pointer disabled:opacity-50"
-              >
-                Publicar original sin cambios
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void handleConfirmAdapted()}
-                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-4 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
-              >
-                <Globe className="h-3.5 w-3.5" />
-                {busy ? 'Adaptando y publicando...' : 'Confirmar adaptación y publicar'}
-              </button>
-            </div>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void onPublishAsIs(acta)}
+              className="cmj-btn-secondary border-slate-300 dark:border-slate-600 font-bold"
+            >
+              Publicar original sin cambios
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleConfirmAdapted()}
+              className="cmj-btn-primary"
+            >
+              <Globe className="h-4 w-4" />
+              {busy ? 'Adaptando y publicando...' : 'Confirmar adaptación y publicar'}
+            </button>
           </div>
         </div>
       )}

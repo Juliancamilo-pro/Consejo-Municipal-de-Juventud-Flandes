@@ -422,7 +422,7 @@ export function RegistrationWizard({
                     {done ? '✓' : st.id}
                   </div>
                   <span
-                    className={`text-[10px] font-bold truncate ${
+                    className={`text-[11px] font-bold text-center ${
                       current
                         ? 'text-slate-900 dark:text-white'
                         : 'text-slate-500 dark:text-slate-400'
@@ -536,20 +536,20 @@ export function RegistrationWizard({
             </h4>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold mb-1">Nombre completo *</label>
+              <label className="cmj-label">Nombre completo *</label>
               <input
                 type="text"
                 required
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 placeholder="Nombres y apellidos"
-                className="cmj-input min-h-[44px]"
+                className="cmj-input"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold mb-1">
+              <label className="cmj-label">
                 Documento de identidad {accountType === 'consejero' ? '*' : '(opcional)'}
               </label>
               <input
@@ -557,32 +557,32 @@ export function RegistrationWizard({
                 value={documentNumber}
                 onChange={(e) => setDocumentNumber(e.target.value)}
                 placeholder="Cédula o Tarjeta de Identidad"
-                className="cmj-input min-h-[44px]"
+                className="cmj-input"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold mb-1">Correo electrónico *</label>
+              <label className="cmj-label">Correo electrónico *</label>
               <input
                 type="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="nombre@correo.com"
-                className="cmj-input min-h-[44px]"
+                className="cmj-input"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold mb-1">Celular / WhatsApp</label>
+              <label className="cmj-label">Celular / WhatsApp</label>
               <input
                 type="tel"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="300 000 0000"
-                className="cmj-input min-h-[44px]"
+                className="cmj-input"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold mb-1">
+              <label className="cmj-label">
                 Barrio, vereda o institución *
               </label>
               <input
@@ -591,19 +591,19 @@ export function RegistrationWizard({
                 value={neighborhood}
                 onChange={(e) => setNeighborhood(e.target.value)}
                 placeholder="Ej: Barrio La Paz / Vereda Topacio"
-                className="cmj-input min-h-[44px]"
+                className="cmj-input"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold mb-1">Fecha de nacimiento</label>
+              <label className="cmj-label">Fecha de nacimiento</label>
               <input
                 type="date"
                 value={birthDate}
                 onChange={(e) => setBirthDate(e.target.value)}
-                className="cmj-input min-h-[44px]"
+                className="cmj-input"
               />
               {computedAge !== null && (
-                <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
                   Edad estimada: <strong>{computedAge} años</strong>
                   {computedAge < 18 && accountType === 'ciudadano'
                     ? ' (se solicitará autorización de acudiente)'
@@ -744,18 +744,18 @@ export function RegistrationWizard({
           </div>
 
           <div>
-            <label className="block text-xs font-semibold mb-1">Ocupación o liderazgo *</label>
+            <label className="cmj-label">Ocupación o liderazgo *</label>
             <input
               type="text"
               required
               value={occupation}
               onChange={(e) => setOccupation(e.target.value)}
               placeholder="Ej: Estudiante, deportista, artista, emprendedor juvenil..."
-              className="cmj-input min-h-[44px]"
+              className="cmj-input"
             />
           </div>
 
-          <label className="flex items-center gap-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5 cursor-pointer">
+          <label className="flex items-center gap-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-3 min-h-[44px] cursor-pointer">
             <input
               type="checkbox"
               checked={isMinor}
@@ -768,27 +768,33 @@ export function RegistrationWizard({
           </label>
 
           {isMinor && (
-            <div className="rounded-2xl border border-teal-200 dark:border-teal-900/60 bg-teal-50/50 dark:bg-teal-950/20 p-3.5 space-y-2.5">
+            <div className="rounded-2xl border border-teal-200 dark:border-teal-900/60 bg-teal-50/50 dark:bg-teal-950/20 p-4 space-y-3">
               <p className="text-xs font-bold text-teal-800 dark:text-teal-300">
                 Autorización parental obligatoria (Ley 1581 de 2012)
               </p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <input
-                  type="text"
-                  required={isMinor}
-                  value={guardianName}
-                  onChange={(e) => setGuardianName(e.target.value)}
-                  placeholder="Nombre del acudiente *"
-                  className="cmj-input min-h-[42px]"
-                />
-                <input
-                  type="text"
-                  required={isMinor}
-                  value={guardianPhoneOrId}
-                  onChange={(e) => setGuardianPhoneOrId(e.target.value)}
-                  placeholder="Teléfono o cédula del acudiente *"
-                  className="cmj-input min-h-[42px]"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="cmj-label">Nombre del acudiente *</label>
+                  <input
+                    type="text"
+                    required={isMinor}
+                    value={guardianName}
+                    onChange={(e) => setGuardianName(e.target.value)}
+                    placeholder="Nombre completo"
+                    className="cmj-input"
+                  />
+                </div>
+                <div>
+                  <label className="cmj-label">Teléfono o cédula del acudiente *</label>
+                  <input
+                    type="text"
+                    required={isMinor}
+                    value={guardianPhoneOrId}
+                    onChange={(e) => setGuardianPhoneOrId(e.target.value)}
+                    placeholder="Teléfono o documento"
+                    className="cmj-input"
+                  />
+                </div>
               </div>
               <label className="flex items-start gap-2 text-xs text-slate-700 dark:text-slate-200 cursor-pointer">
                 <input

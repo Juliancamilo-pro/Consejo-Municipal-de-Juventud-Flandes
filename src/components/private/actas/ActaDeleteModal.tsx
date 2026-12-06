@@ -97,7 +97,7 @@ export function ActaDeleteModal({
         )}
 
         <div>
-          <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">
+          <label className="cmj-label">
             Motivo del borrado (recomendado para auditoría)
           </label>
           <input
@@ -105,12 +105,12 @@ export function ActaDeleteModal({
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             placeholder="Ej: Acta duplicada o reemplazada por versión corregida..."
-            className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
+            className="cmj-input"
           />
         </div>
 
         <div>
-          <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">
+          <label className="cmj-label">
             Escribe <span className="font-mono-num text-rose-700 dark:text-rose-400">BORRAR</span> o
             el consecutivo <span className="font-mono-num">{acta.consecutive}</span> para confirmar
           </label>
@@ -121,25 +121,25 @@ export function ActaDeleteModal({
             value={confirmText}
             onChange={(e) => setConfirmText(e.target.value)}
             placeholder={`BORRAR o ${acta.consecutive}`}
-            className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs font-mono-num"
+            className="cmj-input font-mono-num"
           />
         </div>
 
-        <div className="flex justify-end gap-2 pt-1">
+        <div className="flex flex-col-reverse sm:flex-row justify-center gap-3 pt-2">
           <button
             type="button"
             disabled={deleting}
             onClick={onClose}
-            className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+            className="cmj-btn-secondary"
           >
             Cancelar
           </button>
           <button
             type="submit"
             disabled={!canSubmit}
-            className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-rose-700 hover:bg-rose-800 px-4 py-2 text-xs font-bold text-white disabled:opacity-50 cursor-pointer"
+            className="cmj-btn-danger"
           >
-            <Trash2 className="h-3.5 w-3.5" />
+            <Trash2 className="h-4 w-4" />
             {deleting ? 'Enviando a papelera...' : 'Mover a papelera (30 días)'}
           </button>
         </div>

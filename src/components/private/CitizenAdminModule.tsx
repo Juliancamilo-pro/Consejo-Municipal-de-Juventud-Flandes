@@ -269,23 +269,24 @@ export function CitizenAdminModule() {
               ))}
             </div>
 
-            <div className="flex items-center gap-2">
-              <div className="relative">
-                <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+              <div className="relative flex-1 sm:w-72">
+                <Search className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Buscar nombre, correo o barrio..."
-                  className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 pl-8 pr-3 py-1.5 text-xs"
+                  className="cmj-input cmj-input-with-icon"
                 />
               </div>
               <button
                 type="button"
                 onClick={() => void loadAccounts()}
-                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 cursor-pointer"
+                aria-label="Actualizar cuentas ciudadanas"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer shrink-0"
               >
-                <RefreshCw className={`h-3.5 w-3.5 ${loadingAccounts ? 'animate-spin' : ''}`} />
+                <RefreshCw className={`h-4 w-4 ${loadingAccounts ? 'animate-spin' : ''}`} />
               </button>
             </div>
           </div>
@@ -317,10 +318,10 @@ export function CitizenAdminModule() {
                           </div>
                         )}
                         <div className="min-w-0">
-                          <p className="text-sm font-extrabold text-slate-900 dark:text-white truncate">
+                          <p className="text-sm font-extrabold text-slate-900 dark:text-white leading-snug">
                             {acc.fullName}
                           </p>
-                          <p className="text-xs text-slate-500 truncate">{acc.email}</p>
+                          <p className="text-xs text-slate-500 break-all leading-snug">{acc.email}</p>
                         </div>
                       </div>
                       <span className={`rounded-lg px-2 py-0.5 text-[10px] font-bold ${badge.cls}`}>
@@ -421,13 +422,13 @@ export function CitizenAdminModule() {
                 </div>
               )}
 
-              <div className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+              <div className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5">
                 <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
                   Plazos de referencia (Ley 1755 de 2015) y privacidad de lectura
                 </h4>
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                   <div>
-                    <label className="block text-xs font-semibold mb-1">Petición general (días hábiles)</label>
+                    <label className="cmj-label">Petición general (días hábiles)</label>
                     <input
                       type="number"
                       min={1}
@@ -436,11 +437,11 @@ export function CitizenAdminModule() {
                       onChange={(e) =>
                         setConfig({ ...config, daysGeneral: Number(e.target.value) || 15 })
                       }
-                      className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-sm"
+                      className="cmj-input font-mono-num"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold mb-1">Documentos/Info (días hábiles)</label>
+                    <label className="cmj-label">Documentos/Info (días hábiles)</label>
                     <input
                       type="number"
                       min={1}
@@ -449,11 +450,11 @@ export function CitizenAdminModule() {
                       onChange={(e) =>
                         setConfig({ ...config, daysDocuments: Number(e.target.value) || 10 })
                       }
-                      className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-sm"
+                      className="cmj-input font-mono-num"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold mb-1">Consultas (días hábiles)</label>
+                    <label className="cmj-label">Consultas (días hábiles)</label>
                     <input
                       type="number"
                       min={1}
@@ -462,21 +463,21 @@ export function CitizenAdminModule() {
                       onChange={(e) =>
                         setConfig({ ...config, daysConsultations: Number(e.target.value) || 30 })
                       }
-                      className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-sm"
+                      className="cmj-input font-mono-num"
                     />
                   </div>
                   <div className="flex items-end">
-                    <label className="flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2 w-full cursor-pointer">
+                    <label className="flex items-center gap-2.5 rounded-xl border border-slate-200 dark:border-slate-700 px-3.5 min-h-[44px] w-full cursor-pointer">
                       <input
                         type="checkbox"
                         checked={config.showSeenToCitizen}
                         onChange={(e) =>
                           setConfig({ ...config, showSeenToCitizen: e.target.checked })
                         }
-                        className="h-4 w-4 accent-emerald-700"
+                        className="h-4 w-4 accent-emerald-700 shrink-0"
                       />
-                      <span className="text-xs font-semibold">
-                        Mostrar "Visto" (3 chulos) al ciudadano
+                      <span className="text-xs font-semibold leading-snug">
+                        Mostrar &ldquo;Visto&rdquo; (3 chulos) al ciudadano
                       </span>
                     </label>
                   </div>
@@ -489,7 +490,7 @@ export function CitizenAdminModule() {
                       onChange={(e) =>
                         setConfig({ ...config, requireEmailVerification: e.target.checked })
                       }
-                      className="mt-0.5 h-4 w-4 accent-emerald-700"
+                      className="mt-0.5 h-4 w-4 accent-emerald-700 shrink-0"
                     />
                     <span>
                       <strong className="text-slate-800 dark:text-slate-100">
@@ -503,72 +504,75 @@ export function CitizenAdminModule() {
                 </div>
               </div>
 
-              <div className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+              <div className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5">
                 <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
                   Avisos legales editables (Ley 1622 / Ley 1885 / Ley 1581)
                 </h4>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-xs font-semibold mb-1">Aviso en Registro de Ciudadano</label>
+                    <label className="cmj-label">Aviso en Registro de Ciudadano</label>
                     <textarea
                       rows={4}
                       value={config.legalNoticeRegister}
                       onChange={(e) => setConfig({ ...config, legalNoticeRegister: e.target.value })}
-                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-3 text-xs"
+                      className="cmj-textarea text-xs"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold mb-1">Aviso en Buzón Público</label>
+                    <label className="cmj-label">Aviso en Buzón Público</label>
                     <textarea
                       rows={4}
                       value={config.legalNoticeMailbox}
                       onChange={(e) => setConfig({ ...config, legalNoticeMailbox: e.target.value })}
-                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-3 text-xs"
+                      className="cmj-textarea text-xs"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold mb-1">Aviso en Chat Ciudadano</label>
+                    <label className="cmj-label">Aviso en Chat Ciudadano</label>
                     <textarea
                       rows={3}
                       value={config.legalNoticeChat}
                       onChange={(e) => setConfig({ ...config, legalNoticeChat: e.target.value })}
-                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-3 text-xs"
+                      className="cmj-textarea text-xs"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold mb-1">Autorización Ley 1581 de 2012</label>
+                    <label className="cmj-label">Autorización Ley 1581 de 2012</label>
                     <textarea
                       rows={3}
                       value={config.dataPolicyText}
                       onChange={(e) => setConfig({ ...config, dataPolicyText: e.target.value })}
-                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-3 text-xs"
+                      className="cmj-textarea text-xs"
                     />
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-4 pt-2 border-t border-slate-100 dark:border-slate-800">
-                  <label className="inline-flex items-center gap-2 text-xs font-semibold cursor-pointer">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-end pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <label className="inline-flex items-center gap-2.5 min-h-[44px] text-xs font-semibold cursor-pointer">
                     <input
                       type="checkbox"
                       checked={config.reviewedByLegal}
                       onChange={(e) =>
                         setConfig({ ...config, reviewedByLegal: e.target.checked })
                       }
-                      className="h-4 w-4 accent-emerald-700"
+                      className="h-4 w-4 accent-emerald-700 shrink-0"
                     />
                     Textos revisados por abogado / Personería Municipal
                   </label>
-                  <input
-                    type="text"
-                    value={config.legalReviewNote}
-                    onChange={(e) => setConfig({ ...config, legalReviewNote: e.target.value })}
-                    placeholder="Nota de revisión jurídica"
-                    className="flex-1 min-w-[240px] min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs"
-                  />
+                  <div>
+                    <label className="cmj-label">Nota de revisión jurídica</label>
+                    <input
+                      type="text"
+                      value={config.legalReviewNote}
+                      onChange={(e) => setConfig({ ...config, legalReviewNote: e.target.value })}
+                      placeholder="Nota de revisión jurídica"
+                      className="cmj-input"
+                    />
+                  </div>
                 </div>
               </div>
 
-              <div className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+              <div className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
                 <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
                   Plantillas de respuestas rápidas en Chat CMJ
                 </h4>
@@ -576,7 +580,7 @@ export function CitizenAdminModule() {
                   {(config.quickReplies || []).map((qr) => (
                     <div
                       key={qr.id}
-                      className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-3 flex items-start justify-between gap-3"
+                      className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-3.5 flex items-start justify-between gap-3"
                     >
                       <div className="min-w-0">
                         <p className="text-xs font-extrabold text-slate-900 dark:text-white">
@@ -592,7 +596,8 @@ export function CitizenAdminModule() {
                             quickReplies: config.quickReplies.filter((x) => x.id !== qr.id),
                           })
                         }
-                        className="p-1.5 text-slate-400 hover:text-rose-600 cursor-pointer"
+                        aria-label={`Eliminar plantilla ${qr.label}`}
+                        className="p-2 text-slate-400 hover:text-rose-600 cursor-pointer shrink-0"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
@@ -600,27 +605,33 @@ export function CitizenAdminModule() {
                   ))}
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-2">
-                  <input
-                    type="text"
-                    value={newReplyLabel}
-                    onChange={(e) => setNewReplyLabel(e.target.value)}
-                    placeholder="Nombre plantilla"
-                    className="sm:col-span-3 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs"
-                  />
-                  <input
-                    type="text"
-                    value={newReplyBody}
-                    onChange={(e) => setNewReplyBody(e.target.value)}
-                    placeholder="Texto de la respuesta rápida..."
-                    className="sm:col-span-7 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs"
-                  />
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end pt-2">
+                  <div className="sm:col-span-3">
+                    <label className="cmj-label">Nombre plantilla</label>
+                    <input
+                      type="text"
+                      value={newReplyLabel}
+                      onChange={(e) => setNewReplyLabel(e.target.value)}
+                      placeholder="Ej. Horario de atención"
+                      className="cmj-input"
+                    />
+                  </div>
+                  <div className="sm:col-span-7">
+                    <label className="cmj-label">Texto de la respuesta rápida</label>
+                    <input
+                      type="text"
+                      value={newReplyBody}
+                      onChange={(e) => setNewReplyBody(e.target.value)}
+                      placeholder="Texto de la respuesta rápida..."
+                      className="cmj-input"
+                    />
+                  </div>
                   <button
                     type="button"
                     onClick={handleAddQuickReply}
-                    className="sm:col-span-2 min-h-[38px] inline-flex items-center justify-center gap-1 rounded-xl border border-emerald-700 text-emerald-700 font-bold text-xs cursor-pointer hover:bg-emerald-50"
+                    className="sm:col-span-2 cmj-btn-secondary border-emerald-700 text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
                   >
-                    <Plus className="h-3.5 w-3.5" /> Agregar
+                    <Plus className="h-4 w-4" /> Agregar
                   </button>
                 </div>
               </div>
@@ -629,7 +640,7 @@ export function CitizenAdminModule() {
                 <button
                   type="submit"
                   disabled={savingConfig}
-                  className="min-h-[42px] inline-flex items-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-5 py-2 text-xs font-bold text-white cursor-pointer"
+                  className="cmj-btn-primary"
                 >
                   <ShieldCheck className="h-4 w-4" />
                   {savingConfig ? 'Guardando...' : 'Guardar configuración legal y plantillas'}
@@ -659,19 +670,22 @@ export function CitizenAdminModule() {
       >
         {actionModal && (
           <div className="space-y-4">
-            <textarea
-              rows={3}
-              required
-              value={actionReason}
-              onChange={(e) => setActionReason(e.target.value)}
-              placeholder="Indica el motivo institucional (se notificará al ciudadano)..."
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-3 text-xs"
-            />
-            <div className="flex justify-end gap-2">
+            <div>
+              <label className="cmj-label">Motivo institucional *</label>
+              <textarea
+                rows={3}
+                required
+                value={actionReason}
+                onChange={(e) => setActionReason(e.target.value)}
+                placeholder="Indica el motivo institucional (se notificará al ciudadano)..."
+                className="cmj-textarea text-xs"
+              />
+            </div>
+            <div className="flex flex-wrap justify-end gap-2.5 pt-1">
               <button
                 type="button"
                 onClick={() => setActionModal(null)}
-                className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-1.5 text-xs font-semibold cursor-pointer"
+                className="cmj-btn-secondary"
               >
                 Cancelar
               </button>
@@ -691,7 +705,7 @@ export function CitizenAdminModule() {
                     );
                   }
                 }}
-                className="min-h-[38px] rounded-xl bg-rose-600 hover:bg-rose-700 px-4 py-1.5 text-xs font-bold text-white disabled:opacity-50 cursor-pointer"
+                className="cmj-btn-danger"
               >
                 Confirmar
               </button>

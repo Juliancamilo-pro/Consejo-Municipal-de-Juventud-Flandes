@@ -822,111 +822,144 @@ export function SessionsModule({
       )}
 
       {showCreateForm && canCreateSession && (
-        <form onSubmit={handleCreateSession} className="cmj-card p-6 space-y-4">
+        <form onSubmit={handleCreateSession} className="cmj-card p-6 space-y-5">
           <h3 className="font-bold text-slate-900 dark:text-white flex items-center gap-2">
             <CalendarClock className="h-4 w-4 text-emerald-700" />
             Nueva Convocatoria de Sesión
           </h3>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <input
-              type="text"
-              required
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="Título de la sesión (ej: Plenaria Ordinaria No. 08)"
-              className="md:col-span-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5 text-sm"
-            />
-            <select
-              value={sessionType}
-              onChange={(e) => setSessionType(e.target.value)}
-              className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5 text-sm"
-            >
-              <option value="Ordinaria">Sesión Ordinaria</option>
-              <option value="Extraordinaria">Sesión Extraordinaria</option>
-              <option value="Mesa Directiva">Mesa Directiva</option>
-              <option value="Comisión">Reunión de Comisión</option>
-            </select>
-            <select
-              value={commissionId}
-              onChange={(e) => setCommissionId(e.target.value)}
-              className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5 text-sm"
-            >
-              <option value="">Ámbito: Plenaria General CMJ</option>
-              {commissions.map((c) => (
-                <option key={c.id} value={c.id}>
-                  Comisión: {c.name}
-                </option>
-              ))}
-            </select>
-            <input
-              type="date"
-              required
-              value={dateIso}
-              onChange={(e) => setDateIso(e.target.value)}
-              className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5 text-sm"
-            />
-            <input
-              type="text"
-              value={timeRange}
-              onChange={(e) => setTimeRange(e.target.value)}
-              placeholder="Horario (ej: 4:00 PM - 6:00 PM)"
-              className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5 text-sm"
-            />
-            <input
-              type="text"
-              required
-              value={location}
-              onChange={(e) => setLocation(e.target.value)}
-              placeholder="Lugar físico o enlace"
-              className="md:col-span-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5 text-sm"
-            />
-            <div className="grid grid-cols-3 gap-2">
-              <div className="flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5">
-                <span className="text-[11px] font-semibold text-slate-500">Quórum:</span>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="md:col-span-2">
+              <label htmlFor="sess-create-title" className="cmj-label">Título de la sesión *</label>
+              <input
+                id="sess-create-title"
+                type="text"
+                required
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="Ej: Plenaria Ordinaria No. 08"
+                className="cmj-input"
+              />
+            </div>
+            <div>
+              <label htmlFor="sess-create-type" className="cmj-label">Tipo de sesión</label>
+              <select
+                id="sess-create-type"
+                value={sessionType}
+                onChange={(e) => setSessionType(e.target.value)}
+                className="cmj-input"
+              >
+                <option value="Ordinaria">Sesión Ordinaria</option>
+                <option value="Extraordinaria">Sesión Extraordinaria</option>
+                <option value="Mesa Directiva">Mesa Directiva</option>
+                <option value="Comisión">Reunión de Comisión</option>
+              </select>
+            </div>
+            <div>
+              <label htmlFor="sess-create-comm" className="cmj-label">Ámbito / Comisión</label>
+              <select
+                id="sess-create-comm"
+                value={commissionId}
+                onChange={(e) => setCommissionId(e.target.value)}
+                className="cmj-input"
+              >
+                <option value="">Plenaria General CMJ</option>
+                {commissions.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    Comisión: {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="sess-create-date" className="cmj-label">Fecha *</label>
+              <input
+                id="sess-create-date"
+                type="date"
+                required
+                value={dateIso}
+                onChange={(e) => setDateIso(e.target.value)}
+                className="cmj-input font-mono-num"
+              />
+            </div>
+            <div>
+              <label htmlFor="sess-create-time" className="cmj-label">Horario</label>
+              <input
+                id="sess-create-time"
+                type="text"
+                value={timeRange}
+                onChange={(e) => setTimeRange(e.target.value)}
+                placeholder="Ej: 4:00 PM - 6:00 PM"
+                className="cmj-input"
+              />
+            </div>
+            <div className="md:col-span-2">
+              <label htmlFor="sess-create-loc" className="cmj-label">Lugar físico o enlace *</label>
+              <input
+                id="sess-create-loc"
+                type="text"
+                required
+                value={location}
+                onChange={(e) => setLocation(e.target.value)}
+                placeholder="Recinto CMJ — Alcaldía de Flandes o enlace virtual"
+                className="cmj-input"
+              />
+            </div>
+            <div className="grid grid-cols-3 gap-2.5">
+              <div>
+                <label htmlFor="sess-create-quorum" className="cmj-label">Quórum</label>
                 <input
+                  id="sess-create-quorum"
                   type="number"
                   min={1}
                   value={quorumRequired}
                   onChange={(e) => setQuorumRequired(Number(e.target.value))}
-                  className="w-full bg-transparent py-2.5 text-xs font-mono-num font-bold outline-none"
+                  className="cmj-input font-mono-num font-bold text-center px-2"
                 />
               </div>
-              <div className="flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5">
-                <span className="text-[11px] font-semibold text-slate-500">Tarde:</span>
+              <div>
+                <label htmlFor="sess-create-late" className="cmj-label">Tarde (m)</label>
                 <input
+                  id="sess-create-late"
                   type="number"
                   min={5}
                   max={120}
                   value={lateAfterMinutes}
                   onChange={(e) => setLateAfterMinutes(Number(e.target.value))}
                   title="Minutos para marcar llegada tarde tras iniciar sesión"
-                  className="w-full bg-transparent py-2.5 text-xs font-mono-num font-bold outline-none"
+                  className="cmj-input font-mono-num font-bold text-center px-2"
                 />
               </div>
-              <select
-                aria-label="Vigencia QR"
-                value={qrDurationMins}
-                onChange={(e) => setQrDurationMins(Number(e.target.value))}
-                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-2.5 text-xs"
-              >
-                <option value={30}>QR 30m</option>
-                <option value={60}>QR 1h</option>
-                <option value={120}>QR 2h</option>
-                <option value={240}>QR 4h</option>
-              </select>
+              <div>
+                <label htmlFor="sess-create-qr" className="cmj-label">Vigencia QR</label>
+                <select
+                  id="sess-create-qr"
+                  value={qrDurationMins}
+                  onChange={(e) => setQrDurationMins(Number(e.target.value))}
+                  className="cmj-input text-xs px-2"
+                >
+                  <option value={30}>30m</option>
+                  <option value={60}>1h</option>
+                  <option value={120}>2h</option>
+                  <option value={240}>4h</option>
+                </select>
+              </div>
             </div>
           </div>
-          <textarea
-            rows={3}
-            value={agenda}
-            onChange={(e) => setAgenda(e.target.value)}
-            placeholder="Orden del día propuesto..."
-            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5 text-sm"
-          />
+          <div>
+            <label htmlFor="sess-create-agenda" className="cmj-label">Orden del día propuesto</label>
+            <textarea
+              id="sess-create-agenda"
+              rows={3}
+              value={agenda}
+              onChange={(e) => setAgenda(e.target.value)}
+              placeholder="Puntos principales del orden del día..."
+              className="cmj-textarea"
+            />
+          </div>
           <button
             type="submit"
             disabled={saving}
-            className="min-h-[42px] rounded-xl bg-emerald-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-60 cursor-pointer"
+            className="cmj-btn-primary"
           >
             {saving ? 'Convocando...' : 'Publicar convocatoria y código QR'}
           </button>
@@ -1150,106 +1183,136 @@ export function SessionsModule({
               {editingSession && canEditSession && (
                 <form
                   onSubmit={handleSaveSessionEdit}
-                  className="rounded-2xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/40 dark:bg-slate-950 p-4 space-y-3"
+                  className="rounded-2xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/40 dark:bg-slate-950 p-5 space-y-4"
                 >
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                    <input
-                      type="text"
-                      required
-                      value={editTitle}
-                      onChange={(e) => setEditTitle(e.target.value)}
-                      placeholder="Título de la sesión"
-                      className="sm:col-span-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
-                    />
-                    <select
-                      value={editType}
-                      onChange={(e) => setEditType(e.target.value)}
-                      className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
-                    >
-                      <option value="Ordinaria">Ordinaria</option>
-                      <option value="Extraordinaria">Extraordinaria</option>
-                      <option value="Mesa Directiva">Mesa Directiva</option>
-                      <option value="Comisión">Comisión</option>
-                    </select>
-                    <select
-                      value={editCommissionId}
-                      onChange={(e) => setEditCommissionId(e.target.value)}
-                      className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
-                    >
-                      <option value="">Plenaria General</option>
-                      {commissions.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      type="date"
-                      required
-                      value={editDate}
-                      onChange={(e) => setEditDate(e.target.value)}
-                      className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
-                    />
-                    <input
-                      type="text"
-                      value={editTime}
-                      onChange={(e) => setEditTime(e.target.value)}
-                      placeholder="Horario"
-                      className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
-                    />
-                    <input
-                      type="text"
-                      required
-                      value={editLocation}
-                      onChange={(e) => setEditLocation(e.target.value)}
-                      placeholder="Lugar o enlace"
-                      className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
-                    />
-                    <div className="flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3">
-                      <span className="text-[11px] text-slate-500">Quórum:</span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                    <div className="sm:col-span-2">
+                      <label htmlFor="sess-edit-title" className="cmj-label">Título de la sesión *</label>
                       <input
+                        id="sess-edit-title"
+                        type="text"
+                        required
+                        value={editTitle}
+                        onChange={(e) => setEditTitle(e.target.value)}
+                        placeholder="Título de la sesión"
+                        className="cmj-input text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="sess-edit-type" className="cmj-label">Tipo</label>
+                      <select
+                        id="sess-edit-type"
+                        value={editType}
+                        onChange={(e) => setEditType(e.target.value)}
+                        className="cmj-input text-xs"
+                      >
+                        <option value="Ordinaria">Ordinaria</option>
+                        <option value="Extraordinaria">Extraordinaria</option>
+                        <option value="Mesa Directiva">Mesa Directiva</option>
+                        <option value="Comisión">Comisión</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label htmlFor="sess-edit-comm" className="cmj-label">Comisión</label>
+                      <select
+                        id="sess-edit-comm"
+                        value={editCommissionId}
+                        onChange={(e) => setEditCommissionId(e.target.value)}
+                        className="cmj-input text-xs"
+                      >
+                        <option value="">Plenaria General</option>
+                        {commissions.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label htmlFor="sess-edit-date" className="cmj-label">Fecha *</label>
+                      <input
+                        id="sess-edit-date"
+                        type="date"
+                        required
+                        value={editDate}
+                        onChange={(e) => setEditDate(e.target.value)}
+                        className="cmj-input text-xs font-mono-num"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="sess-edit-time" className="cmj-label">Horario</label>
+                      <input
+                        id="sess-edit-time"
+                        type="text"
+                        value={editTime}
+                        onChange={(e) => setEditTime(e.target.value)}
+                        placeholder="Horario"
+                        className="cmj-input text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="sess-edit-loc" className="cmj-label">Lugar o enlace *</label>
+                      <input
+                        id="sess-edit-loc"
+                        type="text"
+                        required
+                        value={editLocation}
+                        onChange={(e) => setEditLocation(e.target.value)}
+                        placeholder="Lugar o enlace"
+                        className="cmj-input text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="sess-edit-quorum" className="cmj-label">Quórum requerido</label>
+                      <input
+                        id="sess-edit-quorum"
                         type="number"
                         min={1}
                         value={editQuorum}
                         onChange={(e) => setEditQuorum(Number(e.target.value))}
-                        className="w-full bg-transparent py-2 text-xs font-mono-num"
+                        className="cmj-input text-xs font-mono-num"
                       />
                     </div>
-                    <div className="flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3">
-                      <span className="text-[11px] text-slate-500">Tarde (min):</span>
+                    <div>
+                      <label htmlFor="sess-edit-late" className="cmj-label">Tolerancia tarde (min)</label>
                       <input
+                        id="sess-edit-late"
                         type="number"
                         min={5}
                         max={120}
                         value={editLateAfterMinutes}
                         onChange={(e) => setEditLateAfterMinutes(Number(e.target.value))}
-                        className="w-full bg-transparent py-2 text-xs font-mono-num"
+                        className="cmj-input text-xs font-mono-num"
                       />
                     </div>
                   </div>
-                  <textarea
-                    rows={3}
-                    value={editAgenda}
-                    onChange={(e) => setEditAgenda(e.target.value)}
-                    placeholder="Orden del día"
-                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
-                  />
+                  <div>
+                    <label htmlFor="sess-edit-agenda" className="cmj-label">Orden del día</label>
+                    <textarea
+                      id="sess-edit-agenda"
+                      rows={3}
+                      value={editAgenda}
+                      onChange={(e) => setEditAgenda(e.target.value)}
+                      placeholder="Orden del día"
+                      className="cmj-textarea min-h-[100px] text-xs"
+                    />
+                  </div>
                   <MediaUploader
                     storageFolder={`actas/${selectedSession.id}`}
                     label="Adjuntar archivo de Acta firmada (PDF / DOCX)"
                     onUploaded={handleActaUploaded}
                   />
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2.5 pt-1">
                     <button
                       type="submit"
-                      className="inline-flex items-center gap-1 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white cursor-pointer whitespace-nowrap"
+                      className="cmj-btn-primary"
                     >
                       <Save className="h-3.5 w-3.5" /> Guardar cambios
                     </button>
                     <button
                       type="button"
                       onClick={() => setEditingSession(false)}
-                      className="rounded-xl bg-slate-200 dark:bg-slate-800 px-3.5 py-2 text-xs font-semibold cursor-pointer whitespace-nowrap"
+                      className="cmj-btn-secondary"
                     >
                       Cancelar
                     </button>
@@ -1315,18 +1378,19 @@ export function SessionsModule({
 
                   {selectedSession.status !== 'finalizada' && selectedSession.checkInCode && (
                     <div className="pt-1 flex flex-wrap gap-2">
-                      <form onSubmit={handleSelfCheckIn} className="flex flex-wrap gap-2 flex-1">
+                      <form onSubmit={handleSelfCheckIn} className="flex flex-wrap items-center gap-2.5 flex-1">
                         <input
                           type="text"
                           value={selfCodeInput}
                           onChange={(e) => setSelfCodeInput(e.target.value)}
                           placeholder={`Código (${selectedSession.checkInCode})`}
-                          className="w-36 min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs uppercase font-mono-num"
+                          aria-label="Código de auto-registro"
+                          className="cmj-input w-40 text-xs uppercase font-mono-num"
                         />
                         <button
                           type="submit"
                           disabled={checkingIn}
-                          className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800 cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                          className="cmj-btn-primary"
                         >
                           <CheckCircle2 className="h-3.5 w-3.5" /> Auto-registro
                         </button>
@@ -1420,38 +1484,50 @@ export function SessionsModule({
                   {proposeAgendaOpen && canProposeAgenda && (
                     <form
                       onSubmit={handleProposeAgenda}
-                      className="rounded-xl border border-purple-200 dark:border-purple-900/60 bg-purple-50/40 dark:bg-purple-950/20 p-3.5 space-y-2.5"
+                      className="rounded-xl border border-purple-200 dark:border-purple-900/60 bg-purple-50/40 dark:bg-purple-950/20 p-4 space-y-3.5"
                     >
-                      <input
-                        type="text"
-                        required
-                        minLength={4}
-                        value={agendaPropTitle}
-                        onChange={(e) => setAgendaPropTitle(e.target.value)}
-                        placeholder="Título del punto a incluir en el Orden del Día..."
-                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
-                      />
-                      <textarea
-                        rows={2}
-                        required
-                        minLength={10}
-                        value={agendaPropJust}
-                        onChange={(e) => setAgendaPropJust(e.target.value)}
-                        placeholder="Justificación e impacto juvenil..."
-                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
-                      />
-                      <div className="flex justify-end gap-2">
+                      <div>
+                        <label htmlFor="sess-prop-title" className="cmj-label">
+                          Título del punto a incluir *
+                        </label>
+                        <input
+                          id="sess-prop-title"
+                          type="text"
+                          required
+                          minLength={4}
+                          value={agendaPropTitle}
+                          onChange={(e) => setAgendaPropTitle(e.target.value)}
+                          placeholder="Título del punto en el Orden del Día..."
+                          className="cmj-input text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="sess-prop-just" className="cmj-label">
+                          Justificación e impacto juvenil *
+                        </label>
+                        <textarea
+                          id="sess-prop-just"
+                          rows={2}
+                          required
+                          minLength={10}
+                          value={agendaPropJust}
+                          onChange={(e) => setAgendaPropJust(e.target.value)}
+                          placeholder="Describe la pertinencia e impacto para la juventud de Flandes..."
+                          className="cmj-textarea min-h-[92px] text-xs"
+                        />
+                      </div>
+                      <div className="flex justify-end gap-2.5">
                         <button
                           type="button"
                           onClick={() => setProposeAgendaOpen(false)}
-                          className="min-h-[36px] rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-semibold cursor-pointer"
+                          className="cmj-btn-secondary"
                         >
                           Cancelar
                         </button>
                         <button
                           type="submit"
                           disabled={submittingAgendaProp}
-                          className="min-h-[36px] rounded-xl bg-purple-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-purple-800 disabled:opacity-60 cursor-pointer"
+                          className="min-h-[44px] inline-flex items-center justify-center rounded-xl bg-purple-700 px-4 py-2 text-xs font-semibold text-white hover:bg-purple-800 disabled:opacity-60 cursor-pointer"
                         >
                           {submittingAgendaProp ? 'Enviando...' : 'Enviar propuesta'}
                         </button>

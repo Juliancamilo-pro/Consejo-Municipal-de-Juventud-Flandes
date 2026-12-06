@@ -298,7 +298,7 @@ export function IdeasBankModule({
               setStatusFilter(e.target.value as 'all' | IdeaStatus);
               setPage(1);
             }}
-            className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
+            className="cmj-input sm:w-auto"
           >
             <option value="all">Todos los estados</option>
             <option value="nueva">Nueva</option>
@@ -316,7 +316,7 @@ export function IdeasBankModule({
               setCommissionFilter(e.target.value);
               setPage(1);
             }}
-            className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
+            className="cmj-input sm:w-auto"
           >
             <option value="all">Todas las comisiones</option>
             {commissions.map((c) => (
@@ -330,7 +330,7 @@ export function IdeasBankModule({
             aria-label="Ordenar iniciativas"
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value as 'recent' | 'votes')}
-            className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
+            className="cmj-input sm:w-auto"
           >
             <option value="recent">Más recientes</option>
             <option value="votes">Más apoyadas</option>

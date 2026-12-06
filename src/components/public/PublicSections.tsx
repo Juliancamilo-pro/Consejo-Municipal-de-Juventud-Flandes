@@ -186,7 +186,7 @@ export function HeroBannerSection({
         className="text-[var(--cmj-accent)] opacity-60"
       />
 
-      <div className="relative z-10 mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 space-y-8">
+      <div className="relative z-10 mx-auto max-w-[1360px] px-4 sm:px-6 lg:px-8 space-y-8">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch">
           <div className="lg:col-span-6 flex flex-col justify-center space-y-5">
             <div className="inline-flex flex-wrap items-center gap-2 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
@@ -253,7 +253,7 @@ export function HeroBannerSection({
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/20 to-transparent pointer-events-none" />
                   <div className="absolute bottom-4 left-4 right-4 flex flex-wrap items-center gap-3">
-                    <BrandLogo variant="acta" size="sm" />
+                    <BrandLogo variant="portal" size="sm" />
                     <div className="text-white drop-shadow">
                       <p className="text-xs font-extrabold tracking-tight">CMJ Flandes · Tolima</p>
                       <p className="text-[11px] text-white/85">
@@ -283,11 +283,8 @@ export function HeroBannerSection({
                     />
                   </svg>
 
-                  <div className="relative z-10 flex flex-col sm:flex-row items-center justify-center sm:justify-between gap-5 my-auto">
-                    <div className="flex items-center gap-3.5">
-                      <BrandLogo variant="portal" size="lg" className="ring-2 ring-emerald-700/15 dark:ring-white/15" />
-                      <BrandLogo variant="acta" size="lg" />
-                    </div>
+                  <div className="relative z-10 flex flex-col items-center justify-center gap-3 my-auto text-center">
+                    <BrandLogo variant="portal" size="lg" className="ring-2 ring-emerald-700/15 dark:ring-white/15" />
                   </div>
 
                   <div className="relative z-10 rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white/90 dark:bg-slate-950/85 backdrop-blur-sm p-4 space-y-1.5">
@@ -308,36 +305,36 @@ export function HeroBannerSection({
         </div>
 
         {/* Fila horizontal de indicadores calculados desde datos reales */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-2">
-          <div className="rounded-2xl bg-white/95 dark:bg-slate-900/95 border border-slate-200/90 dark:border-slate-800 border-t-2 border-t-emerald-700 p-4 shadow-xs">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 pt-2">
+          <div className="rounded-2xl bg-white/95 dark:bg-slate-900/95 border border-slate-200/90 dark:border-slate-800 border-t-2 border-t-emerald-700 p-4 shadow-xs text-center">
             <p className="font-mono-num text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums">
               <AnimatedCounter value={councilorsCount} />
             </p>
-            <p className="text-xs font-medium text-slate-600 dark:text-slate-400 mt-0.5">
+            <p className="text-xs font-medium text-slate-600 dark:text-slate-400 mt-1">
               Consejeros activos
             </p>
           </div>
-          <div className="rounded-2xl bg-white/95 dark:bg-slate-900/95 border border-slate-200/90 dark:border-slate-800 border-t-2 border-t-amber-600 p-4 shadow-xs">
+          <div className="rounded-2xl bg-white/95 dark:bg-slate-900/95 border border-slate-200/90 dark:border-slate-800 border-t-2 border-t-amber-600 p-4 shadow-xs text-center">
             <p className="font-mono-num text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums">
               <AnimatedCounter value={commissionsCount} />
             </p>
-            <p className="text-xs font-medium text-slate-600 dark:text-slate-400 mt-0.5">
+            <p className="text-xs font-medium text-slate-600 dark:text-slate-400 mt-1">
               Comisiones de trabajo
             </p>
           </div>
-          <div className="rounded-2xl bg-white/95 dark:bg-slate-900/95 border border-slate-200/90 dark:border-slate-800 border-t-2 border-t-blue-700 p-4 shadow-xs">
+          <div className="rounded-2xl bg-white/95 dark:bg-slate-900/95 border border-slate-200/90 dark:border-slate-800 border-t-2 border-t-blue-700 p-4 shadow-xs text-center">
             <p className="font-mono-num text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums">
               <AnimatedCounter value={publishedCount} />
             </p>
-            <p className="text-xs font-medium text-slate-600 dark:text-slate-400 mt-0.5">
+            <p className="text-xs font-medium text-slate-600 dark:text-slate-400 mt-1">
               Publicaciones y actas
             </p>
           </div>
-          <div className="rounded-2xl bg-white/95 dark:bg-slate-900/95 border border-slate-200/90 dark:border-slate-800 border-t-2 border-t-rose-700 p-4 shadow-xs">
+          <div className="rounded-2xl bg-white/95 dark:bg-slate-900/95 border border-slate-200/90 dark:border-slate-800 border-t-2 border-t-rose-700 p-4 shadow-xs text-center">
             <p className="font-mono-num text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums">
               <AnimatedCounter value={openCallsCount} />
             </p>
-            <p className="text-xs font-medium text-slate-600 dark:text-slate-400 mt-0.5">
+            <p className="text-xs font-medium text-slate-600 dark:text-slate-400 mt-1">
               Consultas abiertas
             </p>
           </div>
@@ -510,7 +507,7 @@ export function IdentityAndDirectorySection({
         id="quienes_somos"
         className="relative py-16 border-t border-slate-200/80 dark:border-slate-800/80"
       >
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 space-y-8">
+        <div className="mx-auto max-w-[1360px] px-4 sm:px-6 lg:px-8 space-y-8">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-end">
             <div className="lg:col-span-5">
               <span className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
@@ -602,7 +599,7 @@ export function IdentityAndDirectorySection({
         id="consejeros"
         className="py-16 border-t border-slate-200/80 dark:border-slate-800/80"
       >
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 space-y-6">
+        <div className="mx-auto max-w-[1360px] px-4 sm:px-6 lg:px-8 space-y-6">
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
             <div>
               <span className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
@@ -616,22 +613,22 @@ export function IdentityAndDirectorySection({
               </p>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-wrap items-center gap-2.5">
-              <div className="relative">
-                <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-wrap items-center gap-3">
+              <div className="relative sm:col-span-2 lg:w-64">
+                <Search className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="search"
                   value={searchText}
                   onChange={(e) => setSearchText(e.target.value)}
                   placeholder="Buscar nombre, cargo o comisión..."
-                  className="w-full sm:w-52 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 pl-9 pr-3 py-2 text-xs text-slate-900 dark:text-white"
+                  className="cmj-input cmj-input-with-icon"
                 />
               </div>
               <select
                 value={roleFilter}
                 onChange={(e) => setRoleFilter(e.target.value)}
                 aria-label="Filtrar por cargo"
-                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs text-slate-800 dark:text-slate-100"
+                className="cmj-input sm:w-auto lg:w-44"
               >
                 <option value="todos">Todos los cargos</option>
                 <option value="mesa">Solo Mesa Directiva</option>
@@ -645,7 +642,7 @@ export function IdentityAndDirectorySection({
                 value={commissionFilter}
                 onChange={(e) => setCommissionFilter(e.target.value)}
                 aria-label="Filtrar por comisión"
-                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs text-slate-800 dark:text-slate-100"
+                className="cmj-input sm:w-auto lg:w-48"
               >
                 <option value="todas">Todas las comisiones</option>
                 <option value="sin_comision">Sin comisión asignada</option>
@@ -659,7 +656,7 @@ export function IdentityAndDirectorySection({
                 value={affiliationFilter}
                 onChange={(e) => setAffiliationFilter(e.target.value)}
                 aria-label="Filtrar por filiación"
-                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs text-slate-800 dark:text-slate-100"
+                className="cmj-input sm:w-auto lg:w-44"
               >
                 <option value="todas">Todas las filiaciones</option>
                 <option value="partido">Partido político</option>
@@ -670,7 +667,7 @@ export function IdentityAndDirectorySection({
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value as 'orden' | 'mas_apoyados' | 'nombre')}
                 aria-label="Ordenar consejeros"
-                className="rounded-xl border border-emerald-300/80 dark:border-emerald-800 bg-emerald-50/50 dark:bg-emerald-950/30 px-3 py-2 text-xs font-semibold text-emerald-900 dark:text-emerald-200"
+                className="cmj-input sm:w-auto lg:w-44 !border-emerald-300/80 dark:!border-emerald-800 !bg-emerald-50/50 dark:!bg-emerald-950/30 font-semibold text-emerald-900 dark:text-emerald-200"
               >
                 <option value="orden">Orden institucional</option>
                 <option value="mas_apoyados">Más apoyados</option>
@@ -738,8 +735,8 @@ export function IdentityAndDirectorySection({
                           >
                             {c.roleLabel}
                           </p>
-                          <h3 className="mt-0.5 text-base font-extrabold text-slate-900 dark:text-white leading-snug text-balance flex items-center gap-1.5">
-                            <span className="min-w-0 truncate">{c.fullName}</span>
+                          <h3 className="mt-0.5 text-base font-extrabold text-slate-900 dark:text-white leading-snug text-balance flex flex-wrap items-center gap-1.5">
+                            <span className="break-words">{c.fullName}</span>
                             {c.verificado && <VerifiedBadge size="sm" />}
                           </h3>
                           <p className="mt-1 text-xs font-medium text-slate-600 dark:text-slate-300 line-clamp-2">
@@ -833,7 +830,7 @@ export function IdentityAndDirectorySection({
         id="comisiones"
         className="py-16 border-t border-slate-200/80 dark:border-slate-800/80"
       >
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 space-y-6">
+        <div className="mx-auto max-w-[1360px] px-4 sm:px-6 lg:px-8 space-y-6">
           <div>
             <span className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
               Estructura Operativa
@@ -890,8 +887,8 @@ export function IdentityAndDirectorySection({
                       <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed flex-1 line-clamp-3">
                         {comm.description}
                       </p>
-                      <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 text-xs">
-                        <span className="text-slate-500 dark:text-slate-400 truncate">
+                      <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span className="text-slate-500 dark:text-slate-400">
                           Coordina:{' '}
                           <strong className="text-slate-800 dark:text-slate-200">
                             {comm.coordinatorName || 'Por asignar'}

@@ -394,7 +394,7 @@ export function ActaEditorWorkspace({
                   {editMeetingDate || 'Sin fecha'}
                 </span>
                 <span className="text-slate-400">·</span>
-                <span className="truncate text-slate-600 dark:text-slate-300">
+                <span className="text-slate-600 dark:text-slate-300">
                   {editLocation || 'Flandes, Tolima'}
                 </span>
               </div>
@@ -561,11 +561,11 @@ export function ActaEditorWorkspace({
       </div>
 
       {/* Layout principal: Stepper lateral sticky + 7 Secciones (+ Vista previa en vivo opcional) */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+      <div className="grid grid-cols-1 xl:grid-cols-[276px_minmax(0,1fr)] gap-6 items-start">
         {/* Stepper lateral sticky en escritorio */}
-        <aside className="hidden xl:block xl:col-span-3 sticky top-20 space-y-3">
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-3 space-y-1.5">
-            <p className="px-2 py-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+        <aside className="hidden xl:block sticky top-20 space-y-4">
+          <div className="cmj-card p-3.5 space-y-1.5">
+            <p className="px-2.5 py-1.5 text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               Estructura Oficial (7 Secciones)
             </p>
             {STEPPER_SECTIONS.map((s) => {
@@ -576,15 +576,15 @@ export function ActaEditorWorkspace({
                   key={s.id}
                   type="button"
                   onClick={() => scrollToSection(s.id)}
-                  className={`w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                  className={`w-full min-h-[42px] flex items-center justify-between gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-left leading-snug transition-colors cursor-pointer ${
                     active
                       ? 'bg-emerald-700 text-white shadow-sm'
                       : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
                   }`}
                 >
-                  <span className="flex items-center gap-2 truncate">
+                  <span className="flex items-center gap-2.5 min-w-0">
                     <span
-                      className={`font-mono-num h-5 w-5 rounded-md flex items-center justify-center text-[11px] font-bold ${
+                      className={`font-mono-num h-6 w-6 shrink-0 rounded-md flex items-center justify-center text-[11px] font-bold ${
                         active
                           ? 'bg-white/20 text-white'
                           : done
@@ -594,11 +594,11 @@ export function ActaEditorWorkspace({
                     >
                       {s.num}
                     </span>
-                    <span className="truncate">{s.short}</span>
+                    <span className="break-words">{s.short}</span>
                   </span>
                   {done && (
                     <CheckCircle2
-                      className={`h-3.5 w-3.5 shrink-0 ${
+                      className={`h-4 w-4 shrink-0 ${
                         active ? 'text-white' : 'text-emerald-600 dark:text-emerald-400'
                       }`}
                     />
@@ -613,7 +613,7 @@ export function ActaEditorWorkspace({
               type="button"
               disabled={saving}
               onClick={onSaveEdits}
-              className="w-full min-h-[42px] inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-60 cursor-pointer shadow-sm"
+              className="cmj-btn-primary w-full"
             >
               <Save className="h-4 w-4" />
               {saving ? 'Guardando...' : 'Guardar acta'}
@@ -623,22 +623,26 @@ export function ActaEditorWorkspace({
 
         {/* Columna editor + vista previa opcional */}
         <div
-          className={`${
-            showLivePreview ? 'xl:col-span-9 grid grid-cols-1 2xl:grid-cols-2 gap-5 items-start' : 'xl:col-span-9'
-          } space-y-5 ${showLivePreview ? '2xl:space-y-0' : ''}`}
+          className={
+            showLivePreview
+              ? 'grid grid-cols-1 2xl:grid-cols-2 gap-6 items-start'
+              : 'space-y-8'
+          }
         >
-          <div className="space-y-5">
+          <div className="space-y-8">
             {/* Sección 1 · Encabezado Institucional */}
-            <div
-              id="acta-sec-1"
-              className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-4 sm:p-5 space-y-3"
-            >
-              <h4 className="text-xs font-extrabold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
-                Sección 1 · Encabezado Institucional
-              </h4>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div id="acta-sec-1" className="cmj-section-card space-y-6">
+              <div>
+                <h4 className="cmj-section-title">
+                  Sección 1 · Encabezado Institucional
+                </h4>
+                <p className="cmj-section-subtitle">
+                  Datos de identificación oficial, plantilla, fecha, recinto y mesa directiva firmante.
+                </p>
+              </div>
+              <div className="cmj-section-grid">
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                  <label className="cmj-label">
                     Consecutivo
                   </label>
                   <input
@@ -646,18 +650,18 @@ export function ActaEditorWorkspace({
                     disabled={locked}
                     value={editConsecutive}
                     onChange={(e) => onConsecutiveChange(e.target.value)}
-                    className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs font-mono-num disabled:opacity-60"
+                    className="cmj-input font-mono-num"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                  <label className="cmj-label">
                     Plantilla
                   </label>
                   <select
                     disabled={locked}
                     value={editTemplateType}
                     onChange={(e) => onTemplateTypeChange(e.target.value as ActaTemplateType)}
-                    className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs disabled:opacity-60"
+                    className="cmj-input"
                   >
                     {ACTA_TEMPLATES.map((t) => (
                       <option key={t.id} value={t.id}>
@@ -667,7 +671,7 @@ export function ActaEditorWorkspace({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                  <label className="cmj-label">
                     Fecha de reunión
                   </label>
                   <input
@@ -675,11 +679,11 @@ export function ActaEditorWorkspace({
                     disabled={locked}
                     value={editMeetingDate}
                     onChange={(e) => onMeetingDateChange(e.target.value)}
-                    className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs disabled:opacity-60"
+                    className="cmj-input"
                   />
                 </div>
                 <div className="sm:col-span-2">
-                  <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                  <label className="cmj-label">
                     Título oficial
                   </label>
                   <input
@@ -687,11 +691,11 @@ export function ActaEditorWorkspace({
                     disabled={locked}
                     value={editTitle}
                     onChange={(e) => onTitleChange(e.target.value)}
-                    className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs disabled:opacity-60"
+                    className="cmj-input"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                  <label className="cmj-label">
                     Horario
                   </label>
                   <input
@@ -700,11 +704,11 @@ export function ActaEditorWorkspace({
                     value={editTimeRange}
                     onChange={(e) => onTimeRangeChange(e.target.value)}
                     placeholder="Ej: 16:00 - 18:15"
-                    className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs disabled:opacity-60"
+                    className="cmj-input"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                  <label className="cmj-label">
                     Lugar / Recinto
                   </label>
                   <input
@@ -712,18 +716,18 @@ export function ActaEditorWorkspace({
                     disabled={locked}
                     value={editLocation}
                     onChange={(e) => onLocationChange(e.target.value)}
-                    className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs disabled:opacity-60"
+                    className="cmj-input"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                  <label className="cmj-label">
                     Sesión vinculada
                   </label>
                   <select
                     disabled={locked}
                     value={editSessionId}
                     onChange={(e) => onSessionIdChange(e.target.value)}
-                    className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs disabled:opacity-60"
+                    className="cmj-input"
                   >
                     <option value="">Sin sesión vinculada</option>
                     {sessions.map((s) => (
@@ -734,14 +738,14 @@ export function ActaEditorWorkspace({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                  <label className="cmj-label">
                     Comisión
                   </label>
                   <select
                     disabled={locked}
                     value={editCommissionId}
                     onChange={(e) => onCommissionIdChange(e.target.value)}
-                    className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs disabled:opacity-60"
+                    className="cmj-input"
                   >
                     <option value="">Plenaria General CMJ</option>
                     {commissions.map((c) => (
@@ -753,17 +757,17 @@ export function ActaEditorWorkspace({
                 </div>
               </div>
 
-              <div className="pt-1">
-                <p className="text-[11px] font-semibold text-slate-500 mb-1.5">
-                  Firmas requeridas en Mesa Directiva:
+              <div className="pt-2 border-t border-slate-200 dark:border-slate-800">
+                <p className="cmj-label mb-2.5">
+                  Firmas requeridas en Mesa Directiva
                 </p>
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap gap-3">
                   {SIGNATORY_ROLE_OPTIONS.map((role) => {
                     const checked = editRequiredRoles.includes(role);
                     return (
                       <label
                         key={role}
-                        className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold cursor-pointer ${
+                        className={`min-h-[44px] inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold cursor-pointer transition-colors ${
                           checked
                             ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300'
                             : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-300'
@@ -900,13 +904,13 @@ export function ActaEditorWorkspace({
             </div>
 
             {/* Botones de guardado y generación PDF */}
-            <div className="flex flex-wrap items-center justify-end gap-2">
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
               {onGeneratePdf && (
                 <button
                   type="button"
                   disabled={generatingPdf}
                   onClick={onGeneratePdf}
-                  className="min-h-[44px] inline-flex items-center gap-2 rounded-xl border border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 px-4 py-2.5 text-xs font-bold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                  className="cmj-btn-secondary border-emerald-700/60 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50"
                 >
                   <FileDown className="h-4 w-4" />
                   {generatingPdf ? 'Generando PDF...' : 'Generar PDF'}
@@ -917,7 +921,7 @@ export function ActaEditorWorkspace({
                   type="button"
                   disabled={saving}
                   onClick={onSaveEdits}
-                  className="min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-5 py-2.5 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                  className="cmj-btn-primary"
                 >
                   <Save className="h-4 w-4" />
                   {saving ? 'Guardando acta...' : 'Guardar cambios del acta'}
@@ -926,14 +930,19 @@ export function ActaEditorWorkspace({
             </div>
 
             {/* Adjunto PDF escaneado o generado */}
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-4 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                  <FileCheck2 className="h-4 w-4 text-emerald-700" />
-                  Acta en PDF (Escaneada o Generada)
-                </p>
+            <div className="cmj-section-card bg-slate-50/70 dark:bg-slate-950/50 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="cmj-section-title flex items-center gap-1.5">
+                    <FileCheck2 className="h-4 w-4 text-emerald-700" />
+                    Acta en PDF (Escaneada o Generada)
+                  </p>
+                  <p className="cmj-section-subtitle">
+                    Adjunta o reemplaza el soporte PDF firmado del documento.
+                  </p>
+                </div>
                 {acta.scannedPdfUrl && (
-                  <div className="flex items-center gap-2 text-xs">
+                  <div className="flex items-center gap-3 text-xs">
                     <a
                       href={acta.scannedPdfUrl}
                       target="_blank"
@@ -948,7 +957,7 @@ export function ActaEditorWorkspace({
                         onClick={() => onSaveScannedPdf('', '')}
                         className="text-rose-600 hover:underline inline-flex items-center gap-1 cursor-pointer"
                       >
-                        <Trash2 className="h-3 w-3" /> Quitar
+                        <Trash2 className="h-3.5 w-3.5" /> Quitar
                       </button>
                     )}
                   </div>
@@ -966,26 +975,31 @@ export function ActaEditorWorkspace({
             </div>
 
             {/* Control de publicación ciudadana */}
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-4 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                  <Globe className="h-4 w-4 text-emerald-700" />
-                  Publicación en Portal Público de Transparencia
-                </p>
+            <div className="cmj-section-card bg-slate-50/70 dark:bg-slate-950/50 space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="cmj-section-title flex items-center gap-1.5">
+                    <Globe className="h-4 w-4 text-emerald-700" />
+                    Publicación en Portal Público de Transparencia
+                  </p>
+                  <p className="cmj-section-subtitle">
+                    Cualquier consejero activo puede publicar u ocultar esta acta sin alterar su fecha de reunión ni bloquear futuras ediciones (salvo actas firmadas o archivadas).
+                  </p>
+                </div>
                 <span className={`text-xs font-bold ${PUBLIC_VISIBILITY_META[acta.publicVisibility || 'oculto'].colorCls}`}>
                   {PUBLIC_VISIBILITY_META[acta.publicVisibility || 'oculto'].label}
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="cmj-section-grid">
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                  <label className="cmj-label">
                     Visibilidad ciudadana
                   </label>
                   <select
                     value={pubVisibility}
                     onChange={(e) => setPubVisibility(e.target.value as ActaPublicVisibility)}
-                    className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
+                    className="cmj-input"
                   >
                     <option value="oculto">Solo uso interno</option>
                     <option value="publicado">Publicar en Transparencia</option>
@@ -994,7 +1008,7 @@ export function ActaEditorWorkspace({
                 </div>
                 {pubVisibility === 'programado' && (
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                    <label className="cmj-label">
                       Fecha/hora de publicación
                     </label>
                     <input
@@ -1003,21 +1017,21 @@ export function ActaEditorWorkspace({
                       onChange={(e) =>
                         setPubDate(e.target.value ? new Date(e.target.value).toISOString() : '')
                       }
-                      className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
+                      className="cmj-input"
                     />
                   </div>
                 )}
-                <div className="flex flex-wrap items-end gap-2">
-                  <label className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs cursor-pointer flex-1 min-h-[40px]">
+                <div className="flex flex-wrap items-end gap-3 sm:col-span-2">
+                  <label className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2.5 text-xs font-medium cursor-pointer flex-1 min-w-[200px] min-h-[44px]">
                     <input
                       type="checkbox"
                       checked={redactSensitive}
                       onChange={(e) => setRedactSensitive(e.target.checked)}
                     />
-                    <Eye className="h-3.5 w-3.5 text-slate-500" />
+                    <Eye className="h-4 w-4 text-slate-500 shrink-0" />
                     <span>Reservar detalle sensible</span>
                   </label>
-                  <label className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs cursor-pointer flex-1 min-h-[40px]">
+                  <label className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2.5 text-xs font-medium cursor-pointer flex-1 min-w-[200px] min-h-[44px]">
                     <input
                       type="checkbox"
                       checked={allowComments}
@@ -1028,17 +1042,14 @@ export function ActaEditorWorkspace({
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                <p className="text-[11px] text-slate-500">
-                  Cualquier consejero activo puede publicar u ocultar esta acta sin alterar su fecha de reunión ni bloquear futuras ediciones (salvo actas firmadas o archivadas).
-                </p>
+              <div className="flex justify-center pt-1">
                 <button
                   type="button"
                   disabled={savingPub}
                   onClick={handleSavePubClick}
-                  className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 px-4 py-1.5 text-xs font-bold cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                  className="cmj-btn-primary bg-slate-900 hover:bg-slate-800 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100"
                 >
-                  <Globe className="h-3.5 w-3.5" />
+                  <Globe className="h-4 w-4" />
                   {savingPub
                     ? 'Publicando...'
                     : pubVisibility === 'publicado'
@@ -1092,27 +1103,32 @@ export function ActaEditorWorkspace({
         maxWidthClass="sm:max-w-lg"
       >
         <form onSubmit={handleSubmitCorrection} className="space-y-4">
-          <textarea
-            rows={4}
-            required
-            minLength={10}
-            value={correctionReason}
-            onChange={(e) => setCorrectionReason(e.target.value)}
-            placeholder="Describe qué error material, cifra, nombre o precisión debe quedar aclarada mediante adenda..."
-            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5 text-xs"
-          />
-          <div className="flex justify-end gap-2">
+          <div>
+            <label className="cmj-label">
+              Motivo y alcance de la adenda
+            </label>
+            <textarea
+              rows={4}
+              required
+              minLength={10}
+              value={correctionReason}
+              onChange={(e) => setCorrectionReason(e.target.value)}
+              placeholder="Describe qué error material, cifra, nombre o precisión debe quedar aclarada mediante adenda..."
+              className="cmj-textarea"
+            />
+          </div>
+          <div className="flex justify-center gap-3 pt-1">
             <button
               type="button"
               onClick={() => setCorrectionModalOpen(false)}
-              className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2 text-xs font-semibold cursor-pointer"
+              className="cmj-btn-secondary"
             >
               Cancelar
             </button>
             <button
               type="submit"
               disabled={creatingCorrection}
-              className="min-h-[40px] rounded-xl bg-blue-700 px-4 py-2 text-xs font-bold text-white hover:bg-blue-800 disabled:opacity-60 cursor-pointer"
+              className="cmj-btn-primary bg-blue-700 hover:bg-blue-800"
             >
               {creatingCorrection ? 'Creando adenda...' : 'Crear borrador de adenda'}
             </button>

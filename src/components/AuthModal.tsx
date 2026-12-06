@@ -280,7 +280,7 @@ export function AuthModal({
           >
             <div className="flex items-start justify-between gap-4">
               <div className="flex items-center gap-3 min-w-0">
-                <BrandLogo variant="acta" size="sm" />
+                <BrandLogo variant="portal" size="sm" />
                 <div className="min-w-0">
                   <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                     Portal Privado · CMJ Flandes
@@ -308,14 +308,14 @@ export function AuthModal({
               </button>
             </div>
 
-            <div className="mt-5 grid grid-cols-2 sm:grid-cols-4 gap-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 p-1">
+            <div className="mt-5 grid grid-cols-2 sm:grid-cols-4 gap-1.5 rounded-xl bg-slate-100 dark:bg-slate-800/80 p-1.5">
               <button
                 type="button"
                 onClick={() => {
                   setTab('login');
                   clearFeedback();
                 }}
-                className={`rounded-lg py-2 px-1.5 text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                className={`min-h-[40px] rounded-lg py-2 px-2 text-xs font-semibold leading-tight text-center transition-colors cursor-pointer ${
                   tab === 'login'
                     ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -329,7 +329,7 @@ export function AuthModal({
                   setTab('register');
                   clearFeedback();
                 }}
-                className={`rounded-lg py-2 px-1.5 text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                className={`min-h-[40px] rounded-lg py-2 px-2 text-xs font-semibold leading-tight text-center transition-colors cursor-pointer ${
                   tab === 'register'
                     ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -343,7 +343,7 @@ export function AuthModal({
                   setTab('activate');
                   clearFeedback();
                 }}
-                className={`rounded-lg py-2 px-1.5 text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer truncate ${
+                className={`min-h-[40px] rounded-lg py-2 px-2 text-xs font-semibold leading-tight text-center transition-colors cursor-pointer ${
                   tab === 'activate'
                     ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -357,13 +357,13 @@ export function AuthModal({
                   setTab('help');
                   clearFeedback();
                 }}
-                className={`rounded-lg py-2 px-1.5 text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer truncate ${
+                className={`min-h-[40px] rounded-lg py-2 px-2 text-xs font-semibold leading-tight text-center transition-colors cursor-pointer ${
                   tab === 'help'
                     ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
-                ¿Olvidaste clave?
+                Recuperar clave
               </button>
             </div>
 
@@ -398,11 +398,11 @@ export function AuthModal({
             {tab === 'login' && (
               <form onSubmit={handleLogin} className="mt-5 space-y-4">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  <label className="cmj-label">
                     Correo electrónico registrado
                   </label>
                   <div className="relative">
-                    <Mail className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <Mail className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                       type="email"
                       required
@@ -410,14 +410,14 @@ export function AuthModal({
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="consejero@correo.com"
-                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 pl-10 pr-4 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      className="cmj-input cmj-input-with-icon"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <div className="flex items-center justify-between mb-1.5">
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                    <label className="cmj-label !mb-0">
                       Contraseña
                     </label>
                     <button
@@ -426,7 +426,7 @@ export function AuthModal({
                         setTab('activate');
                         clearFeedback();
                       }}
-                      className="text-[11px] font-medium text-blue-600 dark:text-cyan-400 hover:underline cursor-pointer"
+                      className="text-xs font-medium text-blue-600 dark:text-cyan-400 hover:underline cursor-pointer"
                     >
                       Cambiar con código institucional
                     </button>
@@ -445,7 +445,7 @@ export function AuthModal({
                 <button
                   type="submit"
                   disabled={loading}
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--cmj-accent)] py-2.5 text-sm font-semibold text-[var(--cmj-accent-contrast)] hover:bg-[var(--cmj-accent-strong)] disabled:opacity-60 transition-colors cursor-pointer"
+                  className="cmj-btn-primary w-full"
                 >
                   {loading && <Loader2 className="h-4 w-4 animate-spin" />}
                   {loading ? 'Validando acceso...' : 'Ingresar al portal privado'}
@@ -479,28 +479,28 @@ export function AuthModal({
             )}
 
             {tab === 'activate' && (
-              <form onSubmit={handleActivateOrChangePassword} className="mt-5 space-y-3.5">
+              <form onSubmit={handleActivateOrChangePassword} className="mt-5 space-y-4">
                 {!currentUser && (
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                    <label className="cmj-label">
                       Correo del consejero
                     </label>
                     <div className="relative">
-                      <Mail className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                      <Mail className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <input
                         type="email"
                         required
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
                         placeholder="correo@ejemplo.com"
-                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 pl-10 pr-4 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        className="cmj-input cmj-input-with-icon"
                       />
                     </div>
                   </div>
                 )}
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  <label className="cmj-label">
                     Código de invitación del CMJ
                   </label>
                   <PasswordInput
@@ -514,7 +514,7 @@ export function AuthModal({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  <label className="cmj-label">
                     Nueva contraseña personal
                   </label>
                   <PasswordInput
@@ -530,7 +530,7 @@ export function AuthModal({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  <label className="cmj-label">
                     Confirmar nueva contraseña
                   </label>
                   <PasswordInput
@@ -547,7 +547,7 @@ export function AuthModal({
                 <button
                   type="submit"
                   disabled={loading}
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--cmj-accent)] py-2.5 text-sm font-semibold text-[var(--cmj-accent-contrast)] hover:bg-[var(--cmj-accent-strong)] disabled:opacity-60 transition-colors cursor-pointer"
+                  className="cmj-btn-primary w-full"
                 >
                   {loading && <Loader2 className="h-4 w-4 animate-spin" />}
                   {loading
@@ -574,8 +574,8 @@ export function AuthModal({
                 )}
 
                 {recoveryStep === 'request' ? (
-                  <form onSubmit={handleRequestResetCode} className="space-y-3.5">
-                    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/70 p-3.5 text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                  <form onSubmit={handleRequestResetCode} className="space-y-4">
+                    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/70 p-4 text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
                       <p className="font-bold text-slate-900 dark:text-white">
                         Recuperación de clave por correo electrónico
                       </p>
@@ -584,25 +584,25 @@ export function AuthModal({
                       </p>
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                      <label className="cmj-label">
                         Correo registrado
                       </label>
                       <div className="relative">
-                        <Mail className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                        <Mail className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                         <input
                           type="email"
                           required
                           value={email}
                           onChange={(e) => setEmail(e.target.value)}
                           placeholder="consejero@correo.com"
-                          className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 pl-10 pr-4 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                          className="cmj-input cmj-input-with-icon"
                         />
                       </div>
                     </div>
                     <button
                       type="submit"
                       disabled={loading}
-                      className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--cmj-accent)] py-2.5 text-sm font-semibold text-[var(--cmj-accent-contrast)] hover:bg-[var(--cmj-accent-strong)] disabled:opacity-60 cursor-pointer"
+                      className="cmj-btn-primary w-full"
                     >
                       {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mail className="h-4 w-4" />}
                       Enviar código de recuperación

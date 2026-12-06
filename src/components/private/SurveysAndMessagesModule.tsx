@@ -411,7 +411,7 @@ export function SurveysAndMessagesModule({
                 setSurveyAudienceFilter(e.target.value as 'all' | 'publico' | 'interno');
                 setSurveyPage(1);
               }}
-              className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs"
+              className="cmj-input sm:w-auto"
             >
               <option value="all">Todas las audiencias</option>
               <option value="publico">Públicas</option>
@@ -424,7 +424,7 @@ export function SurveysAndMessagesModule({
                 setSurveyStatusFilter(e.target.value as 'all' | 'abierta' | 'cerrada');
                 setSurveyPage(1);
               }}
-              className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs"
+              className="cmj-input sm:w-auto"
             >
               <option value="all">Todos los estados</option>
               <option value="abierta">Abiertas</option>
@@ -469,9 +469,9 @@ export function SurveysAndMessagesModule({
                     </div>
 
                     <div className="space-y-1">
-                      <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                        {cs.anonymous && <Lock className="h-3.5 w-3.5 text-slate-400 shrink-0" />}
-                        <span className="truncate">{cs.title}</span>
+                      <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-start gap-1.5 leading-snug">
+                        {cs.anonymous && <Lock className="h-3.5 w-3.5 text-slate-400 shrink-0 mt-0.5" />}
+                        <span>{cs.title}</span>
                       </h3>
                       <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2">
                         {cs.description}
@@ -639,7 +639,7 @@ export function SurveysAndMessagesModule({
                     );
                     setMsgPage(1);
                   }}
-                  className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs"
+                  className="cmj-input sm:w-auto"
                 >
                   <option value="all">Todos</option>
                   <option value="nuevo">Nuevos</option>
@@ -659,12 +659,12 @@ export function SurveysAndMessagesModule({
                       key={m.id}
                       className="rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-2"
                     >
-                      <div className="flex items-start justify-between gap-2">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <p className="text-xs font-bold text-slate-900 dark:text-white">
+                          <p className="text-xs font-bold text-slate-900 dark:text-white leading-snug">
                             {m.subject}
                           </p>
-                          <p className="text-[11px] text-slate-500 truncate">
+                          <p className="text-[11px] text-slate-500 break-words leading-snug mt-0.5">
                             {m.senderName} ({m.senderEmail}) · {m.category || 'General'}
                           </p>
                         </div>

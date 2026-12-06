@@ -1022,10 +1022,10 @@ export function CustomizableDashboard({
                 className="text-left rounded-2xl border border-emerald-200/80 dark:border-emerald-900/60 bg-white/90 dark:bg-slate-900/80 hover:border-emerald-500 p-3 flex items-center justify-between gap-3 transition-colors cursor-pointer"
               >
                 <div className="min-w-0">
-                  <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                  <p className="text-xs font-bold text-slate-900 dark:text-white leading-snug">
                     {pv.title}
                   </p>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug mt-0.5">
                     {pv.voteMode === 'secreto' ? 'Voto secreto' : pv.voteMode === 'mano_alzada' ? 'Mano alzada' : 'Nominal'}
                     {pv.closesAt || pv.deadline ? ` · Cierra: ${pv.closesAt || pv.deadline}` : ''}
                   </p>

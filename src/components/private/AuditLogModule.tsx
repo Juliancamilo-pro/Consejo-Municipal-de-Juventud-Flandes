@@ -274,7 +274,7 @@ export function AuditLogModule({
               setModuleFilter(e.target.value);
               setPage(1);
             }}
-            className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
+            className="cmj-input sm:w-auto text-xs"
           >
             <option value="todos">Todos los módulos</option>
             {modules.map((m) => (
@@ -291,7 +291,7 @@ export function AuditLogModule({
               setActorFilter(e.target.value);
               setPage(1);
             }}
-            className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
+            className="cmj-input sm:w-auto text-xs"
           >
             <option value="todos">Todos los usuarios</option>
             {actors.map((actor) => (
@@ -308,7 +308,7 @@ export function AuditLogModule({
               setSeverityFilter(e.target.value as 'todas' | AuditSeverity);
               setPage(1);
             }}
-            className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
+            className="cmj-input sm:w-auto text-xs"
           >
             <option value="todas">Todas las severidades</option>
             <option value="info">Informativa</option>
@@ -317,8 +317,8 @@ export function AuditLogModule({
           </select>
         </DataToolbar>
 
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <label className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
+        <div className="flex flex-wrap items-center gap-3 text-xs">
+          <label className="inline-flex items-center gap-2 text-slate-600 dark:text-slate-300 font-semibold">
             <span>Desde:</span>
             <input
               type="date"
@@ -327,10 +327,10 @@ export function AuditLogModule({
                 setDateFrom(e.target.value);
                 setPage(1);
               }}
-              className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-xs"
+              className="cmj-input sm:w-auto text-xs"
             />
           </label>
-          <label className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
+          <label className="inline-flex items-center gap-2 text-slate-600 dark:text-slate-300 font-semibold">
             <span>Hasta:</span>
             <input
               type="date"
@@ -339,14 +339,14 @@ export function AuditLogModule({
                 setDateTo(e.target.value);
                 setPage(1);
               }}
-              className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-xs"
+              className="cmj-input sm:w-auto text-xs"
             />
           </label>
           {hasActiveFilters && (
             <button
               type="button"
               onClick={resetFilters}
-              className="min-h-[40px] inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              className="cmj-btn-secondary text-xs"
             >
               <RotateCcw className="h-3.5 w-3.5" /> Limpiar filtros
             </button>

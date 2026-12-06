@@ -500,14 +500,14 @@ export function AgendaCalendarModule({
 
         {/* Barra de filtros y modos de vista */}
         <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
             <select
               aria-label="Filtrar por origen"
               value={sourceFilter}
               onChange={(e) =>
                 setSourceFilter(e.target.value as 'all' | UnifiedCalendarEvent['source'])
               }
-              className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs"
+              className="cmj-input sm:w-auto text-xs"
             >
               <option value="all">Todos los orígenes ({mergedEvents.length})</option>
               <option value="agenda">Eventos de Agenda CMJ</option>
@@ -521,7 +521,7 @@ export function AgendaCalendarModule({
               aria-label="Filtrar por comisión"
               value={commissionFilter}
               onChange={(e) => setCommissionFilter(e.target.value)}
-              className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs"
+              className="cmj-input sm:w-auto text-xs"
             >
               <option value="all">Todas las comisiones y plenaria</option>
               {commissions
@@ -540,7 +540,7 @@ export function AgendaCalendarModule({
                 aria-label="Seleccionar mes"
                 value={yearMonth}
                 onChange={(e) => setYearMonth(e.target.value)}
-                className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs"
+                className="cmj-input sm:w-auto text-xs"
               />
             ) : viewMode === 'day' || viewMode === 'week' ? (
               <input
@@ -548,7 +548,7 @@ export function AgendaCalendarModule({
                 aria-label="Fecha de referencia"
                 value={selectedDateIso}
                 onChange={(e) => setSelectedDateIso(e.target.value)}
-                className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs"
+                className="cmj-input sm:w-auto text-xs"
               />
             ) : null}
           </div>
@@ -728,10 +728,10 @@ export function AgendaCalendarModule({
                         <p className="text-[10px] font-mono-num text-slate-500">
                           {it.startTime}–{it.endTime}
                         </p>
-                        <p className="text-xs font-bold text-slate-900 dark:text-white leading-snug">
+                        <p className="text-xs font-bold text-slate-900 dark:text-white leading-snug break-words">
                           {it.title}
                         </p>
-                        {it.location && <p className="text-[10px] text-slate-500 truncate">{it.location}</p>}
+                        {it.location && <p className="text-[10px] text-slate-500 leading-snug break-words">{it.location}</p>}
                       </button>
                     ))
                   )}
@@ -833,10 +833,10 @@ export function AgendaCalendarModule({
                         </span>
                         {commName && ` · ${commName}`}
                       </p>
-                      <p className="text-sm font-bold text-slate-900 dark:text-white mt-0.5 truncate">
+                      <p className="text-sm font-bold text-slate-900 dark:text-white mt-0.5 leading-snug break-words">
                         {it.title}
                       </p>
-                      {it.location && <p className="text-xs text-slate-500 truncate">{it.location}</p>}
+                      {it.location && <p className="text-xs text-slate-500 leading-snug break-words">{it.location}</p>}
                     </div>
                     <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 shrink-0">
                       Detalle →
@@ -873,7 +873,7 @@ export function AgendaCalendarModule({
           )}
 
           <div>
-            <label className="block font-semibold mb-1">Título del evento *</label>
+            <label className="cmj-label">Título del evento *</label>
             <input
               type="text"
               required
@@ -881,17 +881,17 @@ export function AgendaCalendarModule({
               value={formTitle}
               onChange={(e) => setFormTitle(e.target.value)}
               placeholder="Ej. Mesa de trabajo Comisión de Educación"
-              className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm"
+              className="cmj-input"
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block font-semibold mb-1">Tipo de actividad</label>
+              <label className="cmj-label">Tipo de actividad</label>
               <select
                 value={formType}
                 onChange={(e) => setFormType(e.target.value as AgendaEventType)}
-                className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
+                className="cmj-input"
               >
                 <option value="actividad">Actividad / Territorio</option>
                 <option value="comision">Reunión de Comisión</option>
@@ -900,11 +900,11 @@ export function AgendaCalendarModule({
               </select>
             </div>
             <div>
-              <label className="block font-semibold mb-1">Comisión vinculada (opcional)</label>
+              <label className="cmj-label">Comisión vinculada (opcional)</label>
               <select
                 value={formCommId}
                 onChange={(e) => setFormCommId(e.target.value)}
-                className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
+                className="cmj-input"
               >
                 {canManageAgendaGlobal && <option value="">Plenaria / General CMJ</option>}
                 {commissions
@@ -922,53 +922,53 @@ export function AgendaCalendarModule({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <label className="block font-semibold mb-1">Fecha *</label>
+              <label className="cmj-label">Fecha *</label>
               <input
                 type="date"
                 required
                 value={formDate}
                 onChange={(e) => setFormDate(e.target.value)}
-                className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
+                className="cmj-input"
               />
             </div>
             <div>
-              <label className="block font-semibold mb-1">Hora inicio</label>
+              <label className="cmj-label">Hora inicio</label>
               <input
                 type="time"
                 value={formStart}
                 onChange={(e) => setFormStart(e.target.value)}
-                className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
+                className="cmj-input"
               />
             </div>
             <div>
-              <label className="block font-semibold mb-1">Hora fin</label>
+              <label className="cmj-label">Hora fin</label>
               <input
                 type="time"
                 value={formEnd}
                 onChange={(e) => setFormEnd(e.target.value)}
-                className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
+                className="cmj-input"
               />
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block font-semibold mb-1">Lugar o enlace</label>
+              <label className="cmj-label">Lugar o enlace</label>
               <input
                 type="text"
                 value={formLocation}
                 onChange={(e) => setFormLocation(e.target.value)}
-                className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
+                className="cmj-input"
               />
             </div>
             <div>
-              <label className="block font-semibold mb-1">Recordatorio</label>
+              <label className="cmj-label">Recordatorio</label>
               <select
                 value={formReminder}
                 onChange={(e) => setFormReminder(Number(e.target.value))}
-                className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
+                className="cmj-input"
               >
                 {REMINDER_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -979,13 +979,13 @@ export function AgendaCalendarModule({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block font-semibold mb-1">Vincular sesión (opcional)</label>
+              <label className="cmj-label">Vincular sesión (opcional)</label>
               <select
                 value={formLinkedSessionId}
                 onChange={(e) => setFormLinkedSessionId(e.target.value)}
-                className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
+                className="cmj-input"
               >
                 <option value="">Ninguna sesión vinculada</option>
                 {sessions.map((s) => (
@@ -996,11 +996,11 @@ export function AgendaCalendarModule({
               </select>
             </div>
             <div>
-              <label className="block font-semibold mb-1">Vincular acta (opcional)</label>
+              <label className="cmj-label">Vincular acta (opcional)</label>
               <select
                 value={formLinkedActaId}
                 onChange={(e) => setFormLinkedActaId(e.target.value)}
-                className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
+                className="cmj-input"
               >
                 <option value="">Ninguna acta vinculada</option>
                 {actas.map((a) => (
@@ -1013,12 +1013,12 @@ export function AgendaCalendarModule({
           </div>
 
           <div>
-            <label className="block font-semibold mb-1">Descripción y orden tentativo</label>
+            <label className="cmj-label">Descripción y orden tentativo</label>
             <textarea
               rows={3}
               value={formDesc}
               onChange={(e) => setFormDesc(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
+              className="cmj-textarea"
             />
           </div>
 
@@ -1034,18 +1034,18 @@ export function AgendaCalendarModule({
             </label>
           )}
 
-          <div className="flex justify-end gap-2 pt-2">
+          <div className="flex flex-wrap justify-end gap-3 pt-2">
             <button
               type="button"
               onClick={() => setEditorOpen(false)}
-              className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2 font-semibold cursor-pointer"
+              className="cmj-btn-secondary"
             >
               Cancelar
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="min-h-[40px] rounded-xl bg-emerald-700 hover:bg-emerald-800 px-5 py-2 font-semibold text-white cursor-pointer disabled:opacity-60"
+              className="cmj-btn-primary disabled:opacity-60"
             >
               {saving ? 'Guardando...' : editingAgendaId ? 'Guardar cambios' : 'Programar evento'}
             </button>

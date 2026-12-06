@@ -611,7 +611,7 @@ export function VotesAndCommitmentsModule({
                 setVoteStatusFilter(e.target.value as typeof voteStatusFilter);
                 setPage(1);
               }}
-              className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs"
+              className="cmj-input text-xs sm:w-auto"
             >
               <option value="todas">Todos los estados</option>
               <option value="programada">Programadas</option>
@@ -628,7 +628,7 @@ export function VotesAndCommitmentsModule({
                 setVoteScopeFilter(e.target.value as typeof voteScopeFilter);
                 setPage(1);
               }}
-              className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs"
+              className="cmj-input text-xs sm:w-auto"
             >
               <option value="todos">Todos los ámbitos</option>
               <option value="plenaria">Plenaria CMJ</option>
@@ -642,7 +642,7 @@ export function VotesAndCommitmentsModule({
                 setVoteModeFilter(e.target.value as typeof voteModeFilter);
                 setPage(1);
               }}
-              className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs"
+              className="cmj-input text-xs sm:w-auto"
             >
               <option value="todas">Todas las modalidades</option>
               <option value="nominal">Nominal</option>
@@ -964,91 +964,115 @@ export function VotesAndCommitmentsModule({
                     )}
 
                     {editingVoteId === v.id && canEditVote && !isLockedClosed && (
-                      <div className="rounded-2xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/40 dark:bg-slate-950 p-3.5 space-y-2.5">
-                        <input
-                          type="text"
-                          value={editVoteTitle}
-                          onChange={(e) => setEditVoteTitle(e.target.value)}
-                          placeholder="Título"
-                          className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs"
-                        />
-                        <input
-                          type="text"
-                          value={editVoteDesc}
-                          onChange={(e) => setEditVoteDesc(e.target.value)}
-                          placeholder="Descripción"
-                          className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs"
-                        />
-                        <div className="grid grid-cols-2 gap-2">
+                      <div className="rounded-2xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/40 dark:bg-slate-950 p-4 space-y-3.5">
+                        <div>
+                          <label className="cmj-label">Título de la votación *</label>
                           <input
-                            type="number"
-                            min={1}
-                            value={editVoteQuorum}
-                            onChange={(e) => setEditVoteQuorum(Number(e.target.value))}
-                            className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs"
+                            type="text"
+                            value={editVoteTitle}
+                            onChange={(e) => setEditVoteTitle(e.target.value)}
+                            placeholder="Título"
+                            className="cmj-input text-xs"
                           />
-                          <select
-                            value={editVoteMajority}
-                            onChange={(e) => setEditVoteMajority(e.target.value as MajorityType)}
-                            className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs"
-                          >
-                            <option value="simple">Mayoría simple</option>
-                            <option value="absoluta">Mayoría absoluta</option>
-                            <option value="dos_tercios">2/3</option>
-                            <option value="unanimidad">Unanimidad</option>
-                          </select>
                         </div>
-                        <div className="grid grid-cols-2 gap-2">
-                          <select
-                            value={editVoteSessionId}
-                            onChange={(e) => setEditVoteSessionId(e.target.value)}
-                            className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs"
-                          >
-                            <option value="">Sin sesión vinculada</option>
-                            {sessions.map((s) => (
-                              <option key={s.id} value={s.id}>
-                                {s.dateIso} · {s.title}
-                              </option>
-                            ))}
-                          </select>
+                        <div>
+                          <label className="cmj-label">Descripción</label>
                           <input
-                            type="datetime-local"
-                            value={editVoteDeadline}
-                            onChange={(e) => setEditVoteDeadline(e.target.value)}
-                            className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs"
+                            type="text"
+                            value={editVoteDesc}
+                            onChange={(e) => setEditVoteDesc(e.target.value)}
+                            placeholder="Descripción"
+                            className="cmj-input text-xs"
                           />
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label className="cmj-label">Quórum requerido</label>
+                            <input
+                              type="number"
+                              min={1}
+                              value={editVoteQuorum}
+                              onChange={(e) => setEditVoteQuorum(Number(e.target.value))}
+                              className="cmj-input text-xs font-mono-num"
+                            />
+                          </div>
+                          <div>
+                            <label className="cmj-label">Regla de mayoría</label>
+                            <select
+                              value={editVoteMajority}
+                              onChange={(e) => setEditVoteMajority(e.target.value as MajorityType)}
+                              className="cmj-input text-xs"
+                            >
+                              <option value="simple">Mayoría simple</option>
+                              <option value="absoluta">Mayoría absoluta</option>
+                              <option value="dos_tercios">2/3</option>
+                              <option value="unanimidad">Unanimidad</option>
+                            </select>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label className="cmj-label">Sesión vinculada</label>
+                            <select
+                              value={editVoteSessionId}
+                              onChange={(e) => setEditVoteSessionId(e.target.value)}
+                              className="cmj-input text-xs"
+                            >
+                              <option value="">Sin sesión vinculada</option>
+                              {sessions.map((s) => (
+                                <option key={s.id} value={s.id}>
+                                  {s.dateIso} · {s.title}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div>
+                            <label className="cmj-label">Fecha límite de cierre</label>
+                            <input
+                              type="datetime-local"
+                              value={editVoteDeadline}
+                              onChange={(e) => setEditVoteDeadline(e.target.value)}
+                              className="cmj-input text-xs font-mono-num"
+                            />
+                          </div>
                         </div>
                         {v.voterUids.length === 0 && (
-                          <>
-                            <select
-                              value={editVoteMode}
-                              onChange={(e) => setEditVoteMode(e.target.value as VoteMode)}
-                              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs"
-                            >
-                              <option value="nominal">Votación Nominal</option>
-                              <option value="secreto">Votación Secreta</option>
-                              <option value="mano_alzada">Mano Alzada</option>
-                            </select>
-                            <textarea
-                              rows={2}
-                              value={editVoteOptions}
-                              onChange={(e) => setEditVoteOptions(e.target.value)}
-                              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs"
-                            />
-                          </>
+                          <div className="space-y-3">
+                            <div>
+                              <label className="cmj-label">Modalidad</label>
+                              <select
+                                value={editVoteMode}
+                                onChange={(e) => setEditVoteMode(e.target.value as VoteMode)}
+                                className="cmj-input text-xs"
+                              >
+                                <option value="nominal">Votación Nominal</option>
+                                <option value="secreto">Votación Secreta</option>
+                                <option value="mano_alzada">Mano Alzada</option>
+                              </select>
+                            </div>
+                            <div>
+                              <label className="cmj-label">Opciones (una por línea)</label>
+                              <textarea
+                                rows={2}
+                                value={editVoteOptions}
+                                onChange={(e) => setEditVoteOptions(e.target.value)}
+                                className="cmj-textarea min-h-[88px] text-xs"
+                              />
+                            </div>
+                          </div>
                         )}
-                        <div className="flex gap-2">
+                        <div className="flex flex-wrap gap-2.5 pt-1">
                           <button
                             type="button"
                             onClick={() => handleSaveVoteEdit(v)}
-                            className="inline-flex items-center gap-1 rounded-xl bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white cursor-pointer whitespace-nowrap"
+                            className="cmj-btn-primary"
                           >
                             <Check className="h-3.5 w-3.5" /> Guardar
                           </button>
                           <button
                             type="button"
                             onClick={() => setEditingVoteId(null)}
-                            className="rounded-xl bg-slate-200 dark:bg-slate-800 px-3 py-1.5 text-xs cursor-pointer whitespace-nowrap"
+                            className="cmj-btn-secondary"
                           >
                             Cancelar
                           </button>
@@ -1196,7 +1220,7 @@ export function VotesAndCommitmentsModule({
                                     thumbUrl={c?.photoThumbUrl}
                                     size="xs"
                                   />
-                                  <strong className="truncate max-w-[110px]">
+                                  <strong className="leading-snug">
                                     {c?.fullName || 'Consejero'}:
                                   </strong>{' '}
                                   <span className="font-semibold text-emerald-700 dark:text-emerald-400">

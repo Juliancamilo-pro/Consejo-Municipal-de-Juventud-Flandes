@@ -7,6 +7,7 @@ import {
   FileCheck2,
   KeyRound,
   Paperclip,
+  Search,
   Send,
   ShieldCheck,
   Sliders,
@@ -545,7 +546,7 @@ export function PermissionsModule({
                   {step.status === 'pendiente' && (isCurrent ? 'En turno' : 'En espera')}
                 </span>
               </div>
-              <p className="text-[11px] text-slate-600 dark:text-slate-300 truncate">
+              <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-snug break-words">
                 {step.decidedByName || step.expectedApproverName || `Titular de ${step.approverRole}`}
               </p>
               {step.delegatedFromUid && (
@@ -813,16 +814,19 @@ export function PermissionsModule({
         <div className="space-y-6">
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
             <div className="flex flex-col sm:flex-row gap-3 justify-between">
-              <input
-                type="search"
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                  setPage(1);
-                }}
-                placeholder="Buscar por solicitante, permiso o justificación..."
-                className="w-full sm:max-w-sm min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
-              />
+              <div className="relative w-full sm:max-w-sm">
+                <Search className="h-4 w-4 text-slate-400 pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(e) => {
+                    setSearch(e.target.value);
+                    setPage(1);
+                  }}
+                  placeholder="Buscar por solicitante, permiso o justificación..."
+                  className="cmj-input cmj-input-with-icon text-xs"
+                />
+              </div>
               <select
                 aria-label="Filtrar por módulo"
                 value={moduleFilter}
@@ -830,7 +834,7 @@ export function PermissionsModule({
                   setModuleFilter(e.target.value);
                   setPage(1);
                 }}
-                className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
+                className="cmj-input sm:w-auto text-xs"
               >
                 <option value="todos">Todos los módulos</option>
                 {availableModules.map((m) => (
@@ -1088,23 +1092,30 @@ export function PermissionsModule({
               Solicitante: <strong>{decideTarget.req.requesterName}</strong> · Permiso:{' '}
               <strong>{decideTarget.req.permissionLabel}</strong>
             </p>
-            <textarea
-              rows={3}
-              value={decideComment}
-              onChange={(e) => setDecideComment(e.target.value)}
-              placeholder={
-                decideTarget.decision === 'rechazar'
-                  ? 'Motivo obligatorio del rechazo (mínimo 10 caracteres)...'
-                  : 'Observación de respaldo (opcional)...'
-              }
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-3 text-xs"
-            />
-            <div className="flex justify-end gap-2">
+            <div>
+              <label className="cmj-label">
+                {decideTarget.decision === 'rechazar'
+                  ? 'Motivo del rechazo *'
+                  : 'Observación de respaldo (opcional)'}
+              </label>
+              <textarea
+                rows={3}
+                value={decideComment}
+                onChange={(e) => setDecideComment(e.target.value)}
+                placeholder={
+                  decideTarget.decision === 'rechazar'
+                    ? 'Motivo obligatorio del rechazo (mínimo 10 caracteres)...'
+                    : 'Observación de respaldo (opcional)...'
+                }
+                className="cmj-textarea"
+              />
+            </div>
+            <div className="flex flex-wrap justify-end gap-3 pt-1">
               <button
                 type="button"
                 onClick={() => setDecideTarget(null)}
                 disabled={actionBusy}
-                className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2 text-xs font-bold cursor-pointer"
+                className="cmj-btn-secondary"
               >
                 Cancelar
               </button>
@@ -1112,9 +1123,7 @@ export function PermissionsModule({
                 type="button"
                 onClick={handleConfirmDecision}
                 disabled={actionBusy}
-                className={`min-h-[40px] rounded-xl px-4 py-2 text-xs font-bold text-white cursor-pointer ${
-                  decideTarget.decision === 'aprobar' ? 'bg-emerald-700' : 'bg-rose-600'
-                }`}
+                className={decideTarget.decision === 'aprobar' ? 'cmj-btn-primary' : 'cmj-btn-danger'}
               >
                 {actionBusy
                   ? 'Guardando...'
@@ -1136,33 +1145,39 @@ export function PermissionsModule({
       >
         {delegateTarget && (
           <div className="space-y-4">
-            <select
-              value={delegateToUid}
-              onChange={(e) => setDelegateToUid(e.target.value)}
-              className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs"
-            >
-              <option value="">Selecciona un miembro activo...</option>
-              {activeDelegationCandidates
-                .filter((c) => c.uid !== delegateTarget.requesterUid)
-                .map((c) => (
-                  <option key={c.uid} value={c.uid}>
-                    {c.fullName} ({c.roleLabel})
-                  </option>
-                ))}
-            </select>
-            <textarea
-              rows={3}
-              value={delegateReason}
-              onChange={(e) => setDelegateReason(e.target.value)}
-              placeholder="Motivo de la delegación (mínimo 10 caracteres)..."
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-3 text-xs"
-            />
-            <div className="flex justify-end gap-2">
+            <div>
+              <label className="cmj-label">Consejero(a) delegado(a) *</label>
+              <select
+                value={delegateToUid}
+                onChange={(e) => setDelegateToUid(e.target.value)}
+                className="cmj-input"
+              >
+                <option value="">Selecciona un miembro activo...</option>
+                {activeDelegationCandidates
+                  .filter((c) => c.uid !== delegateTarget.requesterUid)
+                  .map((c) => (
+                    <option key={c.uid} value={c.uid}>
+                      {c.fullName} ({c.roleLabel})
+                    </option>
+                  ))}
+              </select>
+            </div>
+            <div>
+              <label className="cmj-label">Motivo de la delegación *</label>
+              <textarea
+                rows={3}
+                value={delegateReason}
+                onChange={(e) => setDelegateReason(e.target.value)}
+                placeholder="Motivo de la delegación (mínimo 10 caracteres)..."
+                className="cmj-textarea"
+              />
+            </div>
+            <div className="flex flex-wrap justify-end gap-3 pt-1">
               <button
                 type="button"
                 onClick={() => setDelegateTarget(null)}
                 disabled={actionBusy}
-                className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2 text-xs font-bold cursor-pointer"
+                className="cmj-btn-secondary"
               >
                 Cancelar
               </button>
@@ -1170,7 +1185,7 @@ export function PermissionsModule({
                 type="button"
                 onClick={handleConfirmDelegate}
                 disabled={actionBusy}
-                className="min-h-[40px] rounded-xl bg-emerald-700 px-4 py-2 text-xs font-bold text-white cursor-pointer"
+                className="cmj-btn-primary"
               >
                 {actionBusy ? 'Delegando...' : 'Delegar paso'}
               </button>
@@ -1192,19 +1207,22 @@ export function PermissionsModule({
               Se desactivará inmediatamente el permiso <strong>{revokeTarget.permissionLabel}</strong> de{' '}
               <strong>{revokeTarget.userName}</strong>.
             </p>
-            <textarea
-              rows={3}
-              value={revokeReason}
-              onChange={(e) => setRevokeReason(e.target.value)}
-              placeholder="Motivo obligatorio de revocación (mínimo 10 caracteres)..."
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-3 text-xs"
-            />
-            <div className="flex justify-end gap-2">
+            <div>
+              <label className="cmj-label">Motivo de revocación *</label>
+              <textarea
+                rows={3}
+                value={revokeReason}
+                onChange={(e) => setRevokeReason(e.target.value)}
+                placeholder="Motivo obligatorio de revocación (mínimo 10 caracteres)..."
+                className="cmj-textarea"
+              />
+            </div>
+            <div className="flex flex-wrap justify-end gap-3 pt-1">
               <button
                 type="button"
                 onClick={() => setRevokeTarget(null)}
                 disabled={actionBusy}
-                className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2 text-xs font-bold cursor-pointer"
+                className="cmj-btn-secondary"
               >
                 Cancelar
               </button>
@@ -1212,7 +1230,7 @@ export function PermissionsModule({
                 type="button"
                 onClick={handleConfirmRevoke}
                 disabled={actionBusy}
-                className="min-h-[40px] rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white cursor-pointer"
+                className="cmj-btn-danger"
               >
                 {actionBusy ? 'Revocando...' : 'Revocar inmediatamente'}
               </button>

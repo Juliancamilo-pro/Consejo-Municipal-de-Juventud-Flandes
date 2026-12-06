@@ -387,9 +387,9 @@ export function LetterTemplatesModule({
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
                 <div className="sm:col-span-2">
-                  <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                  <label className="cmj-label">
                     Nombre de la plantilla
                   </label>
                   <input
@@ -398,17 +398,17 @@ export function LetterTemplatesModule({
                     value={formTitle}
                     onChange={(e) => setFormTitle(e.target.value)}
                     placeholder="Ej. Oficio Remisorio de Acta Oficial"
-                    className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3"
+                    className="cmj-input"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                  <label className="cmj-label">
                     Categoría
                   </label>
                   <select
                     value={formCategory}
                     onChange={(e) => setFormCategory(e.target.value)}
-                    className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3"
+                    className="cmj-input"
                   >
                     {LETTER_CATEGORIES.map((cat) => (
                       <option key={cat} value={cat}>
@@ -419,7 +419,7 @@ export function LetterTemplatesModule({
                 </div>
 
                 <div className="sm:col-span-2">
-                  <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                  <label className="cmj-label">
                     Descripción breve (opcional)
                   </label>
                   <input
@@ -427,11 +427,11 @@ export function LetterTemplatesModule({
                     value={formDescription}
                     onChange={(e) => setFormDescription(e.target.value)}
                     placeholder="Para qué trámite o gestión se utiliza..."
-                    className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3"
+                    className="cmj-input"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                  <label className="cmj-label">
                     Cargo firmante por defecto
                   </label>
                   <input
@@ -439,34 +439,34 @@ export function LetterTemplatesModule({
                     value={formSignatoryRole}
                     onChange={(e) => setFormSignatoryRole(e.target.value)}
                     placeholder="Presidencia y Secretaría"
-                    className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3"
+                    className="cmj-input"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                  <label className="cmj-label">
                     Título membrete
                   </label>
                   <input
                     type="text"
                     value={formOrgTitle}
                     onChange={(e) => setFormOrgTitle(e.target.value)}
-                    className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3"
+                    className="cmj-input"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                  <label className="cmj-label">
                     Subtítulo / Leyes
                   </label>
                   <input
                     type="text"
                     value={formHeaderText}
                     onChange={(e) => setFormHeaderText(e.target.value)}
-                    className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3"
+                    className="cmj-input"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                  <label className="cmj-label">
                     Sello / Rótulo (opcional)
                   </label>
                   <input
@@ -474,35 +474,35 @@ export function LetterTemplatesModule({
                     value={formStampText}
                     onChange={(e) => setFormStampText(e.target.value)}
                     placeholder="Ej. OFICIAL CMJ"
-                    className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3"
+                    className="cmj-input"
                   />
                 </div>
 
                 <div className="sm:col-span-2">
-                  <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                  <label className="cmj-label">
                     Pie de página institucional
                   </label>
                   <input
                     type="text"
                     value={formFooterText}
                     onChange={(e) => setFormFooterText(e.target.value)}
-                    className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3"
+                    className="cmj-input"
                   />
                 </div>
-                <label className="flex items-center gap-2 pt-5 cursor-pointer font-medium text-slate-700 dark:text-slate-200">
+                <label className="flex items-center gap-2.5 sm:pt-6 cursor-pointer font-medium text-slate-700 dark:text-slate-200">
                   <input
                     type="checkbox"
                     checked={formShowEmblem}
                     onChange={(e) => setFormShowEmblem(e.target.checked)}
-                    className="rounded border-slate-300 text-emerald-700"
+                    className="h-4 w-4 rounded border-slate-300 text-emerald-700 accent-emerald-700"
                   />
                   Mostrar escudo/emblema en membrete
                 </label>
               </div>
 
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label className="text-[11px] font-semibold text-slate-500">
+                  <label className="cmj-label mb-0">
                     Variables rápidas (clic para insertar en el cursor):
                   </label>
                 </div>
@@ -513,7 +513,7 @@ export function LetterTemplatesModule({
                       type="button"
                       onClick={() => insertVariableToken(v.key)}
                       title={`${v.label} (ej: ${v.defaultExample})`}
-                      className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 hover:border-emerald-500 px-2 py-1 text-[11px] font-mono text-slate-700 dark:text-slate-200 cursor-pointer"
+                      className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 hover:border-emerald-500 px-2.5 py-1.5 text-[11px] font-mono text-slate-700 dark:text-slate-200 cursor-pointer"
                     >
                       {`{{${v.key}}}`}
                     </button>
@@ -525,27 +525,27 @@ export function LetterTemplatesModule({
                   required
                   value={formBody}
                   onChange={(e) => setFormBody(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5 text-xs font-mono"
+                  className="cmj-textarea font-mono text-xs"
                 />
               </div>
 
-              <div className="flex justify-end gap-2">
+              <div className="flex flex-wrap justify-end gap-2.5 pt-2">
                 <button
                   type="button"
                   onClick={() => {
                     setEditorMode('none');
                     setEditingTplId(null);
                   }}
-                  className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 px-4 text-xs font-semibold cursor-pointer"
+                  className="cmj-btn-secondary"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
                   disabled={savingStudio}
-                  className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white px-4 text-xs font-semibold cursor-pointer disabled:opacity-60"
+                  className="cmj-btn-primary"
                 >
-                  <Save className="h-3.5 w-3.5" />
+                  <Save className="h-4 w-4" />
                   {savingStudio ? 'Guardando...' : 'Guardar plantilla'}
                 </button>
               </div>
@@ -554,22 +554,22 @@ export function LetterTemplatesModule({
 
           <div className="cmj-card p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[220px]">
-                <div className="relative flex-1 min-w-[200px]">
-                  <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <div className="flex flex-wrap items-center gap-3 flex-1 min-w-[220px]">
+                <div className="relative flex-1 min-w-[220px]">
+                  <Search className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="search"
                     value={tplSearch}
                     onChange={(e) => setTplSearch(e.target.value)}
                     placeholder="Buscar plantilla por título o uso..."
-                    className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 pl-8 pr-3 text-xs"
+                    className="cmj-input cmj-input-with-icon"
                   />
                 </div>
                 <select
                   aria-label="Filtrar categoría"
                   value={categoryFilter}
                   onChange={(e) => setCategoryFilter(e.target.value)}
-                  className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 text-xs"
+                  className="cmj-input sm:w-auto"
                 >
                   <option value="todas">Todas las categorías</option>
                   {LETTER_CATEGORIES.map((c) => (
@@ -584,9 +584,9 @@ export function LetterTemplatesModule({
                 <button
                   type="button"
                   onClick={startCreate}
-                  className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white px-3.5 py-2 text-xs font-semibold cursor-pointer"
+                  className="cmj-btn-primary"
                 >
-                  <Plus className="h-3.5 w-3.5" /> Nueva plantilla
+                  <Plus className="h-4 w-4" /> Nueva plantilla
                 </button>
               )}
             </div>
