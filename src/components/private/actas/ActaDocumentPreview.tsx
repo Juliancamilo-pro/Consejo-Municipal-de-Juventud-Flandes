@@ -10,6 +10,7 @@ import type {
   RoleTerm,
 } from '../../../types/cmj';
 import { BrandLogo } from '../../BrandLogo';
+import { AgendaItemReadonly } from '../../actas/OrdenDelDia';
 import { ExportSignatureBlock } from '../../ExportSignatureBlock';
 import { ExportMenu } from '../../export/ExportMenu';
 import { AvatarBadge } from '../../public/AvatarBadge';
@@ -229,12 +230,16 @@ export function ActaDocumentPreview({
 
         <div className="space-y-5 text-xs leading-relaxed">
           <div className="cmj-print-keep">
-            <h4 className="font-extrabold uppercase tracking-wider text-emerald-800 mb-1.5">
+            <h4 className="font-extrabold uppercase tracking-wider text-emerald-800 mb-2">
               2. Orden del Día
             </h4>
-            <p className="whitespace-pre-wrap text-slate-800 cmj-print-prose">
-              {editAgenda || 'Sin registrar.'}
-            </p>
+            <AgendaItemReadonly
+              agendaItems={acta.structuredData?.agendaItems}
+              agendaText={editAgenda}
+              agendaApproved={acta.structuredData?.agendaApproved}
+              agendaVoteNote={acta.structuredData?.agendaVoteNote}
+              forceLightPaper
+            />
           </div>
           <div>
             <h4 className="font-extrabold uppercase tracking-wider text-emerald-800 mb-1.5">

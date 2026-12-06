@@ -11,6 +11,7 @@ import type {
   RoleTerm,
 } from '../../../types/cmj';
 import { ExportMenu } from '../../export/ExportMenu';
+import { AgendaItemReadonly } from '../../actas/OrdenDelDia';
 import { ExportSignatureBlock } from '../../ExportSignatureBlock';
 import { MediaUploader } from '../../MediaUploader';
 import { ResponsiveModal } from '../../ui/DataTableUI';
@@ -191,10 +192,11 @@ export function SessionPrintableModal({
         </div>
 
         <div>
-          <h3 className="text-sm font-bold uppercase">Orden del Día</h3>
-          <p className="mt-1 text-sm whitespace-pre-wrap text-slate-700">
-            {session.agenda || 'Sin orden del día detallado.'}
-          </p>
+          <h3 className="text-sm font-bold uppercase mb-2">Orden del Día</h3>
+          <AgendaItemReadonly
+            agendaText={session.agenda}
+            forceLightPaper
+          />
         </div>
 
         <div>

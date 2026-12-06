@@ -40,6 +40,7 @@ import type {
   SessionAgendaProposal,
 } from '../../types/cmj';
 import { MediaUploader, type UploadedFileInfo } from '../MediaUploader';
+import { AgendaItemReadonly } from '../actas/OrdenDelDia';
 import { useToast } from '../ToastProvider';
 import { EmptyState } from '../ui/AnimatedPrimitives';
 import { ConfirmDialog, DataToolbar, PaginationBar } from '../ui/DataTableUI';
@@ -1371,9 +1372,15 @@ export function SessionsModule({
                   </div>
 
                   {selectedSession.agenda && (
-                    <p className="text-xs text-slate-600 dark:text-slate-300 whitespace-pre-wrap leading-relaxed">
-                      {selectedSession.agenda}
-                    </p>
+                    <div className="space-y-1.5">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                        Orden del día
+                      </p>
+                      <AgendaItemReadonly
+                        agendaText={selectedSession.agenda}
+                        compact
+                      />
+                    </div>
                   )}
 
                   {selectedSession.status !== 'finalizada' && selectedSession.checkInCode && (

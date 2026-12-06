@@ -1577,7 +1577,7 @@ export function ActasModule({
         </div>
 
         {/* Área de trabajo de Acta seleccionada */}
-        <div className="lg:col-span-8">
+        <div className="lg:col-span-8 min-w-0">
           {!selectedActa ? (
             <div className="cmj-card p-10 text-center text-sm text-slate-500">
               Selecciona o crea un acta para comenzar a redactar.
@@ -1856,6 +1856,7 @@ export function ActasModule({
                     ...selectedActa,
                     requiredSignatoryRoles: editRequiredRoles,
                     commissionId: editCommissionId,
+                    structuredData: editStructuredData,
                   }}
                   editConsecutive={editConsecutive}
                   editTitle={editTitle}

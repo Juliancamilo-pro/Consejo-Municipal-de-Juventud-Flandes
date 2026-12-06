@@ -22,6 +22,7 @@ import type {
   PublicCouncilor,
   RoleTerm,
 } from '../../../types/cmj';
+import { AgendaItemReadonly } from '../../actas/OrdenDelDia';
 import { ACTA_SECTION_LABELS, STATUS_STEPS } from './actasShared';
 
 export function ActaReviewAndHistoryPanel({
@@ -554,12 +555,19 @@ export function ActaReviewAndHistoryPanel({
                     {expandedHistIdx === idx ? 'Ocultar instantánea' : 'Ver instantánea de cambios'}
                   </button>
                   {expandedHistIdx === idx && (
-                    <div className="mt-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 p-2.5 text-[11px] space-y-1 text-slate-600 dark:text-slate-300">
-                      {Object.entries(h.snapshot).map(([k, v]) => (
-                        <p key={k}>
-                          <strong className="uppercase text-[10px]">{k}:</strong> {v}
-                        </p>
-                      ))}
+                    <div className="mt-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 p-2.5 text-[11px] space-y-2 text-slate-600 dark:text-slate-300">
+                      {Object.entries(h.snapshot).map(([k, v]) =>
+                        k === 'agenda' ? (
+                          <div key={k} className="space-y-1.5">
+                            <p className="font-bold uppercase text-[10px]">Orden del día:</p>
+                            <AgendaItemReadonly agendaText={String(v ?? '')} compact />
+                          </div>
+                        ) : (
+                          <p key={k}>
+                            <strong className="uppercase text-[10px]">{k}:</strong> {v}
+                          </p>
+                        )
+                      )}
                     </div>
                   )}
                 </div>

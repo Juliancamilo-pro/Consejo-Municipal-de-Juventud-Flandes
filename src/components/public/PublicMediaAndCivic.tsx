@@ -35,6 +35,7 @@ import { apiRequest } from '../../lib/apiClient';
 import { CitizenApiError, citizenApiRequest } from '../../lib/citizenApiClient';
 import { buildActaVerificationUrl } from '../../lib/actasLogic';
 import { formatBogotaDateTime, formatBytes } from '../../lib/formatters';
+import { AgendaItemReadonly } from '../actas/OrdenDelDia';
 import type {
   ActaEngagementSummary,
   CallOrSurvey,
@@ -1897,12 +1898,15 @@ export function PublicMediaAndCivic({
 
             <div className="space-y-4 text-xs leading-relaxed">
               <div className="cmj-print-keep">
-                <h4 className="font-bold uppercase text-emerald-700 dark:text-emerald-400 mb-1">
+                <h4 className="font-bold uppercase text-emerald-700 dark:text-emerald-400 mb-2">
                   Orden del Día
                 </h4>
-                <p className="cmj-print-prose whitespace-pre-wrap text-slate-700 dark:text-slate-200">
-                  {selectedPublicActa.agenda || 'Sin registrar.'}
-                </p>
+                <AgendaItemReadonly
+                  agendaItems={selectedPublicActa.structuredData?.agendaItems}
+                  agendaText={selectedPublicActa.agenda}
+                  agendaApproved={selectedPublicActa.structuredData?.agendaApproved}
+                  agendaVoteNote={selectedPublicActa.structuredData?.agendaVoteNote}
+                />
               </div>
               <div className="cmj-print-keep">
                 <h4 className="font-bold uppercase text-emerald-700 dark:text-emerald-400 mb-1">

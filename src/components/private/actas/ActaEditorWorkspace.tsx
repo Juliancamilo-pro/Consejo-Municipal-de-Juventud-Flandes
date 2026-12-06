@@ -625,11 +625,11 @@ export function ActaEditorWorkspace({
         <div
           className={
             showLivePreview
-              ? 'grid grid-cols-1 2xl:grid-cols-2 gap-6 items-start'
-              : 'space-y-8'
+              ? 'grid grid-cols-1 2xl:grid-cols-2 gap-6 items-start min-w-0'
+              : 'space-y-8 min-w-0'
           }
         >
-          <div className="space-y-8">
+          <div className="space-y-8 min-w-0">
             {/* Sección 1 · Encabezado Institucional */}
             <div id="acta-sec-1" className="cmj-section-card space-y-6">
               <div>
@@ -1062,12 +1062,13 @@ export function ActaEditorWorkspace({
 
           {/* Panel lateral de vista previa en vivo (si está activo) */}
           {showLivePreview && (
-            <div className="2xl:sticky 2xl:top-20 max-h-[82vh] overflow-y-auto rounded-2xl border border-slate-200 dark:border-slate-800 p-2 bg-slate-100/70 dark:bg-slate-950/80">
+            <div className="2xl:sticky 2xl:top-20 max-h-[82vh] overflow-y-auto rounded-2xl border border-slate-200 dark:border-slate-800 p-2 bg-slate-100/70 dark:bg-slate-950/80 min-w-0">
               <ActaDocumentPreview
                 acta={{
                   ...acta,
                   requiredSignatoryRoles: editRequiredRoles,
                   commissionId: editCommissionId,
+                  structuredData: editStructuredData,
                 }}
                 editConsecutive={editConsecutive}
                 editTitle={editTitle}

@@ -5,6 +5,7 @@ import {
   type ActaFormatAnalysis,
 } from '../../../lib/actasLogic';
 import type { ActaOriginalFormatBackup, PortalActa } from '../../../types/cmj';
+import { AgendaItemReadonly } from '../../actas/OrdenDelDia';
 import { ResponsiveModal } from '../../ui/DataTableUI';
 
 export function ActaSmartPublishModal({
@@ -159,10 +160,11 @@ export function ActaSmartPublishModal({
                 Contenido Original
               </p>
               <div>
-                <p className="font-bold text-slate-700 dark:text-slate-200">Orden del día</p>
-                <pre className="mt-1 whitespace-pre-wrap font-sans text-slate-600 dark:text-slate-400">
-                  {backup?.agenda || 'Sin texto'}
-                </pre>
+                <p className="font-bold text-slate-700 dark:text-slate-200 mb-1.5">Orden del día</p>
+                <AgendaItemReadonly
+                  agendaText={backup?.agenda}
+                  compact
+                />
               </div>
               <div>
                 <p className="font-bold text-slate-700 dark:text-slate-200">Desarrollo</p>
@@ -195,7 +197,7 @@ export function ActaSmartPublishModal({
               <p className="font-extrabold uppercase tracking-wider text-[11px] text-emerald-700 dark:text-emerald-400">
                 Versión Adaptada (Formato Oficial · Editable)
               </p>
-              <div>
+              <div className="space-y-2">
                 <label className="cmj-label">
                   Sección 3 · Orden del día
                 </label>
@@ -205,6 +207,11 @@ export function ActaSmartPublishModal({
                   onChange={(e) => setAgenda(e.target.value)}
                   className="cmj-textarea min-h-[100px]"
                 />
+                {agenda.trim() && (
+                  <div className="pt-1">
+                    <AgendaItemReadonly agendaText={agenda} compact />
+                  </div>
+                )}
               </div>
               <div>
                 <label className="cmj-label">

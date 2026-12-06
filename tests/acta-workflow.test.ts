@@ -8,7 +8,10 @@ import {
   computeCommitmentDisplayStatus,
   computeMajorityOutcome,
   evaluateActaReadiness,
+  getAgendaStatusLabel,
   mapSignaturesToInstitutionalSlots,
+  resolveAgendaItemsForDisplay,
+  serializeAgendaItemsToText,
 } from '../src/lib/actasLogic.ts';
 import { computeActaVerificationHash } from '../src/server/routes/sessionsAndActas.ts';
 import type { PublicCouncilor } from '../src/types/cmj.ts';
@@ -343,4 +346,57 @@ test('Publicación inteligente: detecta formato distinto y adapta sin perder con
   });
   assert.equal(recheck.isOfficialFormat, true);
 });
+
+test('Orden del día: serializa y resuelve puntos estructurados y texto heredado sin recortar información', () => {
+  const serialized = serializeAgendaItemsToText([
+    {
+      id: 'a1',
+      order: 1,
+      topic: 'Informes de comisiones permanentes y gestión territorial',
+      responsible: 'Coordinadores de Comisión',
+      durationMinutes: 30,
+      status: 'en_discusion',
+    },
+    {
+      id: 'a2',
+      order: 2,
+      topic: 'Lectura y aprobación del orden del día (Ley 1622 de 2013)',
+      responsible: 'Presidencia',
+      durationMinutes: 10,
+      status: 'aprobado',
+    },
+  ]);
+
+  const resolvedFromText = resolveAgendaItemsForDisplay(undefined, serialized);
+  assert.equal(resolvedFromText.length, 2);
+  assert.equal(
+    resolvedFromText[0].topic,
+    'Informes de comisiones permanentes y gestión territorial'
+  );
+  assert.equal(resolvedFromText[0].responsible, 'Coordinadores de Comisión');
+  assert.equal(resolvedFromText[0].durationMinutes, 30);
+  assert.equal(resolvedFromText[0].status, 'en_discusion');
+  assert.equal(getAgendaStatusLabel(resolvedFromText[0].status), 'En discusión');
+
+  assert.equal(
+    resolvedFromText[1].topic,
+    'Lectura y aprobación del orden del día (Ley 1622 de 2013)'
+  );
+  assert.equal(resolvedFromText[1].responsible, 'Presidencia');
+  assert.equal(resolvedFromText[1].durationMinutes, 10);
+  assert.equal(resolvedFromText[1].status, 'aprobado');
+
+  // Paréntesis informativos no reconocidos como metadatos se conservan íntegros
+  const legacyWithParens = resolveAgendaItemsForDisplay(
+    undefined,
+    '1. Revisión de presupuesto juvenil (Vigencia 2026)'
+  );
+  assert.equal(legacyWithParens.length, 1);
+  assert.equal(legacyWithParens[0].topic, 'Revisión de presupuesto juvenil (Vigencia 2026)');
+  assert.equal(legacyWithParens[0].durationMinutes, 0);
+
+  // Cadena vacía o marcador "Sin registrar." retorna arreglo vacío
+  assert.deepEqual(resolveAgendaItemsForDisplay(undefined, 'Sin registrar.'), []);
+});
+
 

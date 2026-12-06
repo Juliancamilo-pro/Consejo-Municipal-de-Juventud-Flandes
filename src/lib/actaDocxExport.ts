@@ -15,7 +15,11 @@ import {
   computeSessionQuorum,
   getEffectiveAttendanceMap,
 } from './attendanceUtils';
-import { buildActaVerificationUrl } from './actasLogic';
+import {
+  buildActaVerificationUrl,
+  getAgendaStatusLabel,
+  resolveAgendaItemsForDisplay,
+} from './actasLogic';
 import type {
   AttendanceRecord,
   Commission,
@@ -189,7 +193,118 @@ export async function downloadActaDocx({
   }
 
   children.push(docxSectionHeader('1. Orden del Día'));
-  children.push(...docxBodyParagraphs(acta.agenda));
+  const resolvedAgenda = resolveAgendaItemsForDisplay(
+    acta.structuredData?.agendaItems,
+    acta.agenda
+  );
+  if (acta.structuredData?.agendaApproved || acta.structuredData?.agendaVoteNote) {
+    children.push(
+      new Paragraph({
+        spacing: { after: 100 },
+        children: [
+          new TextRun({
+            text: 'Aprobación del orden del día: ',
+            bold: true,
+            size: 19,
+            color: '065F46',
+            font: 'Calibri',
+          }),
+          new TextRun({
+            text:
+              acta.structuredData?.agendaVoteNote ||
+              'Aprobado formalmente por la plenaria.',
+            size: 19,
+            color: '0F172A',
+            font: 'Calibri',
+          }),
+        ],
+      })
+    );
+  }
+  if (resolvedAgenda.length > 0) {
+    const agendaTotalMinutes = resolvedAgenda.reduce(
+      (acc, it) => acc + Math.max(0, Number(it.durationMinutes || 0)),
+      0
+    );
+    const hasDurations = resolvedAgenda.some((it) => (it.durationMinutes || 0) > 0);
+    const agendaHeaderRow = new TableRow({
+      children: ['N.°', 'Punto', 'Responsable', 'Duración', 'Estado'].map(
+        (h) =>
+          new TableCell({
+            shading: { fill: '047857', type: ShadingType.CLEAR },
+            margins: { top: 80, bottom: 80, left: 100, right: 100 },
+            borders: DOCX_CELL_BORDERS,
+            children: [
+              new Paragraph({
+                children: [
+                  new TextRun({ text: h, bold: true, size: 19, color: 'FFFFFF', font: 'Calibri' }),
+                ],
+              }),
+            ],
+          })
+      ),
+    });
+    const agendaDataRows = resolvedAgenda.map(
+      (item, idx) =>
+        new TableRow({
+          cantSplit: true,
+          children: [
+            String(idx + 1),
+            item.topic,
+            item.responsible || 'Por definir',
+            item.durationMinutes > 0 ? `${item.durationMinutes} min` : '—',
+            getAgendaStatusLabel(item.status),
+          ].map(
+            (val) =>
+              new TableCell({
+                margins: { top: 70, bottom: 70, left: 100, right: 100 },
+                borders: DOCX_CELL_BORDERS,
+                children: [
+                  new Paragraph({
+                    children: [
+                      new TextRun({ text: val, size: 19, color: '0F172A', font: 'Calibri' }),
+                    ],
+                  }),
+                ],
+              })
+          ),
+        })
+    );
+    const agendaTotalRow = new TableRow({
+      cantSplit: true,
+      children: [
+        '',
+        `Duración total (${resolvedAgenda.length} ${
+          resolvedAgenda.length === 1 ? 'punto' : 'puntos'
+        })`,
+        '',
+        hasDurations ? `${agendaTotalMinutes} min` : 'Por definir',
+        '',
+      ].map(
+        (val) =>
+          new TableCell({
+            shading: { fill: 'F1F5F9', type: ShadingType.CLEAR },
+            margins: { top: 75, bottom: 75, left: 100, right: 100 },
+            borders: DOCX_CELL_BORDERS,
+            children: [
+              new Paragraph({
+                children: [
+                  new TextRun({ text: val, bold: true, size: 19, color: '0F172A', font: 'Calibri' }),
+                ],
+              }),
+            ],
+          })
+      ),
+    });
+    children.push(
+      new Table({
+        width: { size: 100, type: WidthType.PERCENTAGE },
+        rows: [agendaHeaderRow, ...agendaDataRows, agendaTotalRow],
+      })
+    );
+  } else {
+    children.push(...docxBodyParagraphs(acta.agenda));
+  }
 
   children.push(docxSectionHeader('2. Desarrollo de la Sesión'));
   children.push(...docxBodyParagraphs(acta.development));
@@ -373,11 +488,55 @@ export async function buildActaPdfBlob({
     });
   }
 
+  const resolvedAgendaForPdf = resolveAgendaItemsForDisplay(
+    acta.structuredData?.agendaItems,
+    acta.agenda
+  );
+  const pdfAgendaApprovalNote =
+    acta.structuredData?.agendaApproved || acta.structuredData?.agendaVoteNote
+      ? [
+          `Aprobación del orden del día: ${
+            acta.structuredData?.agendaVoteNote || 'Aprobado formalmente por la plenaria.'
+          }`,
+        ]
+      : undefined;
+  const pdfAgendaTotalMinutes = resolvedAgendaForPdf.reduce(
+    (acc, it) => acc + Math.max(0, Number(it.durationMinutes || 0)),
+    0
+  );
+  const pdfAgendaHasDurations = resolvedAgendaForPdf.some((it) => (it.durationMinutes || 0) > 0);
+
   sections.push(
-    {
-      title: '1. Orden del Día',
-      paragraphs: (acta.agenda || 'Sin registrar.').split('\n'),
-    },
+    resolvedAgendaForPdf.length > 0
+      ? {
+          title: '1. Orden del Día',
+          paragraphs: pdfAgendaApprovalNote,
+          table: {
+            headers: ['N.°', 'Punto', 'Responsable', 'Duración', 'Estado'],
+            rows: [
+              ...resolvedAgendaForPdf.map((item, idx) => [
+                String(idx + 1),
+                item.topic,
+                item.responsible || 'Por definir',
+                item.durationMinutes > 0 ? `${item.durationMinutes} min` : '—',
+                getAgendaStatusLabel(item.status),
+              ]),
+              [
+                '',
+                `Duración total (${resolvedAgendaForPdf.length} ${
+                  resolvedAgendaForPdf.length === 1 ? 'punto' : 'puntos'
+                })`,
+                '',
+                pdfAgendaHasDurations ? `${pdfAgendaTotalMinutes} min` : 'Por definir',
+                '',
+              ],
+            ],
+          },
+        }
+      : {
+          title: '1. Orden del Día',
+          paragraphs: (acta.agenda || 'Sin registrar.').split('\n'),
+        },
     {
       title: '2. Desarrollo de la Sesión',
       paragraphs: (acta.development || 'Sin registrar.').split('\n'),
@@ -566,6 +725,92 @@ export async function downloadSessionAttendanceDocx({
       width: { size: 100, type: WidthType.PERCENTAGE },
       rows: [tableHeader, ...rows],
     }),
+    ...(() => {
+      const sessionAgenda = resolveAgendaItemsForDisplay(undefined, session.agenda);
+      if (sessionAgenda.length === 0) return [];
+      const totalMins = sessionAgenda.reduce(
+        (acc, it) => acc + Math.max(0, Number(it.durationMinutes || 0)),
+        0
+      );
+      const hasDurs = sessionAgenda.some((it) => (it.durationMinutes || 0) > 0);
+      return [
+        docxSectionHeader('Orden del Día'),
+        new Table({
+          width: { size: 100, type: WidthType.PERCENTAGE },
+          rows: [
+            new TableRow({
+              children: ['N.°', 'Punto', 'Responsable', 'Duración', 'Estado'].map(
+                (h) =>
+                  new TableCell({
+                    shading: { fill: '047857', type: ShadingType.CLEAR },
+                    margins: { top: 80, bottom: 80, left: 100, right: 100 },
+                    borders: DOCX_CELL_BORDERS,
+                    children: [
+                      new Paragraph({
+                        children: [
+                          new TextRun({ text: h, bold: true, size: 19, color: 'FFFFFF', font: 'Calibri' }),
+                        ],
+                      }),
+                    ],
+                  })
+              ),
+            }),
+            ...sessionAgenda.map(
+              (item, idx) =>
+                new TableRow({
+                  cantSplit: true,
+                  children: [
+                    String(idx + 1),
+                    item.topic,
+                    item.responsible || 'Por definir',
+                    item.durationMinutes > 0 ? `${item.durationMinutes} min` : '—',
+                    getAgendaStatusLabel(item.status),
+                  ].map(
+                    (val) =>
+                      new TableCell({
+                        margins: { top: 70, bottom: 70, left: 100, right: 100 },
+                        borders: DOCX_CELL_BORDERS,
+                        children: [
+                          new Paragraph({
+                            children: [
+                              new TextRun({ text: val, size: 19, color: '0F172A', font: 'Calibri' }),
+                            ],
+                          }),
+                        ],
+                      })
+                  ),
+                })
+            ),
+            new TableRow({
+              cantSplit: true,
+              children: [
+                '',
+                `Duración total (${sessionAgenda.length} ${
+                  sessionAgenda.length === 1 ? 'punto' : 'puntos'
+                })`,
+                '',
+                hasDurs ? `${totalMins} min` : 'Por definir',
+                '',
+              ].map(
+                (val) =>
+                  new TableCell({
+                    shading: { fill: 'F1F5F9', type: ShadingType.CLEAR },
+                    margins: { top: 75, bottom: 75, left: 100, right: 100 },
+                    borders: DOCX_CELL_BORDERS,
+                    children: [
+                      new Paragraph({
+                        children: [
+                          new TextRun({ text: val, bold: true, size: 19, color: '0F172A', font: 'Calibri' }),
+                        ],
+                      }),
+                    ],
+                  })
+              ),
+            }),
+          ],
+        }),
+      ];
+    })(),
     ...buildDocxSignatureBlock({
       scope: session.commissionId ? 'commission' : 'cmj',
       commissionId: session.commissionId,
@@ -656,6 +901,41 @@ export async function downloadSessionAttendancePdf({
           }),
         },
       },
+      ...(() => {
+        const sessionAgenda = resolveAgendaItemsForDisplay(undefined, session.agenda);
+        if (sessionAgenda.length === 0) return [];
+        const totalMins = sessionAgenda.reduce(
+          (acc, it) => acc + Math.max(0, Number(it.durationMinutes || 0)),
+          0
+        );
+        const hasDurs = sessionAgenda.some((it) => (it.durationMinutes || 0) > 0);
+        return [
+          {
+            title: 'Orden del Día',
+            table: {
+              headers: ['N.°', 'Punto', 'Responsable', 'Duración', 'Estado'],
+              rows: [
+                ...sessionAgenda.map((item, idx) => [
+                  String(idx + 1),
+                  item.topic,
+                  item.responsible || 'Por definir',
+                  item.durationMinutes > 0 ? `${item.durationMinutes} min` : '—',
+                  getAgendaStatusLabel(item.status),
+                ]),
+                [
+                  '',
+                  `Duración total (${sessionAgenda.length} ${
+                    sessionAgenda.length === 1 ? 'punto' : 'puntos'
+                  })`,
+                  '',
+                  hasDurs ? `${totalMins} min` : 'Por definir',
+                  '',
+                ],
+              ],
+            },
+          },
+        ];
+      })(),
     ],
     signatures: {
       scope: session.commissionId ? 'commission' : 'cmj',

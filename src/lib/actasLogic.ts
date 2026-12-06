@@ -589,6 +589,109 @@ export function parseLegacyAgendaToItems(agendaText: string): ActaAgendaItem[] {
   });
 }
 
+export function getAgendaStatusLabel(status?: ActaAgendaItem['status']): string {
+  switch (status) {
+    case 'aprobado':
+      return 'Aprobado';
+    case 'en_discusion':
+      return 'En discusión';
+    case 'aplazado':
+      return 'Aplazado';
+    case 'pendiente':
+    default:
+      return 'Pendiente';
+  }
+}
+
+export function resolveAgendaItemsForDisplay(
+  agendaItems?: ActaAgendaItem[],
+  agendaText?: string
+): ActaAgendaItem[] {
+  if (Array.isArray(agendaItems) && agendaItems.length > 0) {
+    return agendaItems
+      .slice()
+      .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+      .map((item, idx) => ({
+        id: item.id || `ag_${idx + 1}`,
+        order: idx + 1,
+        topic: String(item.topic || '').trim(),
+        responsible: String(item.responsible || '').trim(),
+        durationMinutes:
+          typeof item.durationMinutes === 'number' && Number.isFinite(item.durationMinutes)
+            ? Math.max(0, Math.round(item.durationMinutes))
+            : 0,
+        status: item.status || 'pendiente',
+      }))
+      .filter((item) => item.topic.length > 0);
+  }
+
+  const normalized = String(agendaText || '').trim();
+  if (
+    !normalized ||
+    /^(sin registrar\.?|sin orden del d[ií]a detallado\.?|por definir\.?)$/i.test(normalized)
+  ) {
+    return [];
+  }
+
+  const lines = normalized
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  return lines.map((line, idx) => {
+    const cleaned = line.replace(/^\d+[\.)]\s*/, '').replace(/^[-•*]\s*/, '').trim();
+    let topic = cleaned;
+    let responsible = '';
+    let durationMinutes = 0;
+    let status: ActaAgendaItem['status'] = 'pendiente';
+
+    const metaMatch = cleaned.match(/\(([^()]+)\)\s*$/);
+    if (metaMatch) {
+      const tokens = metaMatch[1]
+        .split(/\s*[·|]\s*/)
+        .map((token) => token.trim())
+        .filter(Boolean);
+      let recognizedMeta = false;
+      for (const token of tokens) {
+        if (/^responsable\s*:/i.test(token)) {
+          responsible = token.replace(/^responsable\s*:\s*/i, '').trim();
+          recognizedMeta = true;
+        } else if (/^\d+\s*min(utos)?$/i.test(token)) {
+          const parsedMin = parseInt(token, 10);
+          if (Number.isFinite(parsedMin) && parsedMin >= 0) {
+            durationMinutes = parsedMin;
+            recognizedMeta = true;
+          }
+        } else if (/^aprobado$/i.test(token)) {
+          status = 'aprobado';
+          recognizedMeta = true;
+        } else if (/^en\s*discusi[oó]n$/i.test(token)) {
+          status = 'en_discusion';
+          recognizedMeta = true;
+        } else if (/^aplazado$/i.test(token)) {
+          status = 'aplazado';
+          recognizedMeta = true;
+        } else if (/^pendiente$/i.test(token)) {
+          status = 'pendiente';
+          recognizedMeta = true;
+        }
+      }
+      if (recognizedMeta) {
+        topic = cleaned.slice(0, metaMatch.index).trim();
+      }
+    }
+
+    return {
+      id: `ag_${idx + 1}`,
+      order: idx + 1,
+      topic: topic || cleaned,
+      responsible,
+      durationMinutes,
+      status,
+    };
+  });
+}
+
 export function serializeInterventionsToText(items: ActaIntervention[]): string {
   if (!items || items.length === 0) return '';
   const typeLabels: Record<ActaIntervention['type'], string> = {
