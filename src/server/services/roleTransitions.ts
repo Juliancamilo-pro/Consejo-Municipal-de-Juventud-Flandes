@@ -32,6 +32,7 @@ import {
   syncUserChatMemberships,
 } from './chatSync.ts';
 import type {
+  BoardElectionPosition,
   ElectiveRoleLabel,
   MajorityType,
   RoleLabel,
@@ -55,6 +56,16 @@ export interface ElectionOutcomeResult {
   winnerName: string;
   tiedCandidateUids: string[];
   resultSummary: string;
+  boardPositions?: BoardElectionPosition[];
+}
+
+export interface BoardElectionOutcomeResult {
+  status: 'cerrada' | 'empate' | 'sin_resultado';
+  boardPositions: BoardElectionPosition[];
+  winnerUid: string;
+  winnerName: string;
+  tiedCandidateUids: string[];
+  resultSummary: string;
 }
 
 export function computeMajorityThreshold(totalVotes: number, majorityType: MajorityType): number {
@@ -72,10 +83,169 @@ export function computeMajorityThreshold(totalVotes: number, majorityType: Major
   }
 }
 
+export function computeBoardElectionOutcomeServer(params: {
+  boardPositions: BoardElectionPosition[];
+  boardTallies: Record<string, Record<string, number>>;
+  totalVotes: number;
+  quorumRequired: number;
+  majorityType: MajorityType;
+}): BoardElectionOutcomeResult {
+  const quorumReq = Math.max(1, Number(params.quorumRequired) || 1);
+  const totalVotes = Math.max(0, Number(params.totalVotes) || 0);
+  const majorityType = (params.majorityType || 'simple') as MajorityType;
+  const positions = Array.isArray(params.boardPositions) ? params.boardPositions : [];
+
+  if (totalVotes < quorumReq) {
+    const emptyPositions: BoardElectionPosition[] = positions.map((pos) => ({
+      ...pos,
+      winnerUid: '',
+      winnerName: '',
+      tiedCandidateUids: [],
+      status: 'sin_resultado',
+      resultSummary: `Quórum insuficiente (${totalVotes}/${quorumReq})`,
+    }));
+    return {
+      status: 'sin_resultado',
+      boardPositions: emptyPositions,
+      winnerUid: '',
+      winnerName: '',
+      tiedCandidateUids: [],
+      resultSummary: `Sin resultado: quórum insuficiente (${totalVotes}/${quorumReq} tarjetones).`,
+    };
+  }
+
+  const evaluatedPositions: BoardElectionPosition[] = positions.map((pos) => {
+    const candidates = Array.isArray(pos.candidates) ? pos.candidates : [];
+    if (candidates.length === 0) {
+      return {
+        ...pos,
+        winnerUid: '',
+        winnerName: '',
+        tiedCandidateUids: [],
+        status: 'sin_resultado',
+        resultSummary: 'Sin candidaturas registradas',
+      };
+    }
+
+    const roleTallies = params.boardTallies?.[pos.role] || {};
+    const candidateScores = candidates.map((c) => ({
+      uid: c.uid,
+      fullName: c.fullName,
+      count: Number(roleTallies[c.fullName] || 0),
+    }));
+    const blankCount = Number(roleTallies[BLANK_VOTE_OPTION] || 0);
+    const maxCandCount = Math.max(0, ...candidateScores.map((c) => c.count));
+
+    if (maxCandCount === 0 && blankCount === 0) {
+      return {
+        ...pos,
+        winnerUid: '',
+        winnerName: '',
+        tiedCandidateUids: [],
+        status: 'sin_resultado',
+        resultSummary: 'Sin votos válidos',
+      };
+    }
+
+    if (blankCount > maxCandCount) {
+      return {
+        ...pos,
+        winnerUid: '',
+        winnerName: '',
+        tiedCandidateUids: [],
+        status: 'sin_resultado',
+        resultSummary: `Ganó ${BLANK_VOTE_OPTION} (${blankCount}/${totalVotes})`,
+      };
+    }
+
+    const topCandidates = candidateScores.filter((c) => c.count === maxCandCount);
+    if (blankCount === maxCandCount) {
+      return {
+        ...pos,
+        winnerUid: '',
+        winnerName: '',
+        tiedCandidateUids: [],
+        status: 'sin_resultado',
+        resultSummary: `Empate con ${BLANK_VOTE_OPTION} (${blankCount} votos)`,
+      };
+    }
+
+    if (topCandidates.length > 1) {
+      const names = topCandidates.map((c) => c.fullName).join(', ');
+      return {
+        ...pos,
+        winnerUid: '',
+        winnerName: '',
+        tiedCandidateUids: topCandidates.map((c) => c.uid),
+        status: 'empate',
+        resultSummary: `Empate entre ${names} (${maxCandCount} votos c/u)`,
+      };
+    }
+
+    const leader = topCandidates[0];
+    const needed = computeMajorityThreshold(totalVotes, majorityType);
+    const meetsMajority = majorityType === 'simple' ? true : leader.count >= needed;
+
+    if (!meetsMajority) {
+      return {
+        ...pos,
+        winnerUid: '',
+        winnerName: '',
+        tiedCandidateUids: [],
+        status: 'sin_resultado',
+        resultSummary: `${leader.fullName} obtuvo ${leader.count}/${totalVotes} (requería ${needed})`,
+      };
+    }
+
+    return {
+      ...pos,
+      winnerUid: leader.uid,
+      winnerName: leader.fullName,
+      tiedCandidateUids: [],
+      status: 'cerrada',
+      resultSummary: `Electo(a): ${leader.fullName} (${leader.count}/${totalVotes})`,
+    };
+  });
+
+  const hasTie = evaluatedPositions.some((p) => p.status === 'empate');
+  const hasWinner = evaluatedPositions.some((p) => p.status === 'cerrada' && Boolean(p.winnerUid));
+  const overallStatus: 'cerrada' | 'empate' | 'sin_resultado' = hasTie
+    ? 'empate'
+    : hasWinner
+      ? 'cerrada'
+      : 'sin_resultado';
+
+  const summaryParts = evaluatedPositions.map((p) =>
+    p.winnerName
+      ? `${p.role}: ${p.winnerName}`
+      : p.status === 'empate'
+        ? `${p.role}: Empate`
+        : `${p.role}: Sin resultado`
+  );
+
+  const winnersOnly = evaluatedPositions
+    .filter((p) => p.winnerName)
+    .map((p) => `${p.role}: ${p.winnerName}`);
+
+  return {
+    status: overallStatus,
+    boardPositions: evaluatedPositions,
+    winnerUid: evaluatedPositions.find((p) => p.winnerUid)?.winnerUid || '',
+    winnerName: winnersOnly.join(' · '),
+    tiedCandidateUids: Array.from(
+      new Set(evaluatedPositions.flatMap((p) => p.tiedCandidateUids || []))
+    ),
+    resultSummary:
+      summaryParts.length > 0
+        ? summaryParts.join(' · ')
+        : 'Sin cargos configurados en el tarjetón.',
+  };
+}
+
 /**
  * Calcula autoritativamente en el servidor el resultado de una votación
- * (soporta votaciones generales y elecciones de cargo con Voto en blanco,
- * empates, quórum y reglas de mayoría).
+ * (soporta votaciones generales, elecciones de cargo y elección única de Mesa Directiva
+ * con Voto en blanco, empates, quórum y reglas de mayoría).
  */
 export function computeVoteOutcomeServer(
   voteRow: typeof votes.$inferSelect
@@ -86,6 +256,26 @@ export function computeVoteOutcomeServer(
   const tallies = (voteRow.tallies || {}) as Record<string, number>;
   const majorityType = (voteRow.majorityType || 'simple') as MajorityType;
   const options = Array.isArray(voteRow.options) ? voteRow.options : [];
+
+  if (voteRow.kind === 'eleccion_mesa_directiva') {
+    const boardOutcome = computeBoardElectionOutcomeServer({
+      boardPositions: Array.isArray(voteRow.boardPositions)
+        ? (voteRow.boardPositions as BoardElectionPosition[])
+        : [],
+      boardTallies: (voteRow.boardTallies || {}) as Record<string, Record<string, number>>,
+      totalVotes,
+      quorumRequired: quorumReq,
+      majorityType,
+    });
+    return {
+      status: boardOutcome.status,
+      winnerUid: boardOutcome.winnerUid,
+      winnerName: boardOutcome.winnerName,
+      tiedCandidateUids: boardOutcome.tiedCandidateUids,
+      resultSummary: boardOutcome.resultSummary,
+      boardPositions: boardOutcome.boardPositions,
+    };
+  }
 
   if (voteRow.kind !== 'eleccion_cargo') {
     if (totalVotes < quorumReq) {
@@ -353,23 +543,142 @@ async function getLeaderUids(txOrDb: typeof db): Promise<string[]> {
 }
 
 /**
- * Registra el periodo 'programado' al cerrarse una votación de elección con ganador
- * (sin otorgar permisos todavía). Notifica al ganador, al saliente y a Mesa Directiva.
+ * Registra el/los periodo(s) 'programado' al cerrarse una votación de elección con ganador
+ * (sin otorgar permisos todavía). Soporta elección individual y tarjetón único de Mesa Directiva.
  */
 export async function handleElectionClosure(
   voteId: string,
   outcome: ElectionOutcomeResult,
   actorUid: string
-): Promise<{ createdTermId: string | null }> {
-  if (outcome.status !== 'cerrada' || !outcome.winnerUid) {
-    return { createdTermId: null };
-  }
-
+): Promise<{ createdTermId: string | null; createdTermIds: string[] }> {
   await bootstrapInitialRoleTermsIfEmpty();
 
   const [voteRow] = await db.select().from(votes).where(eq(votes.id, voteId)).limit(1);
-  if (!voteRow || voteRow.kind !== 'eleccion_cargo' || !isElectiveRole(voteRow.targetRole)) {
-    return { createdTermId: null };
+  if (!voteRow) {
+    return { createdTermId: null, createdTermIds: [] };
+  }
+
+  const createScheduledTermForRole = async (params: {
+    targetRole: ElectiveRoleLabel;
+    targetCommId: string;
+    winnerUid: string;
+    winnerName: string;
+  }): Promise<string | null> => {
+    const { targetRole, targetCommId, winnerUid } = params;
+    const existingForVote = await db
+      .select()
+      .from(roleTerms)
+      .where(
+        and(
+          eq(roleTerms.electedByVoteId, voteRow.id),
+          eq(roleTerms.roleLabel, targetRole)
+        )
+      );
+
+    const activeOrScheduled = existingForVote.find((t) => t.status !== 'cancelado');
+    if (activeOrScheduled) {
+      return activeOrScheduled.id;
+    }
+
+    const [winnerPub] = await db
+      .select({ fullName: publicCouncilors.fullName })
+      .from(publicCouncilors)
+      .where(eq(publicCouncilors.uid, winnerUid))
+      .limit(1);
+
+    const winnerName = winnerPub?.fullName || params.winnerName;
+
+    let outgoingTerm: typeof roleTerms.$inferSelect | undefined;
+    if (isUniqueRole(targetRole)) {
+      const activeTerms = await db
+        .select()
+        .from(roleTerms)
+        .where(
+          and(
+            eq(roleTerms.roleLabel, targetRole),
+            eq(roleTerms.commissionId, targetCommId),
+            eq(roleTerms.status, 'vigente')
+          )
+        )
+        .orderBy(desc(roleTerms.createdAt));
+      outgoingTerm = activeTerms[0];
+    }
+
+    const termId = newId('term');
+    await db.insert(roleTerms).values({
+      id: termId,
+      councilorUid: winnerUid,
+      councilorName: winnerName,
+      roleLabel: targetRole,
+      commissionId: targetCommId,
+      status: 'programado',
+      startDate: '',
+      endDate: '',
+      electedByVoteId: voteRow.id,
+      previousTermId: outgoingTerm?.id || '',
+      handoverNotes: '',
+      createdByUid: actorUid || 'system',
+    });
+
+    const commLabel = targetCommId ? ` (${targetCommId})` : '';
+    const notifyTargets = new Set<string>();
+    notifyTargets.add(winnerUid);
+    if (outgoingTerm?.councilorUid) notifyTargets.add(outgoingTerm.councilorUid);
+    const leaderUids = await getLeaderUids(db);
+    for (const lUid of leaderUids) notifyTargets.add(lUid);
+
+    for (const targetUid of notifyTargets) {
+      const isWinner = targetUid === winnerUid;
+      const isOutgoing = outgoingTerm?.councilorUid === targetUid;
+      await createPortalNotification({
+        userUid: targetUid,
+        type: isOutgoing ? 'relevo_pendiente' : 'eleccion_resultado',
+        title: isWinner
+          ? `¡Fuiste electo(a) como ${targetRole}!`
+          : isOutgoing
+            ? `Relevo pendiente: ${targetRole}${commLabel}`
+            : `Elección cerrada: ${winnerName} electo(a) como ${targetRole}`,
+        message: isOutgoing
+          ? `${winnerName} fue electo(a) para sucederle en ${targetRole}${commLabel}. Registra la fecha de entrega del cargo en "Usuarios y Mesa → Relevos y Periodos".`
+          : isWinner
+            ? `Has sido electo(a) en la votación "${voteRow.title}". Tus nuevos permisos se activarán automáticamente cuando se cumpla la fecha de entrega del cargo.`
+            : `${winnerName} resultó electo(a) en "${voteRow.title}". El periodo quedó programado pendiente de fecha de entrega.`,
+        linkModule: isOutgoing ? 'usuarios' : 'votaciones',
+        relatedId: termId,
+      });
+    }
+
+    return termId;
+  };
+
+  if (voteRow.kind === 'eleccion_mesa_directiva') {
+    const positions =
+      Array.isArray(outcome.boardPositions) && outcome.boardPositions.length > 0
+        ? outcome.boardPositions
+        : Array.isArray(voteRow.boardPositions)
+          ? (voteRow.boardPositions as BoardElectionPosition[])
+          : [];
+    const createdTermIds: string[] = [];
+    for (const pos of positions) {
+      if (pos.status === 'cerrada' && pos.winnerUid && isElectiveRole(pos.role)) {
+        const termId = await createScheduledTermForRole({
+          targetRole: pos.role,
+          targetCommId: '',
+          winnerUid: pos.winnerUid,
+          winnerName: pos.winnerName || pos.winnerUid,
+        });
+        if (termId) createdTermIds.push(termId);
+      }
+    }
+    return { createdTermId: createdTermIds[0] || null, createdTermIds };
+  }
+
+  if (outcome.status !== 'cerrada' || !outcome.winnerUid) {
+    return { createdTermId: null, createdTermIds: [] };
+  }
+
+  if (voteRow.kind !== 'eleccion_cargo' || !isElectiveRole(voteRow.targetRole)) {
+    return { createdTermId: null, createdTermIds: [] };
   }
 
   const targetRole = voteRow.targetRole as ElectiveRoleLabel;
@@ -377,87 +686,17 @@ export async function handleElectionClosure(
     ? voteRow.targetCommissionId || ''
     : '';
 
-  const [existingForVote] = await db
-    .select()
-    .from(roleTerms)
-    .where(eq(roleTerms.electedByVoteId, voteRow.id))
-    .limit(1);
-
-  if (existingForVote && existingForVote.status !== 'cancelado') {
-    return { createdTermId: existingForVote.id };
-  }
-
-  const [winnerPub] = await db
-    .select({ fullName: publicCouncilors.fullName })
-    .from(publicCouncilors)
-    .where(eq(publicCouncilors.uid, outcome.winnerUid))
-    .limit(1);
-
-  const winnerName = winnerPub?.fullName || outcome.winnerName;
-
-  // Buscar titular vigente actual si es cargo único
-  let outgoingTerm: typeof roleTerms.$inferSelect | undefined;
-  if (isUniqueRole(targetRole)) {
-    const activeTerms = await db
-      .select()
-      .from(roleTerms)
-      .where(
-        and(
-          eq(roleTerms.roleLabel, targetRole),
-          eq(roleTerms.commissionId, targetCommId),
-          eq(roleTerms.status, 'vigente')
-        )
-      )
-      .orderBy(desc(roleTerms.createdAt));
-    outgoingTerm = activeTerms[0];
-  }
-
-  const termId = newId('term');
-  await db.insert(roleTerms).values({
-    id: termId,
-    councilorUid: outcome.winnerUid,
-    councilorName: winnerName,
-    roleLabel: targetRole,
-    commissionId: targetCommId,
-    status: 'programado',
-    startDate: '',
-    endDate: '',
-    electedByVoteId: voteRow.id,
-    previousTermId: outgoingTerm?.id || '',
-    handoverNotes: '',
-    createdByUid: actorUid || 'system',
+  const createdTermId = await createScheduledTermForRole({
+    targetRole,
+    targetCommId,
+    winnerUid: outcome.winnerUid,
+    winnerName: outcome.winnerName,
   });
 
-  // Notificar al ganador, al saliente y a Mesa Directiva
-  const commLabel = targetCommId ? ` (${targetCommId})` : '';
-  const notifyTargets = new Set<string>();
-  notifyTargets.add(outcome.winnerUid);
-  if (outgoingTerm?.councilorUid) notifyTargets.add(outgoingTerm.councilorUid);
-  const leaderUids = await getLeaderUids(db);
-  for (const lUid of leaderUids) notifyTargets.add(lUid);
-
-  for (const targetUid of notifyTargets) {
-    const isWinner = targetUid === outcome.winnerUid;
-    const isOutgoing = outgoingTerm?.councilorUid === targetUid;
-    await createPortalNotification({
-      userUid: targetUid,
-      type: isOutgoing ? 'relevo_pendiente' : 'eleccion_resultado',
-      title: isWinner
-        ? `¡Fuiste electo(a) como ${targetRole}!`
-        : isOutgoing
-          ? `Relevo pendiente: ${targetRole}${commLabel}`
-          : `Elección cerrada: ${winnerName} electo(a) como ${targetRole}`,
-      message: isOutgoing
-        ? `${winnerName} fue electo(a) para sucederle en ${targetRole}${commLabel}. Registra la fecha de entrega del cargo en "Usuarios y Mesa → Relevos y Periodos".`
-        : isWinner
-          ? `Has sido electo(a) en la votación "${voteRow.title}". Tus nuevos permisos se activarán automáticamente cuando se cumpla la fecha de entrega del cargo.`
-          : `${winnerName} resultó electo(a) en "${voteRow.title}". El periodo quedó programado pendiente de fecha de entrega.`,
-      linkModule: isOutgoing ? 'usuarios' : 'votaciones',
-      relatedId: termId,
-    });
-  }
-
-  return { createdTermId: termId };
+  return {
+    createdTermId,
+    createdTermIds: createdTermId ? [createdTermId] : [],
+  };
 }
 
 /**
@@ -497,6 +736,7 @@ export async function closeExpiredVotes(): Promise<number> {
         winnerName: outcome.winnerName,
         tiedCandidateUids: outcome.tiedCandidateUids,
         resultSummary: outcome.resultSummary,
+        ...(outcome.boardPositions ? { boardPositions: outcome.boardPositions } : {}),
         updatedAt: new Date(),
       })
       .where(and(eq(votes.id, v.id), eq(votes.status, 'abierta')))
@@ -505,7 +745,7 @@ export async function closeExpiredVotes(): Promise<number> {
     if (!updated) continue;
     closedCount += 1;
 
-    if (updated.kind === 'eleccion_cargo') {
+    if (updated.kind === 'eleccion_cargo' || updated.kind === 'eleccion_mesa_directiva') {
       await handleElectionClosure(updated.id, outcome, 'system');
       if (outcome.status === 'empate' || outcome.status === 'sin_resultado') {
         const leaders = await getLeaderUids(db);

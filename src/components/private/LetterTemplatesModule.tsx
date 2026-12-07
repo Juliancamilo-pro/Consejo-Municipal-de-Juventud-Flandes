@@ -260,14 +260,18 @@ export function LetterTemplatesModule({
       {/* Encabezado y navegación por pestañas */}
       <div className="cmj-card p-5 space-y-4 no-print">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <FileText className="h-5 w-5 text-emerald-700 dark:text-emerald-400" />
-              Correspondencia, Oficios y Plantillas
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Redacta oficios con radicado consecutivo automático (<span className="font-mono-num">OF-AAAA-NNN</span>), archiva en Documentos, envía por correo o realiza emisión masiva.
-            </p>
+          <div className="flex items-start gap-3">
+            <div className="h-10 w-10 rounded-2xl bg-gradient-to-br from-emerald-500/15 to-teal-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
+              <FileText className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+                Correspondencia, Oficios y Plantillas
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+                Redacta oficios con radicado consecutivo automático (<span className="font-mono-num">OF-AAAA-NNN</span>), archiva en Documentos, envía por correo o realiza emisión masiva.
+              </p>
+            </div>
           </div>
 
           <button

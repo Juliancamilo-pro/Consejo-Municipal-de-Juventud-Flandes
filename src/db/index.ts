@@ -491,7 +491,11 @@ export async function ensureDatabaseTables(): Promise<void> {
           target_role TEXT NOT NULL DEFAULT '',
           target_commission_id TEXT NOT NULL DEFAULT '',
           candidates JSONB NOT NULL DEFAULT '[]'::jsonb,
+          board_positions JSONB NOT NULL DEFAULT '[]'::jsonb,
+          board_tallies JSONB NOT NULL DEFAULT '{}'::jsonb,
+          board_nominal_ballots JSONB NOT NULL DEFAULT '{}'::jsonb,
           allow_self_vote BOOLEAN NOT NULL DEFAULT true,
+          allow_multi_role_candidate BOOLEAN NOT NULL DEFAULT false,
           winner_uid TEXT NOT NULL DEFAULT '',
           winner_name TEXT NOT NULL DEFAULT '',
           tied_candidate_uids JSONB NOT NULL DEFAULT '[]'::jsonb,
@@ -1777,6 +1781,10 @@ export async function ensureDatabaseTables(): Promise<void> {
         ['audit_logs.entry_hash', `ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS entry_hash TEXT NOT NULL DEFAULT ''`],
         ['commissions.objective', `ALTER TABLE commissions ADD COLUMN IF NOT EXISTS objective TEXT NOT NULL DEFAULT ''`],
         ['commissions.goals', `ALTER TABLE commissions ADD COLUMN IF NOT EXISTS goals JSONB NOT NULL DEFAULT '[]'::jsonb`],
+        ['votes.board_positions', `ALTER TABLE votes ADD COLUMN IF NOT EXISTS board_positions JSONB NOT NULL DEFAULT '[]'::jsonb`],
+        ['votes.board_tallies', `ALTER TABLE votes ADD COLUMN IF NOT EXISTS board_tallies JSONB NOT NULL DEFAULT '{}'::jsonb`],
+        ['votes.board_nominal_ballots', `ALTER TABLE votes ADD COLUMN IF NOT EXISTS board_nominal_ballots JSONB NOT NULL DEFAULT '{}'::jsonb`],
+        ['votes.allow_multi_role_candidate', `ALTER TABLE votes ADD COLUMN IF NOT EXISTS allow_multi_role_candidate BOOLEAN NOT NULL DEFAULT false`],
       ];
 
       for (const [key, alterSql] of columnPatches) {

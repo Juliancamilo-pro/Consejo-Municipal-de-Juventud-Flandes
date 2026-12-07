@@ -18,7 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiRequest } from '../../lib/apiClient';
-import { formatBogotaDate, formatBogotaDateTime } from '../../lib/roleTerms';
+import { BLANK_VOTE_OPTION, formatBogotaDate, formatBogotaDateTime } from '../../lib/roleTerms';
 import type {
   CertificateMetrics,
   CertificateType,
@@ -31,6 +31,7 @@ import { BrandLogo } from '../BrandLogo';
 import { ExportSignatureBlock } from '../ExportSignatureBlock';
 import { ExportMenu } from '../export/ExportMenu';
 import { useToast } from '../ToastProvider';
+import { BoardElectionResultsView } from '../private/votes/BoardElectionBallot';
 import {
   MAJORITY_LABELS,
   MODE_LABELS,
@@ -179,7 +180,12 @@ export function PublicTransparencySection({
     const q = search.trim().toLowerCase();
     return publicVotes.filter((v) => {
       const effectiveScope: VoteScope =
-        v.voteScope || (v.kind === 'eleccion_cargo' ? 'eleccion_cargo' : 'plenaria');
+        v.voteScope ||
+        (v.kind === 'eleccion_mesa_directiva'
+          ? 'mesa_directiva'
+          : v.kind === 'eleccion_cargo'
+            ? 'eleccion_cargo'
+            : 'plenaria');
       if (scopeFilter !== 'todos' && effectiveScope !== scopeFilter) return false;
       if (availabilityFilter === 'publicados' && v.isScheduledFuture) return false;
       if (availabilityFilter === 'programados' && !v.isScheduledFuture) return false;
@@ -229,7 +235,7 @@ export function PublicTransparencySection({
               <Scale className="h-3.5 w-3.5" />
               Resultados y Transparencia Democrática
             </span>
-            <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white text-balance">
+            <h2 className="font-display text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white text-balance">
               Votaciones y Acuerdos Oficiales del CMJ
             </h2>
             <p className="text-sm text-slate-600 dark:text-slate-300">
@@ -259,6 +265,7 @@ export function PublicTransparencySection({
               <option value="plenaria">Plenaria CMJ</option>
               <option value="comision">Comisiones</option>
               <option value="eleccion_cargo">Elecciones de cargo</option>
+              <option value="mesa_directiva">Mesa Directiva (Tarjetón)</option>
             </select>
 
             <select
@@ -286,14 +293,19 @@ export function PublicTransparencySection({
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
             {filteredVotes.map((v) => {
               const scopeKey: VoteScope =
-                v.voteScope || (v.kind === 'eleccion_cargo' ? 'eleccion_cargo' : 'plenaria');
+                v.voteScope ||
+                (v.kind === 'eleccion_mesa_directiva'
+                  ? 'mesa_directiva'
+                  : v.kind === 'eleccion_cargo'
+                    ? 'eleccion_cargo'
+                    : 'plenaria');
               const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(buildShareText(v))}`;
 
               if (v.isScheduledFuture) {
                 return (
                   <article
                     key={v.id}
-                    className="cmj-card p-6 space-y-4 border-t-2 border-t-amber-500"
+                    className="cmj-card rounded-3xl p-6 space-y-4 hover:shadow-md transition-shadow"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                       <span className="font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400 inline-flex items-center gap-1.5">
@@ -339,7 +351,7 @@ export function PublicTransparencySection({
               return (
                 <article
                   key={v.id}
-                  className="cmj-card p-6 flex flex-col justify-between gap-4 border-t-4 border-t-emerald-600"
+                  className="cmj-card rounded-3xl p-6 flex flex-col justify-between gap-4 hover:shadow-md transition-shadow"
                 >
                   <div className="space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold">
@@ -371,37 +383,47 @@ export function PublicTransparencySection({
                       </div>
                     )}
 
-                    <div className="flex flex-col sm:flex-row items-center gap-4 pt-1">
-                      <VoteDonutChart options={v.options} tallies={v.tallies} />
-                      <div className="flex-1 w-full space-y-2">
-                        {v.options.map((opt, idx) => {
-                          const count = v.tallies?.[opt] || 0;
-                          const pct =
-                            v.totalVotesCast > 0
-                              ? Math.round((count / v.totalVotesCast) * 100)
-                              : 0;
-                          const color = VOTE_COLORS[idx % VOTE_COLORS.length];
-                          return (
-                            <div key={opt} className="space-y-1">
-                              <div className="flex items-center justify-between gap-2 text-xs">
-                                <span className="font-semibold text-slate-800 dark:text-slate-100 truncate">
-                                  {opt}
-                                </span>
-                                <span className="font-mono-num text-slate-600 dark:text-slate-300 shrink-0">
-                                  {count} ({pct}%)
-                                </span>
+                    {v.kind === 'eleccion_mesa_directiva' ? (
+                      <BoardElectionResultsView
+                        boardPositions={v.boardPositions}
+                        boardTallies={v.boardTallies}
+                        totalVotesCast={v.totalVotesCast}
+                        voteMode={v.voteMode}
+                        isPublicView
+                      />
+                    ) : (
+                      <div className="flex flex-col sm:flex-row items-center gap-4 pt-1">
+                        <VoteDonutChart options={v.options} tallies={v.tallies} />
+                        <div className="flex-1 w-full space-y-2">
+                          {v.options.map((opt, idx) => {
+                            const count = v.tallies?.[opt] || 0;
+                            const pct =
+                              v.totalVotesCast > 0
+                                ? Math.round((count / v.totalVotesCast) * 100)
+                                : 0;
+                            const color = VOTE_COLORS[idx % VOTE_COLORS.length];
+                            return (
+                              <div key={opt} className="space-y-1">
+                                <div className="flex items-center justify-between gap-2 text-xs">
+                                  <span className="font-semibold text-slate-800 dark:text-slate-100 truncate">
+                                    {opt}
+                                  </span>
+                                  <span className="font-mono-num text-slate-600 dark:text-slate-300 shrink-0">
+                                    {count} ({pct}%)
+                                  </span>
+                                </div>
+                                <div className="w-full h-2.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                                  <div
+                                    className="h-full rounded-full transition-all duration-500"
+                                    style={{ width: `${pct}%`, backgroundColor: color }}
+                                  />
+                                </div>
                               </div>
-                              <div className="w-full h-2.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                                <div
-                                  className="h-full rounded-full transition-all duration-500"
-                                  style={{ width: `${pct}%`, backgroundColor: color }}
-                                />
-                              </div>
-                            </div>
-                          );
-                        })}
+                            );
+                          })}
+                        </div>
                       </div>
-                    </div>
+                    )}
                   </div>
 
                   <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -649,18 +671,41 @@ export function PublicTransparencySection({
                       { label: 'Participantes', value: selectedVote.totalVotesCast },
                       { label: 'Estado', value: selectedVote.status.toUpperCase() },
                     ],
-                    columns: [
-                      { key: 'opcion', header: 'Opción', type: 'text', minWidth: 28 },
-                      { key: 'votos', header: 'Votos', type: 'integer', minWidth: 10 },
-                      { key: 'porcentaje', header: '%', type: 'text', minWidth: 10 },
-                    ],
-                    rows: selectedVote.options.map((opt) => {
-                      const cnt = selectedVote.tallies?.[opt] || 0;
-                      const pct = selectedVote.totalVotesCast
-                        ? Math.round((cnt / selectedVote.totalVotesCast) * 100)
-                        : 0;
-                      return { opcion: opt, votos: cnt, porcentaje: `${pct}%` };
-                    }),
+                    columns:
+                      selectedVote.kind === 'eleccion_mesa_directiva'
+                        ? [
+                            { key: 'cargo', header: 'Cargo', type: 'text', minWidth: 16 },
+                            { key: 'opcion', header: 'Candidatura / Opción', type: 'text', minWidth: 24 },
+                            { key: 'votos', header: 'Votos', type: 'integer', minWidth: 10 },
+                            { key: 'porcentaje', header: '%', type: 'text', minWidth: 10 },
+                          ]
+                        : [
+                            { key: 'opcion', header: 'Opción', type: 'text', minWidth: 28 },
+                            { key: 'votos', header: 'Votos', type: 'integer', minWidth: 10 },
+                            { key: 'porcentaje', header: '%', type: 'text', minWidth: 10 },
+                          ],
+                    rows:
+                      selectedVote.kind === 'eleccion_mesa_directiva'
+                        ? (selectedVote.boardPositions || []).flatMap((pos) => {
+                            const opts = [
+                              ...pos.candidates.map((c) => c.fullName),
+                              BLANK_VOTE_OPTION,
+                            ];
+                            return opts.map((opt) => {
+                              const cnt = selectedVote.boardTallies?.[pos.role]?.[opt] || 0;
+                              const pct = selectedVote.totalVotesCast
+                                ? Math.round((cnt / selectedVote.totalVotesCast) * 100)
+                                : 0;
+                              return { cargo: pos.role, opcion: opt, votos: cnt, porcentaje: `${pct}%` };
+                            });
+                          })
+                        : selectedVote.options.map((opt) => {
+                            const cnt = selectedVote.tallies?.[opt] || 0;
+                            const pct = selectedVote.totalVotesCast
+                              ? Math.round((cnt / selectedVote.totalVotesCast) * 100)
+                              : 0;
+                            return { opcion: opt, votos: cnt, porcentaje: `${pct}%` };
+                          }),
                     sections: [
                       ...(selectedVote.description
                         ? [{ heading: 'Descripción de la Moción', body: selectedVote.description }]
@@ -701,63 +746,85 @@ export function PublicTransparencySection({
               </div>
             )}
 
-            <div className="cmj-table-wrap">
-              <table className="cmj-table">
-                <thead>
-                  <tr>
-                    <th>Opción</th>
-                    <th className="text-right">Votos</th>
-                    <th className="text-right">Porcentaje</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {selectedVote.options.map((opt) => {
-                    const cnt = selectedVote.tallies?.[opt] || 0;
-                    const pct =
-                      selectedVote.totalVotesCast > 0
-                        ? Math.round((cnt / selectedVote.totalVotesCast) * 100)
-                        : 0;
-                    return (
-                      <tr key={opt}>
-                        <td className="font-semibold">{opt}</td>
-                        <td className="text-right font-mono-num">{cnt}</td>
-                        <td className="text-right font-mono-num">{pct}%</td>
+            {selectedVote.kind === 'eleccion_mesa_directiva' ? (
+              <BoardElectionResultsView
+                boardPositions={selectedVote.boardPositions}
+                boardTallies={selectedVote.boardTallies}
+                totalVotesCast={selectedVote.totalVotesCast}
+                voteMode={selectedVote.voteMode}
+                boardNominalBallots={selectedVote.boardNominalBallots}
+                isPublicView
+              />
+            ) : (
+              <>
+                <div className="cmj-table-wrap">
+                  <table className="cmj-table">
+                    <thead>
+                      <tr>
+                        <th>Opción</th>
+                        <th className="text-right">Votos</th>
+                        <th className="text-right">Porcentaje</th>
                       </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                    </thead>
+                    <tbody>
+                      {selectedVote.options.map((opt) => {
+                        const cnt = selectedVote.tallies?.[opt] || 0;
+                        const pct =
+                          selectedVote.totalVotesCast > 0
+                            ? Math.round((cnt / selectedVote.totalVotesCast) * 100)
+                            : 0;
+                        return (
+                          <tr key={opt}>
+                            <td className="font-semibold">{opt}</td>
+                            <td className="text-right font-mono-num">{cnt}</td>
+                            <td className="text-right font-mono-num">{pct}%</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
 
-            {selectedVote.voteMode === 'secreto' ? (
+                {selectedVote.voteMode === 'secreto' ? (
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-3 text-[11px] text-slate-600 dark:text-slate-300 flex items-center gap-2">
+                    <Lock className="h-4 w-4 text-amber-600 shrink-0" />
+                    <span>
+                      Votación secreta: la identidad y sentido individual del voto están protegidos por el reglamento interno.
+                    </span>
+                  </div>
+                ) : (
+                  selectedVote.nominalBallots &&
+                  Object.keys(selectedVote.nominalBallots).length > 0 && (
+                    <div className="space-y-2">
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                        Sentido nominal del voto ({Object.keys(selectedVote.nominalBallots).length})
+                      </h4>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                        {Object.entries(selectedVote.nominalBallots).map(([name, choice]) => (
+                          <div
+                            key={name}
+                            className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 dark:border-slate-800 px-3 py-2.5"
+                          >
+                            <span className="font-medium break-words">{name}</span>
+                            <span className="font-bold text-emerald-700 dark:text-emerald-400 shrink-0">
+                              {choice}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )
+                )}
+              </>
+            )}
+
+            {selectedVote.kind === 'eleccion_mesa_directiva' && selectedVote.voteMode === 'secreto' && (
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-3 text-[11px] text-slate-600 dark:text-slate-300 flex items-center gap-2">
                 <Lock className="h-4 w-4 text-amber-600 shrink-0" />
                 <span>
-                  Votación secreta: la identidad y sentido individual del voto están protegidos por el reglamento interno.
+                  Votación secreta: la identidad y sentido individual del tarjetón están protegidos por el reglamento interno.
                 </span>
               </div>
-            ) : (
-              selectedVote.nominalBallots &&
-              Object.keys(selectedVote.nominalBallots).length > 0 && (
-                <div className="space-y-2">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                    Sentido nominal del voto ({Object.keys(selectedVote.nominalBallots).length})
-                  </h4>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                    {Object.entries(selectedVote.nominalBallots).map(([name, choice]) => (
-                      <div
-                        key={name}
-                        className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 dark:border-slate-800 px-3 py-2.5"
-                      >
-                        <span className="font-medium break-words">{name}</span>
-                        <span className="font-bold text-emerald-700 dark:text-emerald-400 shrink-0">
-                          {choice}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )
             )}
 
             <ExportSignatureBlock

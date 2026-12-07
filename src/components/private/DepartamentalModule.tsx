@@ -616,14 +616,18 @@ export function DepartamentalModule({
     <div className="space-y-6">
       <div className="cmj-card p-6 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-1 min-w-0">
-            <h2 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2 leading-snug">
-              <Building2 className="h-5 w-5 text-purple-600 dark:text-purple-400 shrink-0" />
-              <span>Gestión e Interlocución Departamental · Tolima</span>
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Articulación con el Consejo Departamental de Juventud del Tolima (Ley 1622 de 2013 y Ley 1885 de 2018): propuestas, veeduría juvenil e informes de gestión.
-            </p>
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="h-10 w-10 rounded-2xl bg-gradient-to-br from-violet-500/15 to-indigo-500/10 border border-violet-500/20 text-violet-600 dark:text-violet-400 flex items-center justify-center shrink-0">
+              <Building2 className="h-5 w-5" />
+            </div>
+            <div className="space-y-0.5 min-w-0">
+              <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white leading-snug">
+                Gestión e Interlocución Departamental · Tolima
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+                Articulación con el Consejo Departamental de Juventud del Tolima (Ley 1622 de 2013 y Ley 1885 de 2018): propuestas, veeduría juvenil e informes de gestión.
+              </p>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">

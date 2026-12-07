@@ -40,23 +40,27 @@ import {
   computeVoteOutcomeServer,
   handleElectionClosure,
 } from '../services/roleTransitions.ts';
-import type {
-  AttendanceStatus,
-  CertificateEligibilityItem,
-  CertificateMetrics,
-  CertificateType,
-  IdeaComment,
-  IdeaStatus,
-  PortalAttachment,
-  RoleLabel,
-  VoteAttachment,
-  VoteAuditEntry,
-  VoteCandidate,
-  VotePublicVisibility,
-  VoteScope,
-  WorkPlanComment,
-  WorkPlanPriority,
-  WorkPlanSubtask,
+import {
+  type AttendanceStatus,
+  BOARD_ELECTION_ROLES,
+  type BoardElectionPosition,
+  type BoardPositionRole,
+  type CertificateEligibilityItem,
+  type CertificateMetrics,
+  type CertificateType,
+  type IdeaComment,
+  type IdeaStatus,
+  type PortalAttachment,
+  type RoleLabel,
+  type VoteAttachment,
+  type VoteAuditEntry,
+  type VoteCandidate,
+  type VoteKind,
+  type VotePublicVisibility,
+  type VoteScope,
+  type WorkPlanComment,
+  type WorkPlanPriority,
+  type WorkPlanSubtask,
 } from '../../types/cmj.ts';
 
 function computeVoteResultSummary(v: {
@@ -111,7 +115,7 @@ async function resolveActiveCandidates(rawCandidateUids: unknown[]): Promise<Vot
 
   const [activeUsers, pubRows] = await Promise.all([
     db
-      .select({ uid: users.uid, email: users.email, active: users.active })
+      .select({ uid: users.uid, email: users.email, active: users.active, roleLabel: users.roleLabel })
       .from(users)
       .where(and(inArray(users.uid, uniqueUids), eq(users.active, true))),
     db
@@ -126,7 +130,7 @@ async function resolveActiveCandidates(rawCandidateUids: unknown[]): Promise<Vot
   const baseCandidates: Array<{ uid: string; fullName: string; emailPrefix: string }> = [];
   for (const candUid of uniqueUids) {
     const u = userMap.get(candUid);
-    if (!u || !u.active) continue;
+    if (!u || !u.active || u.roleLabel === 'Administrador técnico') continue;
     const pub = pubMap.get(candUid);
     if (pub && !pub.active) continue;
     const rawName = (pub?.fullName || u.email.split('@')[0] || candUid).trim();
@@ -163,7 +167,9 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
         targetRole,
         targetCommissionId,
         candidateUids,
+        boardPositions: rawBoardPositions,
         allowSelfVote,
+        allowMultiRoleCandidate,
         commissionId,
         sessionId,
         voteMode,
@@ -177,13 +183,20 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
         deadline,
       } = req.body || {};
 
-      const resolvedKind = kind === 'eleccion_cargo' ? 'eleccion_cargo' : 'general';
+      const resolvedKind: VoteKind =
+        kind === 'eleccion_mesa_directiva'
+          ? 'eleccion_mesa_directiva'
+          : kind === 'eleccion_cargo'
+            ? 'eleccion_cargo'
+            : 'general';
       const resolvedScope: VoteScope =
-        resolvedKind === 'eleccion_cargo'
-          ? 'eleccion_cargo'
-          : voteScope === 'comision'
-            ? 'comision'
-            : 'plenaria';
+        resolvedKind === 'eleccion_mesa_directiva'
+          ? 'mesa_directiva'
+          : resolvedKind === 'eleccion_cargo'
+            ? 'eleccion_cargo'
+            : voteScope === 'comision'
+              ? 'comision'
+              : 'plenaria';
       const resolvedMode =
         voteMode === 'secreto' || voteMode === 'mano_alzada' ? voteMode : 'nominal';
       const resolvedMajority = ['simple', 'absoluta', 'dos_tercios', 'unanimidad'].includes(
@@ -215,9 +228,67 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
       let resolvedTargetRole = '';
       let resolvedTargetCommissionId = '';
       let resolvedCandidates: VoteCandidate[] = [];
+      let resolvedBoardPositions: BoardElectionPosition[] = [];
+      const boardTallies: Record<string, Record<string, number>> = {};
       let resolvedAllowSelfVote = true;
+      const resolvedAllowMultiRole = allowMultiRoleCandidate === true;
 
-      if (resolvedKind === 'eleccion_cargo') {
+      if (resolvedKind === 'eleccion_mesa_directiva') {
+        const inputPositions = Array.isArray(rawBoardPositions) ? rawBoardPositions : [];
+        const seenCandidateUids = new Map<string, BoardPositionRole>();
+        const unionCandidatesMap = new Map<string, VoteCandidate>();
+
+        for (const role of BOARD_ELECTION_ROLES) {
+          const entry = inputPositions.find(
+            (p: unknown) => p && typeof p === 'object' && (p as { role?: string }).role === role
+          ) as { candidateUids?: unknown[]; candidates?: Array<{ uid?: string }> } | undefined;
+
+          const rawUids = Array.isArray(entry?.candidateUids)
+            ? entry.candidateUids
+            : Array.isArray(entry?.candidates)
+              ? entry.candidates.map((c) => c?.uid || '')
+              : [];
+
+          const roleCandidates = await resolveActiveCandidates(rawUids);
+          if (roleCandidates.length < 1) {
+            res.status(400).json({
+              error: `Selecciona al menos un candidato activo para el cargo de ${role}.`,
+            });
+            return;
+          }
+
+          if (!resolvedAllowMultiRole) {
+            for (const cand of roleCandidates) {
+              const previousRole = seenCandidateUids.get(cand.uid);
+              if (previousRole) {
+                res.status(400).json({
+                  error: `${cand.fullName} está postulado(a) en ${previousRole} y ${role}. Activa la opción de postulación múltiple si deseas permitirlo.`,
+                });
+                return;
+              }
+              seenCandidateUids.set(cand.uid, role);
+            }
+          }
+
+          for (const cand of roleCandidates) {
+            unionCandidatesMap.set(cand.uid, cand);
+          }
+
+          resolvedBoardPositions.push({
+            role,
+            candidates: roleCandidates,
+          });
+          boardTallies[role] = {};
+          for (const cand of roleCandidates) {
+            boardTallies[role][cand.fullName] = 0;
+          }
+          boardTallies[role][BLANK_VOTE_OPTION] = 0;
+        }
+
+        resolvedCandidates = Array.from(unionCandidatesMap.values());
+        cleanOpts = ['Tarjetón Único Mesa Directiva'];
+        resolvedAllowSelfVote = allowSelfVote === true;
+      } else if (resolvedKind === 'eleccion_cargo') {
         if (!isElectiveRole(targetRole) || targetRole === 'Consejero') {
           res.status(400).json({
             error:
@@ -301,9 +372,11 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
         title: String(title).trim().slice(0, 180),
         description: String(
           description ||
-            (resolvedKind === 'eleccion_cargo'
-              ? `Elección democrática interna para el cargo de ${resolvedTargetRole}`
-              : 'Votación plenaria CMJ')
+            (resolvedKind === 'eleccion_mesa_directiva'
+              ? 'Elección simultánea de Mesa Directiva (Presidente, Vicepresidente y Secretario) en tarjetón único.'
+              : resolvedKind === 'eleccion_cargo'
+                ? `Elección democrática interna para el cargo de ${resolvedTargetRole}`
+                : 'Votación plenaria CMJ')
         )
           .trim()
           .slice(0, 1000),
@@ -312,7 +385,11 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
         targetRole: resolvedTargetRole,
         targetCommissionId: resolvedTargetCommissionId,
         candidates: resolvedCandidates,
+        boardPositions: resolvedBoardPositions,
+        boardTallies,
+        boardNominalBallots: {},
         allowSelfVote: resolvedAllowSelfVote,
+        allowMultiRoleCandidate: resolvedAllowMultiRole,
         winnerUid: '',
         winnerName: '',
         tiedCandidateUids: [],
@@ -346,9 +423,11 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
 
       await logServerAudit(
         req.authUser!,
-        resolvedKind === 'eleccion_cargo'
-          ? `Abrió elección de cargo (${resolvedTargetRole})`
-          : `Creó votación (${resolvedMode} · ${resolvedScope})`,
+        resolvedKind === 'eleccion_mesa_directiva'
+          ? 'Abrió elección de Mesa Directiva (tarjetón único)'
+          : resolvedKind === 'eleccion_cargo'
+            ? `Abrió elección de cargo (${resolvedTargetRole})`
+            : `Creó votación (${resolvedMode} · ${resolvedScope})`,
         'Votaciones',
         String(title).trim().slice(0, 180)
       );
@@ -364,6 +443,7 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
     try {
       const id = String(req.params.id);
       const option = String(req.body?.option || '');
+      const rawBoardSelections = req.body?.boardSelections;
       const me = req.authUser!;
 
       if (me.roleLabel === 'Administrador técnico') {
@@ -412,11 +492,102 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
             } as const;
           }
         }
-        if (!vote.options.includes(option)) {
-          return { status: 400, error: 'Opción no válida.' } as const;
-        }
         if (vote.voterUids.includes(me.uid)) {
           return { status: 400, error: 'Ya emitiste tu voto en esta moción.' } as const;
+        }
+
+        const nextVoterUids = [...vote.voterUids, me.uid];
+        const prevAudit = Array.isArray(vote.auditHistory) ? vote.auditHistory : [];
+
+        if (vote.kind === 'eleccion_mesa_directiva') {
+          if (!rawBoardSelections || typeof rawBoardSelections !== 'object') {
+            return {
+              status: 400,
+              error: 'Debes seleccionar una opción para cada cargo del tarjetón de Mesa Directiva.',
+            } as const;
+          }
+
+          const positions = Array.isArray(vote.boardPositions)
+            ? (vote.boardPositions as BoardElectionPosition[])
+            : [];
+          if (positions.length === 0) {
+            return {
+              status: 400,
+              error: 'El tarjetón de Mesa Directiva no tiene cargos configurados.',
+            } as const;
+          }
+
+          const selectionsObj = rawBoardSelections as Record<string, unknown>;
+          const normalizedSelections: Record<string, string> = {};
+          const nextBoardTallies: Record<string, Record<string, number>> = {
+            ...(vote.boardTallies || {}),
+          };
+
+          for (const pos of positions) {
+            const picked = String(selectionsObj[pos.role] || '').trim();
+            const validChoices = [
+              ...pos.candidates.map((c) => c.fullName),
+              BLANK_VOTE_OPTION,
+            ];
+            if (!picked || !validChoices.includes(picked)) {
+              return {
+                status: 400,
+                error: `Selecciona una candidatura válida o Voto en blanco para ${pos.role}.`,
+              } as const;
+            }
+            if (!vote.allowSelfVote) {
+              const selfCand = pos.candidates.find((c) => c.uid === me.uid);
+              if (selfCand && picked === selfCand.fullName) {
+                return {
+                  status: 403,
+                  error: `No está permitido votar por ti mismo(a) en el cargo de ${pos.role}.`,
+                } as const;
+              }
+            }
+            normalizedSelections[pos.role] = picked;
+            const roleMap = { ...(nextBoardTallies[pos.role] || {}) };
+            roleMap[picked] = (roleMap[picked] || 0) + 1;
+            nextBoardTallies[pos.role] = roleMap;
+          }
+
+          const nextBoardNominal =
+            vote.voteMode === 'secreto'
+              ? {}
+              : { ...(vote.boardNominalBallots || {}), [me.uid]: normalizedSelections };
+
+          const summary = `${nextVoterUids.length}/${vote.quorumRequired || 1} tarjetones registrados (escrutinio en curso)`;
+          const auditEntry: VoteAuditEntry = {
+            at: new Date().toISOString(),
+            actorUid: vote.voteMode === 'secreto' ? undefined : me.uid,
+            actorName:
+              vote.voteMode === 'secreto'
+                ? 'Consejero habilitado (voto secreto)'
+                : me.fullName,
+            action: 'Tarjetón de Mesa Directiva emitido',
+            details:
+              vote.voteMode === 'secreto'
+                ? 'Tarjetón secreto registrado'
+                : positions.map((p) => `${p.role}: ${normalizedSelections[p.role]}`).join(' · '),
+          };
+
+          await tx
+            .update(votes)
+            .set({
+              voterUids: nextVoterUids,
+              boardTallies: nextBoardTallies,
+              boardNominalBallots: nextBoardNominal,
+              nominalBallots: {},
+              resultSummary: summary,
+              auditHistory: [...prevAudit, auditEntry].slice(-80),
+              updatedAt: new Date(),
+            })
+            .where(eq(votes.id, id));
+
+          return { status: 200, ok: true, resultSummary: summary } as const;
+        }
+
+        if (!vote.options.includes(option)) {
+          return { status: 400, error: 'Opción no válida.' } as const;
         }
 
         // Restricción de autovoto en elecciones de cargo cuando allowSelfVote === false
@@ -433,7 +604,6 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
           }
         }
 
-        const nextVoterUids = [...vote.voterUids, me.uid];
         const nextTallies = { ...(vote.tallies || {}) };
         nextTallies[option] = (nextTallies[option] || 0) + 1;
         const nextNominal =
@@ -452,7 +622,6 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
                 majorityType: vote.majorityType,
               });
 
-        const prevAudit = Array.isArray(vote.auditHistory) ? vote.auditHistory : [];
         const auditEntry: VoteAuditEntry = {
           at: new Date().toISOString(),
           actorUid: vote.voteMode === 'secreto' ? undefined : me.uid,
@@ -608,7 +777,10 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
         return;
       }
 
-      if (existing.kind === 'eleccion_cargo' && body.status === 'abierta' && existing.status !== 'abierta') {
+      const isAnyElection =
+        existing.kind === 'eleccion_cargo' || existing.kind === 'eleccion_mesa_directiva';
+
+      if (isAnyElection && body.status === 'abierta' && existing.status !== 'abierta') {
         const [linkedTerm] = await db
           .select({ id: roleTerms.id })
           .from(roleTerms)
@@ -640,7 +812,10 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
       if (['nominal', 'secreto', 'mano_alzada'].includes(body.voteMode)) {
         if (existing.voterUids.length === 0) {
           patch.voteMode = body.voteMode;
-          if (body.voteMode === 'secreto') patch.nominalBallots = {};
+          if (body.voteMode === 'secreto') {
+            patch.nominalBallots = {};
+            patch.boardNominalBallots = {};
+          }
         }
       }
       if (typeof body.quorumRequired === 'number' || typeof body.quorumRequired === 'string') {
@@ -649,8 +824,8 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
       }
       if (typeof body.deadline === 'string') patch.deadline = body.deadline.slice(0, 40);
 
-      // En elecciones de cargo no se sobrescriben opciones arbitrariamente después de creada
-      if (existing.kind !== 'eleccion_cargo' && Array.isArray(body.options) && existing.voterUids.length === 0) {
+      // En elecciones no se sobrescriben opciones arbitrariamente después de creada
+      if (!isAnyElection && Array.isArray(body.options) && existing.voterUids.length === 0) {
         const cleanOpts = body.options
           .map((o: unknown) => String(o).trim())
           .filter(Boolean)
@@ -678,6 +853,9 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
         patch.winnerName = outcome.winnerName;
         patch.tiedCandidateUids = outcome.tiedCandidateUids;
         patch.resultSummary = outcome.resultSummary;
+        if (outcome.boardPositions) {
+          patch.boardPositions = outcome.boardPositions;
+        }
         patch.auditHistory = [
           ...prevAudit,
           {
@@ -692,11 +870,10 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
         await db.update(votes).set(patch).where(eq(votes.id, id));
 
         let createdTermId: string | null = null;
-        if (existing.kind === 'eleccion_cargo') {
-          if (outcome.status === 'cerrada') {
-            const closureRes = await handleElectionClosure(id, outcome, me.uid);
-            createdTermId = closureRes.createdTermId;
-          } else {
+        if (isAnyElection) {
+          const closureRes = await handleElectionClosure(id, outcome, me.uid);
+          createdTermId = closureRes.createdTermId;
+          if (outcome.status === 'empate' || outcome.status === 'sin_resultado') {
             const leaders = await db
               .select({ uid: users.uid })
               .from(users)
@@ -724,9 +901,11 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
 
         await logServerAudit(
           me,
-          existing.kind === 'eleccion_cargo'
-            ? `Cerró elección de cargo (${outcome.status})`
-            : 'Cerró votación plenaria',
+          existing.kind === 'eleccion_mesa_directiva'
+            ? `Cerró elección de Mesa Directiva (${outcome.status})`
+            : existing.kind === 'eleccion_cargo'
+              ? `Cerró elección de cargo (${outcome.status})`
+              : 'Cerró votación plenaria',
           'Votaciones',
           `${candidateSnapshot.title} · ${outcome.resultSummary}`.slice(0, 180)
         );
@@ -737,6 +916,7 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
           winnerUid: outcome.winnerUid,
           winnerName: outcome.winnerName,
           tiedCandidateUids: outcome.tiedCandidateUids,
+          boardPositions: outcome.boardPositions,
           resultSummary: outcome.resultSummary,
           createdTermId,
         });
@@ -766,7 +946,7 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
         ].slice(-80);
       }
 
-      if (existing.kind !== 'eleccion_cargo') {
+      if (!isAnyElection) {
         patch.resultSummary = computeVoteResultSummary({
           options: (patch.options as string[]) || existing.options,
           tallies: (patch.tallies as Record<string, number>) || existing.tallies,
@@ -807,14 +987,17 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
           return;
         }
 
-        const rawVis = String(req.body?.visibility || 'oculto') as VotePublicVisibility;
+        const rawVis = String(
+          req.body?.visibility ?? req.body?.publicVisibility ?? 'oculto'
+        ) as VotePublicVisibility;
         if (!['oculto', 'publicado', 'programado'].includes(rawVis)) {
           res.status(400).json({ error: 'Modo de visibilidad inválido (oculto, publicado, programado).' });
           return;
         }
 
+        const rawPublishAtRaw = req.body?.publishAt ?? req.body?.publicPublishAt;
         const rawPublishAt =
-          typeof req.body?.publishAt === 'string' ? req.body.publishAt.trim().slice(0, 48) : '';
+          typeof rawPublishAtRaw === 'string' ? rawPublishAtRaw.trim().slice(0, 48) : '';
         if (rawVis === 'programado') {
           const ms = rawPublishAt ? Date.parse(rawPublishAt) : NaN;
           if (Number.isNaN(ms)) {

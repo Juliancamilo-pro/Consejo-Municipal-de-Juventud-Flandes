@@ -158,6 +158,7 @@ function PortalOrchestrator() {
   const [viewMode, setViewMode] = useState<'public' | 'private'>('public');
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalTab, setAuthModalTab] = useState<'login' | 'change_password'>('login');
+  const [externalCitizenAuthTrigger, setExternalCitizenAuthTrigger] = useState(0);
 
   const [authUser, setAuthUser] = useState<SessionUser | null>(null);
   const [authReady, setAuthReady] = useState(false);
@@ -740,6 +741,7 @@ function PortalOrchestrator() {
               setAuthModalTab('login');
               setAuthModalOpen(true);
             }}
+            externalCitizenAuthTrigger={externalCitizenAuthTrigger}
             onCitizenAuthChange={() => void loadPublicState()}
             onEnterPrivatePortal={() => setViewMode('private')}
           />
@@ -753,6 +755,7 @@ function PortalOrchestrator() {
               currentUser={authUser}
               commissions={commissions}
               onClose={() => setAuthModalOpen(false)}
+              onSwitchToCitizen={() => setExternalCitizenAuthTrigger((n) => n + 1)}
               onAuthenticated={(user) => {
                 setAuthUser(user);
                 setViewMode('private');

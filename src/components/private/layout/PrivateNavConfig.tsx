@@ -39,12 +39,12 @@ export interface NavGroupDef {
 export const NAV_GROUPS: NavGroupDef[] = [
   {
     id: 'general',
-    label: 'Gestión',
+    label: 'Inicio y Comunicación',
     items: [
       {
         id: 'resumen',
         label: 'Mi Tablero',
-        shortLabel: 'Tablero',
+        shortLabel: 'Inicio',
         icon: <LayoutDashboard className="h-4 w-4" />,
       },
       {
@@ -69,7 +69,7 @@ export const NAV_GROUPS: NavGroupDef[] = [
   },
   {
     id: 'plenaria',
-    label: 'Sesiones y Actas',
+    label: 'Sesiones y Decisiones',
     items: [
       {
         id: 'sesiones',
@@ -93,7 +93,7 @@ export const NAV_GROUPS: NavGroupDef[] = [
   },
   {
     id: 'participacion',
-    label: 'Participación',
+    label: 'Participación Juvenil',
     items: [
       {
         id: 'buzon',
@@ -123,7 +123,7 @@ export const NAV_GROUPS: NavGroupDef[] = [
   },
   {
     id: 'documentos',
-    label: 'Documentos y Planillas',
+    label: 'Documentos',
     items: [
       {
         id: 'documentos',

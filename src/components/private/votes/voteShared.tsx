@@ -50,6 +50,7 @@ export const VOTE_SCOPE_LABELS: Record<VoteScope, string> = {
   plenaria: 'Plenaria CMJ',
   comision: 'Comisión',
   eleccion_cargo: 'Elección de cargo',
+  mesa_directiva: 'Mesa Directiva (Tarjetón)',
 };
 
 export function VoteDonutChart({

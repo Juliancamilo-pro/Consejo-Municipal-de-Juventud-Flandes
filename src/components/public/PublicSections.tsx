@@ -160,7 +160,13 @@ export function HeroBannerSection({
   commissionsCount,
   publishedCount,
   openCallsCount,
-  themeGradient,
+  themeGradient: _themeGradient,
+  isAuthenticated = false,
+  hasCitizenAccount = false,
+  onOpenAuth,
+  onOpenCitizenAuth,
+  onOpenCitizenWorkspace,
+  onEnterPrivatePortal,
   onNavigate,
 }: {
   settings: PortalSettings;
@@ -169,6 +175,12 @@ export function HeroBannerSection({
   publishedCount: number;
   openCallsCount: number;
   themeGradient: string;
+  isAuthenticated?: boolean;
+  hasCitizenAccount?: boolean;
+  onOpenAuth?: () => void;
+  onOpenCitizenAuth?: (mode: 'login' | 'register') => void;
+  onOpenCitizenWorkspace?: () => void;
+  onEnterPrivatePortal?: () => void;
   onNavigate: (sec: PublicSection) => void;
 }) {
   const { resolvedTheme } = usePortalTheme();
@@ -178,7 +190,7 @@ export function HeroBannerSection({
     <section
       id="inicio"
       style={isSpecialTheme ? { backgroundColor: 'var(--cmj-hero-bg)' } : undefined}
-      className="relative pt-8 pb-14 sm:pt-12 sm:pb-18 overflow-hidden transition-colors duration-200"
+      className="relative pt-8 pb-16 sm:pt-12 sm:pb-20 overflow-hidden transition-colors duration-200"
     >
       <TolimaLandscapeBackdrop />
       <ThemeSvgPattern
@@ -186,8 +198,8 @@ export function HeroBannerSection({
         className="text-[var(--cmj-accent)] opacity-60"
       />
 
-      <div className="relative z-10 mx-auto max-w-[1360px] px-4 sm:px-6 lg:px-8 space-y-8">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch">
+      <div className="relative z-10 mx-auto max-w-[1360px] px-4 sm:px-6 lg:px-8 space-y-10">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-stretch">
           <div className="lg:col-span-6 flex flex-col justify-center space-y-5">
             <div className="inline-flex flex-wrap items-center gap-2 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
               <span className="inline-flex h-2 w-5 rounded-full cmj-tricolor-hairline" aria-hidden="true" />
@@ -206,7 +218,7 @@ export function HeroBannerSection({
               </p>
             )}
 
-            <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-slate-900 dark:text-white leading-[1.08] text-balance">
+            <h1 className="font-display text-[clamp(2.1rem,4vw,3.35rem)] font-extrabold tracking-tight text-slate-900 dark:text-white leading-[1.06] text-balance">
               {settings.heroTitle}
             </h1>
 
@@ -217,31 +229,65 @@ export function HeroBannerSection({
             <div className="flex flex-wrap items-center gap-3 pt-1">
               <button
                 type="button"
-                onClick={() => onNavigate('documentos')}
-                className="min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-[var(--cmj-accent)] px-5 py-2.5 text-sm font-semibold text-[var(--cmj-accent-contrast)] hover:bg-[var(--cmj-accent-strong)] shadow-xs transition-all duration-150 cursor-pointer whitespace-nowrap shrink-0"
+                onClick={() => onNavigate('convocatorias')}
+                className="cmj-btn-primary whitespace-nowrap shrink-0"
               >
-                Explorar Actas Oficiales
+                Participar ahora
                 <ArrowUpRight className="h-4 w-4" />
               </button>
+
+              {!hasCitizenAccount && !isAuthenticated && onOpenCitizenAuth && (
+                <button
+                  type="button"
+                  onClick={() => onOpenCitizenAuth('register')}
+                  className="cmj-btn-secondary whitespace-nowrap shrink-0"
+                >
+                  Registrarme
+                </button>
+              )}
+
+              {hasCitizenAccount && onOpenCitizenWorkspace && (
+                <button
+                  type="button"
+                  onClick={onOpenCitizenWorkspace}
+                  className="cmj-btn-secondary whitespace-nowrap shrink-0"
+                >
+                  Mi Canal Ciudadano
+                </button>
+              )}
+
+              {isAuthenticated && onEnterPrivatePortal ? (
+                <button
+                  type="button"
+                  onClick={onEnterPrivatePortal}
+                  className="cmj-btn-secondary whitespace-nowrap shrink-0"
+                >
+                  Ir al Portal Privado
+                </button>
+              ) : (
+                onOpenAuth && (
+                  <button
+                    type="button"
+                    onClick={onOpenAuth}
+                    className="min-h-[44px] inline-flex items-center gap-1.5 px-2.5 py-2 text-sm font-semibold text-emerald-800 dark:text-emerald-300 hover:underline transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    Ingresar (Consejeros)
+                  </button>
+                )
+              )}
+
               <button
                 type="button"
-                onClick={() => onNavigate('consejeros')}
-                className="min-h-[44px] inline-flex items-center gap-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 px-4 py-2.5 text-sm font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0"
+                onClick={() => onNavigate('documentos')}
+                className="min-h-[44px] inline-flex items-center gap-1.5 px-2 py-2 text-sm font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0"
               >
-                Conocer a los consejeros
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('convocatorias')}
-                className="min-h-[44px] inline-flex items-center gap-1.5 px-2 py-2 text-sm font-semibold text-emerald-800 dark:text-emerald-300 hover:underline transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0"
-              >
-                Participar y opinar
+                Actas públicas
               </button>
             </div>
           </div>
 
           <ParallaxHero className="lg:col-span-6 flex">
-            <div className="relative w-full rounded-3xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 min-h-[290px] lg:h-full shadow-lg flex flex-col">
+            <div className="relative w-full rounded-3xl overflow-hidden border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 min-h-[300px] lg:h-full shadow-xl flex flex-col">
               {settings.heroImageUrl ? (
                 <>
                   <img
@@ -306,37 +352,57 @@ export function HeroBannerSection({
 
         {/* Fila horizontal de indicadores calculados desde datos reales */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 pt-2">
-          <div className="rounded-2xl bg-white/95 dark:bg-slate-900/95 border border-slate-200/90 dark:border-slate-800 border-t-2 border-t-emerald-700 p-4 shadow-xs text-center">
-            <p className="font-mono-num text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums">
-              <AnimatedCounter value={councilorsCount} />
-            </p>
-            <p className="text-xs font-medium text-slate-600 dark:text-slate-400 mt-1">
-              Consejeros activos
-            </p>
+          <div className="cmj-glass-card rounded-2xl p-4 sm:p-5 flex items-center gap-3.5 transition-transform duration-200 hover:-translate-y-0.5">
+            <div className="h-11 w-11 rounded-2xl bg-emerald-500/12 dark:bg-emerald-400/15 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
+              <Users className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="font-mono-num text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums leading-none">
+                <AnimatedCounter value={councilorsCount} />
+              </p>
+              <p className="text-xs font-semibold text-slate-600 dark:text-slate-400 mt-1 truncate">
+                Consejeros activos
+              </p>
+            </div>
           </div>
-          <div className="rounded-2xl bg-white/95 dark:bg-slate-900/95 border border-slate-200/90 dark:border-slate-800 border-t-2 border-t-amber-600 p-4 shadow-xs text-center">
-            <p className="font-mono-num text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums">
-              <AnimatedCounter value={commissionsCount} />
-            </p>
-            <p className="text-xs font-medium text-slate-600 dark:text-slate-400 mt-1">
-              Comisiones de trabajo
-            </p>
+          <div className="cmj-glass-card rounded-2xl p-4 sm:p-5 flex items-center gap-3.5 transition-transform duration-200 hover:-translate-y-0.5">
+            <div className="h-11 w-11 rounded-2xl bg-amber-500/12 dark:bg-amber-400/15 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
+              <Layers className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="font-mono-num text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums leading-none">
+                <AnimatedCounter value={commissionsCount} />
+              </p>
+              <p className="text-xs font-semibold text-slate-600 dark:text-slate-400 mt-1 truncate">
+                Comisiones de trabajo
+              </p>
+            </div>
           </div>
-          <div className="rounded-2xl bg-white/95 dark:bg-slate-900/95 border border-slate-200/90 dark:border-slate-800 border-t-2 border-t-blue-700 p-4 shadow-xs text-center">
-            <p className="font-mono-num text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums">
-              <AnimatedCounter value={publishedCount} />
-            </p>
-            <p className="text-xs font-medium text-slate-600 dark:text-slate-400 mt-1">
-              Publicaciones y actas
-            </p>
+          <div className="cmj-glass-card rounded-2xl p-4 sm:p-5 flex items-center gap-3.5 transition-transform duration-200 hover:-translate-y-0.5">
+            <div className="h-11 w-11 rounded-2xl bg-cyan-500/12 dark:bg-cyan-400/15 text-cyan-700 dark:text-cyan-300 flex items-center justify-center shrink-0">
+              <FileText className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="font-mono-num text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums leading-none">
+                <AnimatedCounter value={publishedCount} />
+              </p>
+              <p className="text-xs font-semibold text-slate-600 dark:text-slate-400 mt-1 truncate">
+                Publicaciones y actas
+              </p>
+            </div>
           </div>
-          <div className="rounded-2xl bg-white/95 dark:bg-slate-900/95 border border-slate-200/90 dark:border-slate-800 border-t-2 border-t-rose-700 p-4 shadow-xs text-center">
-            <p className="font-mono-num text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums">
-              <AnimatedCounter value={openCallsCount} />
-            </p>
-            <p className="text-xs font-medium text-slate-600 dark:text-slate-400 mt-1">
-              Consultas abiertas
-            </p>
+          <div className="cmj-glass-card rounded-2xl p-4 sm:p-5 flex items-center gap-3.5 transition-transform duration-200 hover:-translate-y-0.5">
+            <div className="h-11 w-11 rounded-2xl bg-violet-500/12 dark:bg-violet-400/15 text-violet-700 dark:text-violet-300 flex items-center justify-center shrink-0">
+              <Megaphone className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="font-mono-num text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums leading-none">
+                <AnimatedCounter value={openCallsCount} />
+              </p>
+              <p className="text-xs font-semibold text-slate-600 dark:text-slate-400 mt-1 truncate">
+                Consultas abiertas
+              </p>
+            </div>
           </div>
         </div>
       </div>
@@ -513,7 +579,7 @@ export function IdentityAndDirectorySection({
               <span className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
                 Identidad Institucional
               </span>
-              <h2 className="mt-1.5 text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white text-balance">
+              <h2 className="font-display mt-1.5 text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white text-balance">
                 ¿Qué es el CMJ Flandes?
               </h2>
             </div>
@@ -523,29 +589,29 @@ export function IdentityAndDirectorySection({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-            <div className="rounded-3xl border border-slate-200 dark:border-slate-800 border-t-4 border-t-emerald-600 bg-white dark:bg-slate-900 p-6 shadow-xs">
-              <div className="h-10 w-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 flex items-center justify-center mb-4">
+            <div className="cmj-card rounded-3xl p-6 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
+              <div className="h-11 w-11 rounded-2xl bg-emerald-500/12 dark:bg-emerald-400/15 text-emerald-700 dark:text-emerald-300 flex items-center justify-center mb-4">
                 <Compass className="h-5 w-5" />
               </div>
-              <h3 className="text-base font-bold text-slate-900 dark:text-white">Misión</h3>
+              <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">Misión</h3>
               <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
                 {settings.missionText}
               </p>
             </div>
-            <div className="rounded-3xl border border-slate-200 dark:border-slate-800 border-t-4 border-t-blue-600 bg-white dark:bg-slate-900 p-6 shadow-xs">
-              <div className="h-10 w-10 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-cyan-400 flex items-center justify-center mb-4">
+            <div className="cmj-card rounded-3xl p-6 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
+              <div className="h-11 w-11 rounded-2xl bg-cyan-500/12 dark:bg-cyan-400/15 text-cyan-700 dark:text-cyan-300 flex items-center justify-center mb-4">
                 <Award className="h-5 w-5" />
               </div>
-              <h3 className="text-base font-bold text-slate-900 dark:text-white">Visión</h3>
+              <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">Visión</h3>
               <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
                 {settings.visionText}
               </p>
             </div>
-            <div className="rounded-3xl border border-slate-200 dark:border-slate-800 border-t-4 border-t-amber-500 bg-white dark:bg-slate-900 p-6 shadow-xs">
-              <div className="h-10 w-10 rounded-xl bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center mb-4">
+            <div className="cmj-card rounded-3xl p-6 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
+              <div className="h-11 w-11 rounded-2xl bg-amber-500/12 dark:bg-amber-400/15 text-amber-700 dark:text-amber-300 flex items-center justify-center mb-4">
                 <Shield className="h-5 w-5" />
               </div>
-              <h3 className="text-base font-bold text-slate-900 dark:text-white">Marco Legal</h3>
+              <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">Marco Legal</h3>
               <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
                 Estatuto de Ciudadanía Juvenil (Ley 1622 de 2013 y Ley 1885 de 2018): interlocución directa ante la Alcaldía y el Concejo Municipal.
               </p>
@@ -605,7 +671,7 @@ export function IdentityAndDirectorySection({
               <span className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
                 Mesa Directiva y Plenaria
               </span>
-              <h2 className="mt-1.5 text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white text-balance">
+              <h2 className="font-display mt-1.5 text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white text-balance">
                 Directorio de Consejeros de Juventud
               </h2>
               <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">
@@ -835,7 +901,7 @@ export function IdentityAndDirectorySection({
             <span className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
               Estructura Operativa
             </span>
-            <h2 className="mt-1.5 text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white text-balance">
+            <h2 className="font-display mt-1.5 text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white text-balance">
               Las 5 Comisiones del CMJ Flandes
             </h2>
             <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">

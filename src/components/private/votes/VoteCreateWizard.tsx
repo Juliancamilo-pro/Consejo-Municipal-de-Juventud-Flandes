@@ -19,17 +19,19 @@ import {
   bogotaLocalInputToUtcIso,
   requiresCommissionForRole,
 } from '../../../lib/roleTerms';
-import type {
-  Commission,
-  CouncilSession,
-  ElectiveRoleLabel,
-  MajorityType,
-  PublicCouncilor,
-  RoleLabel,
-  VoteAttachment,
-  VoteKind,
-  VoteMode,
-  VoteScope,
+import {
+  BOARD_ELECTION_ROLES,
+  type BoardPositionRole,
+  type Commission,
+  type CouncilSession,
+  type ElectiveRoleLabel,
+  type MajorityType,
+  type PublicCouncilor,
+  type RoleLabel,
+  type VoteAttachment,
+  type VoteKind,
+  type VoteMode,
+  type VoteScope,
 } from '../../../types/cmj';
 import { MediaUploader, type UploadedFileInfo } from '../../MediaUploader';
 import { AvatarBadge } from '../../public/AvatarBadge';
@@ -95,11 +97,26 @@ export function VoteCreateWizard({
   // Paso 3
   const [optionsText, setOptionsText] = useState('A favor\nEn contra\nAbstención\nEn blanco');
   const [selectedCandidateUids, setSelectedCandidateUids] = useState<string[]>([]);
+  const [boardCandidateUids, setBoardCandidateUids] = useState<Record<BoardPositionRole, string[]>>({
+    Presidente: [],
+    Vicepresidente: [],
+    Secretario: [],
+  });
+  const [allowMultiRoleCandidate, setAllowMultiRoleCandidate] = useState(false);
   const [opensAt, setOpensAt] = useState('');
   const [closesAt, setClosesAt] = useState('');
 
   const isElection = voteScope === 'eleccion_cargo';
-  const voteKind: VoteKind = isElection ? 'eleccion_cargo' : 'general';
+  const isBoardElection = voteScope === 'mesa_directiva';
+  const voteKind: VoteKind = isBoardElection
+    ? 'eleccion_mesa_directiva'
+    : isElection
+      ? 'eleccion_cargo'
+      : 'general';
+
+  const eligibleCandidateCouncilors = activeCouncilors.filter(
+    (c) => c.roleLabel !== 'Administrador técnico'
+  );
 
   const linkedSessionObj = sessions.find((s) => s.id === sessionId);
   const linkedSessionPresent = linkedSessionObj
@@ -162,18 +179,45 @@ export function VoteCreateWizard({
     return true;
   };
 
+  const handleToggleBoardCandidate = (role: BoardPositionRole, candUid: string, checked: boolean) => {
+    setBoardCandidateUids((prev) => {
+      const next = { ...prev };
+      if (checked) {
+        if (!allowMultiRoleCandidate) {
+          for (const r of BOARD_ELECTION_ROLES) {
+            if (r !== role) {
+              next[r] = next[r].filter((id) => id !== candUid);
+            }
+          }
+        }
+        next[role] = next[role].includes(candUid) ? next[role] : [...next[role], candUid];
+      } else {
+        next[role] = next[role].filter((id) => id !== candUid);
+      }
+      return next;
+    });
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!validateStep(1) || !validateStep(2)) return;
 
-    const opts = isElection
-      ? []
-      : optionsText
-          .split('\n')
-          .map((s) => s.trim())
-          .filter(Boolean);
+    const opts =
+      isElection || isBoardElection
+        ? []
+        : optionsText
+            .split('\n')
+            .map((s) => s.trim())
+            .filter(Boolean);
 
-    if (isElection) {
+    if (isBoardElection) {
+      for (const role of BOARD_ELECTION_ROLES) {
+        if ((boardCandidateUids[role] || []).length < 1) {
+          showToast(`Selecciona al menos 1 candidato para el cargo de ${role}`, 'error');
+          return;
+        }
+      }
+    } else if (isElection) {
       if (selectedCandidateUids.length < 1) {
         showToast('Selecciona al menos 1 candidato activo para la elección', 'error');
         return;
@@ -194,11 +238,13 @@ export function VoteCreateWizard({
           title: voteTitle.trim(),
           description:
             voteDesc.trim() ||
-            (isElection
-              ? `Elección democrática para el cargo de ${targetRole}`
-              : voteScope === 'comision'
-              ? 'Votación interna de comisión CMJ Flandes'
-              : 'Votación oficial de plenaria CMJ Flandes'),
+            (isBoardElection
+              ? 'Elección simultánea de Mesa Directiva (Presidente, Vicepresidente y Secretario) en tarjetón único.'
+              : isElection
+                ? `Elección democrática para el cargo de ${targetRole}`
+                : voteScope === 'comision'
+                  ? 'Votación interna de comisión CMJ Flandes'
+                  : 'Votación oficial de plenaria CMJ Flandes'),
           kind: voteKind,
           voteScope,
           commissionId:
@@ -209,7 +255,14 @@ export function VoteCreateWizard({
           targetCommissionId:
             isElection && requiresCommissionForRole(targetRole) ? commissionId : '',
           candidateUids: isElection ? selectedCandidateUids : undefined,
-          allowSelfVote: isElection ? allowSelfVote : true,
+          boardPositions: isBoardElection
+            ? BOARD_ELECTION_ROLES.map((role) => ({
+                role,
+                candidateUids: boardCandidateUids[role] || [],
+              }))
+            : undefined,
+          allowSelfVote: isElection || isBoardElection ? allowSelfVote : true,
+          allowMultiRoleCandidate: isBoardElection ? allowMultiRoleCandidate : false,
           eligibleRoles,
           attachments,
           sessionId,
@@ -226,9 +279,11 @@ export function VoteCreateWizard({
         uid,
         actorName,
         actorRoleLabel,
-        action: isElection
-          ? `Abrió elección de cargo (${targetRole} · ${MODE_LABELS[voteMode]})`
-          : `Abrió votación (${voteScope} · ${MODE_LABELS[voteMode]})`,
+        action: isBoardElection
+          ? `Abrió elección de Mesa Directiva (${MODE_LABELS[voteMode]})`
+          : isElection
+            ? `Abrió elección de cargo (${targetRole} · ${MODE_LABELS[voteMode]})`
+            : `Abrió votación (${voteScope} · ${MODE_LABELS[voteMode]})`,
         module: 'Votaciones',
         targetTitle: voteTitle.trim(),
       });
@@ -290,12 +345,13 @@ export function VoteCreateWizard({
             <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
               Alcance de la votación *
             </label>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
               {(
                 [
                   { id: 'plenaria' as VoteScope, title: 'Plenaria CMJ', desc: 'Mociones y acuerdos generales' },
                   { id: 'comision' as VoteScope, title: 'De Comisión', desc: 'Acuerdos de una comisión temática' },
-                  { id: 'eleccion_cargo' as VoteScope, title: 'Elección de Cargo', desc: 'Mesa Directiva, Dept. o Coordinación' },
+                  { id: 'eleccion_cargo' as VoteScope, title: 'Elección de Cargo', desc: 'Cargo individual o coordinación' },
+                  { id: 'mesa_directiva' as VoteScope, title: 'Mesa Directiva (Tarjetón)', desc: 'Presidente, Vicepres. y Sec. a la vez' },
                 ] as const
               ).map((item) => (
                 <button
@@ -303,18 +359,22 @@ export function VoteCreateWizard({
                   type="button"
                   onClick={() => {
                     setVoteScope(item.id);
-                    if (item.id === 'eleccion_cargo' && !voteTitle.trim()) {
+                    if (item.id === 'mesa_directiva' && (!voteTitle.trim() || voteTitle.startsWith('Elección '))) {
+                      setVoteTitle('Elección de Mesa Directiva CMJ');
+                    } else if (item.id === 'eleccion_cargo' && !voteTitle.trim()) {
                       setVoteTitle(`Elección de ${targetRole}`);
                     }
                   }}
-                  className={`min-h-[64px] rounded-xl border p-3 text-left transition-all cursor-pointer ${
+                  className={`min-h-[68px] rounded-xl border p-3 text-left transition-all cursor-pointer ${
                     voteScope === item.id
                       ? 'border-emerald-600 bg-white dark:bg-slate-900 ring-2 ring-emerald-500/20'
                       : 'border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/50'
                   }`}
                 >
                   <p className="text-xs font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
-                    {item.id === 'eleccion_cargo' && <Award className="h-3.5 w-3.5 text-emerald-600" />}
+                    {(item.id === 'eleccion_cargo' || item.id === 'mesa_directiva') && (
+                      <Award className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                    )}
                     {item.title}
                   </p>
                   <p className="text-[11px] text-slate-500 mt-0.5">{item.desc}</p>
@@ -322,6 +382,23 @@ export function VoteCreateWizard({
               ))}
             </div>
           </div>
+
+          {isBoardElection && (
+            <div className="rounded-xl border border-emerald-200/70 dark:border-emerald-900/50 bg-white/80 dark:bg-slate-900/70 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <p className="text-xs text-slate-600 dark:text-slate-300">
+                Cada consejero elegirá en un único tarjetón a <strong>Presidente</strong>, <strong>Vicepresidente</strong> y <strong>Secretario</strong>.
+              </p>
+              <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer shrink-0">
+                <input
+                  type="checkbox"
+                  checked={!allowSelfVote}
+                  onChange={(e) => setAllowSelfVote(!e.target.checked)}
+                  className="h-4 w-4 accent-emerald-600"
+                />
+                <span>Impedir autovoto</span>
+              </label>
+            </div>
+          )}
 
           {isElection && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl border border-emerald-200/70 dark:border-emerald-900/50 bg-white/80 dark:bg-slate-900/70 p-3">
@@ -563,7 +640,92 @@ export function VoteCreateWizard({
       {/* PASO 3 */}
       {step === 3 && (
         <div className="space-y-3.5">
-          {isElection ? (
+          {isBoardElection ? (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                  Postulaciones por cargo (+ {BLANK_VOTE_OPTION} automático en cada uno)
+                </span>
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={allowMultiRoleCandidate}
+                    onChange={(e) => setAllowMultiRoleCandidate(e.target.checked)}
+                    className="h-3.5 w-3.5 accent-emerald-600"
+                  />
+                  <span>Permitir postulación en más de un cargo</span>
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+                {BOARD_ELECTION_ROLES.map((role) => {
+                  const selectedForRole = boardCandidateUids[role] || [];
+                  return (
+                    <div
+                      key={role}
+                      className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
+                          <Award className="h-3.5 w-3.5 text-emerald-600" />
+                          {role}
+                        </span>
+                        <span className="text-[11px] font-mono-num font-bold text-emerald-700 dark:text-emerald-400">
+                          {selectedForRole.length} cand.
+                        </span>
+                      </div>
+
+                      <div className="max-h-52 overflow-y-auto space-y-1 pr-1">
+                        {eligibleCandidateCouncilors.map((c) => {
+                          const checked = selectedForRole.includes(c.uid);
+                          const otherRole = !checked
+                            ? BOARD_ELECTION_ROLES.find(
+                                (r) => r !== role && (boardCandidateUids[r] || []).includes(c.uid)
+                              )
+                            : undefined;
+                          const lockedByOther = Boolean(otherRole && !allowMultiRoleCandidate);
+                          return (
+                            <label
+                              key={`${role}-${c.uid}`}
+                              className={`flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs transition-colors ${
+                                checked
+                                  ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-200 font-semibold cursor-pointer'
+                                  : lockedByOther
+                                    ? 'opacity-50 cursor-not-allowed text-slate-400'
+                                    : 'hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-700 dark:text-slate-300 cursor-pointer'
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                disabled={lockedByOther}
+                                onChange={(e) =>
+                                  handleToggleBoardCandidate(role, c.uid, e.target.checked)
+                                }
+                                className="h-3.5 w-3.5 accent-emerald-600 shrink-0"
+                              />
+                              <AvatarBadge
+                                name={c.fullName}
+                                photoUrl={c.photoUrl}
+                                thumbUrl={c.photoThumbUrl}
+                                size="xs"
+                              />
+                              <span className="truncate flex-1">{c.fullName}</span>
+                              {otherRole && (
+                                <span className="text-[10px] text-amber-600 dark:text-amber-400 shrink-0">
+                                  En {otherRole}
+                                </span>
+                              )}
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ) : isElection ? (
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-slate-700 dark:text-slate-200">
@@ -572,7 +734,7 @@ export function VoteCreateWizard({
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => setSelectedCandidateUids(activeCouncilors.map((c) => c.uid))}
+                    onClick={() => setSelectedCandidateUids(eligibleCandidateCouncilors.map((c) => c.uid))}
                     className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
                   >
                     Seleccionar todos
@@ -587,7 +749,7 @@ export function VoteCreateWizard({
                 </div>
               </div>
               <div className="max-h-48 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2 space-y-1">
-                {activeCouncilors.map((c) => {
+                {eligibleCandidateCouncilors.map((c) => {
                   const checked = selectedCandidateUids.includes(c.uid);
                   return (
                     <label

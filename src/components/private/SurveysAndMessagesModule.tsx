@@ -293,10 +293,10 @@ export function SurveysAndMessagesModule({
       <div className="cmj-card p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
-            <h2 className="text-xl font-bold text-slate-900 dark:text-white">
+            <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
               Encuestas, Avisos Internos y Buzón Ciudadano
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
               Consultas públicas e internas con recordatorios, comunicados oficiales con confirmación de lectura y atención ciudadana.
             </p>
           </div>

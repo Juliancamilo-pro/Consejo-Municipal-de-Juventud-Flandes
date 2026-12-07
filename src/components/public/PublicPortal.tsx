@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  BookOpenCheck,
   Eye,
+  Home,
   LayoutDashboard,
   Lock,
   MapPin,
@@ -10,6 +12,8 @@ import {
   Sparkles,
   Sun,
   UserCheck,
+  Users,
+  Vote,
   X,
 } from 'lucide-react';
 import { citizenApiRequest } from '../../lib/citizenApiClient';
@@ -93,6 +97,7 @@ export function PublicPortal({
   onOpenAuth,
   onCitizenAuthChange,
   onEnterPrivatePortal,
+  externalCitizenAuthTrigger = 0,
 }: {
   settings: PortalSettings;
   commissions: Commission[];
@@ -119,6 +124,7 @@ export function PublicPortal({
   onOpenAuth: () => void;
   onCitizenAuthChange?: () => void;
   onEnterPrivatePortal: () => void;
+  externalCitizenAuthTrigger?: number;
 }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [citizenAccount, setCitizenAccount] = useState<CitizenAccount | null>(null);
@@ -126,6 +132,12 @@ export function PublicPortal({
   const [citizenRecipients, setCitizenRecipients] = useState<CitizenRecipientOption[]>([]);
   const [citizenAuthMode, setCitizenAuthMode] = useState<'login' | 'register' | null>(null);
   const [citizenWorkspaceTab, setCitizenWorkspaceTab] = useState<'mensajes' | 'perfil' | 'nuevo' | null>(null);
+
+  useEffect(() => {
+    if (externalCitizenAuthTrigger > 0) {
+      setCitizenAuthMode('login');
+    }
+  }, [externalCitizenAuthTrigger]);
 
   const loadCitizenContext = useCallback(async () => {
     try {
@@ -287,7 +299,7 @@ export function PublicPortal({
             className="flex items-center gap-2.5 text-left cursor-pointer shrink-0 whitespace-nowrap justify-self-start"
           >
             <BrandLogo variant="portal" size="sm" />
-            <span className="hidden sm:inline text-sm font-extrabold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0">
+            <span className="font-display hidden sm:inline text-base font-extrabold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0">
               CMJ Flandes
             </span>
           </button>
@@ -298,7 +310,7 @@ export function PublicPortal({
                 key={item.id}
                 type="button"
                 onClick={() => scrollToSection(item.id)}
-                className="py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:underline underline-offset-4 transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0"
+                className="relative py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-[var(--cmj-accent)] dark:hover:text-emerald-300 transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 after:content-[''] after:absolute after:left-0 after:right-0 after:bottom-0 after:h-0.5 after:rounded-full after:bg-[var(--cmj-accent)] after:scale-x-0 hover:after:scale-x-100 after:transition-transform after:duration-200"
               >
                 {item.label}
               </button>
@@ -436,6 +448,12 @@ export function PublicPortal({
           publishedCount={publishedCount}
           openCallsCount={openCallsCount}
           themeGradient={resolvedTheme.accentGradient}
+          isAuthenticated={isAuthenticated}
+          hasCitizenAccount={Boolean(citizenAccount)}
+          onOpenAuth={onOpenAuth}
+          onOpenCitizenAuth={(mode) => setCitizenAuthMode(mode)}
+          onOpenCitizenWorkspace={() => setCitizenWorkspaceTab('mensajes')}
+          onEnterPrivatePortal={onEnterPrivatePortal}
           onNavigate={scrollToSection}
         />
 
@@ -495,6 +513,10 @@ export function PublicPortal({
         initialMode={citizenAuthMode || 'login'}
         portalConfig={citizenConfig}
         onClose={() => setCitizenAuthMode(null)}
+        onSwitchToCouncilor={() => {
+          setCitizenAuthMode(null);
+          onOpenAuth();
+        }}
         onAuthenticated={(citizen) => {
           setCitizenAccount(citizen);
           setCitizenAuthMode(null);
@@ -522,7 +544,7 @@ export function PublicPortal({
 
       <PublicDocShareModal />
 
-      <footer className="relative border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 overflow-hidden">
+      <footer className="relative border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 overflow-hidden pb-20 lg:pb-0">
         <div className="h-0.5 w-full cmj-tricolor-hairline opacity-80" aria-hidden="true" />
         <div className="mx-auto max-w-[1360px] px-4 sm:px-6 lg:px-8 py-12 space-y-8">
           <div className="grid grid-cols-1 md:grid-cols-12 gap-8 items-start">
@@ -532,7 +554,7 @@ export function PublicPortal({
                 <BrandLogo variant="acta" size="sm" />
               </div>
               <div className="space-y-1.5">
-                <p className="text-sm font-extrabold text-slate-900 dark:text-white">
+                <p className="font-display text-sm font-extrabold text-slate-900 dark:text-white">
                   Consejo Municipal de Juventudes de Flandes
                 </p>
                 <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
@@ -592,6 +614,34 @@ export function PublicPortal({
           </div>
         </div>
       </footer>
+
+      {/* Barra de acceso rápido inferior para móviles */}
+      <nav
+        aria-label="Acceso rápido móvil"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 cmj-glass border-t border-slate-200/80 dark:border-slate-800/80 pb-safe-bottom"
+      >
+        <div className="grid grid-cols-5 h-14 px-1">
+          {(
+            [
+              { id: 'inicio', label: 'Inicio', Icon: Home },
+              { id: 'consejeros', label: 'Consejo', Icon: Users },
+              { id: 'transparencia', label: 'Votos', Icon: Vote },
+              { id: 'documentos', label: 'Actas', Icon: BookOpenCheck },
+              { id: 'convocatorias', label: 'Participa', Icon: MessageSquareText },
+            ] as const
+          ).map(({ id, label, Icon }) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => scrollToSection(id)}
+              className="min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300 hover:text-[var(--cmj-accent)] cursor-pointer transition-colors"
+            >
+              <Icon className="h-4 w-4 shrink-0" />
+              <span className="truncate max-w-full px-0.5">{label}</span>
+            </button>
+          ))}
+        </div>
+      </nav>
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   AlertCircle,
   ArrowLeft,
@@ -399,10 +400,12 @@ export function RegistrationWizard({
     }
   };
 
+  const reduceMotion = useReducedMotion();
+
   return (
     <div className="space-y-4">
       {/* Barra visual de progreso en 5 pasos */}
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 p-3">
+      <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-950/60 p-3.5">
         <div className="flex items-center justify-between gap-1">
           {STEPS.map((st, idx) => {
             const done = step > st.id;
@@ -411,11 +414,11 @@ export function RegistrationWizard({
               <React.Fragment key={st.id}>
                 <div className="flex flex-col items-center gap-1 min-w-0">
                   <div
-                    className={`h-7 w-7 rounded-full flex items-center justify-center text-[11px] font-extrabold transition-colors ${
+                    className={`h-7 w-7 rounded-full flex items-center justify-center text-[11px] font-extrabold transition-all duration-200 ${
                       done
-                        ? 'bg-emerald-600 text-white'
+                        ? 'bg-emerald-600 text-white shadow-xs'
                         : current
-                        ? 'bg-[var(--cmj-accent)] text-[var(--cmj-accent-contrast)] ring-2 ring-[var(--cmj-ring)]'
+                        ? 'bg-[var(--cmj-accent)] text-[var(--cmj-accent-contrast)] ring-3 ring-[var(--cmj-ring)]'
                         : 'bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
                     }`}
                   >
@@ -433,7 +436,7 @@ export function RegistrationWizard({
                 </div>
                 {idx < STEPS.length - 1 && (
                   <div
-                    className={`h-0.5 flex-1 rounded-full -mt-4 ${
+                    className={`h-0.5 flex-1 rounded-full -mt-4 transition-colors duration-200 ${
                       step > st.id ? 'bg-emerald-500' : 'bg-slate-200 dark:bg-slate-800'
                     }`}
                   />
@@ -453,6 +456,16 @@ export function RegistrationWizard({
           </div>
         </div>
       )}
+
+      <AnimatePresence mode="wait">
+        <motion.div
+          key={`reg-step-${step}-${accountType}`}
+          initial={reduceMotion ? false : { opacity: 0, x: 8 }}
+          animate={{ opacity: 1, x: 0 }}
+          exit={reduceMotion ? undefined : { opacity: 0, x: -8 }}
+          transition={{ duration: 0.16, ease: 'easeOut' }}
+          className="space-y-4"
+        >
 
       {/* PASO 1: TIPO DE CUENTA */}
       {step === 1 && (
@@ -1042,6 +1055,8 @@ export function RegistrationWizard({
           </button>
         </div>
       )}
+        </motion.div>
+      </AnimatePresence>
     </div>
   );
 }

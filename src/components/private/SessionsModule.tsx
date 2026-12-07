@@ -776,12 +776,12 @@ export function SessionsModule({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="cmj-card p-5 sm:p-6 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-2xl font-bold text-slate-900 dark:text-white">
+          <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
             Sesiones, Asistencias y Quórum
           </h2>
-          <p className="text-sm text-slate-500">
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
             Registro normalizado por sesión, QR con tolerancia de tardanza, aprobación formal de excusas e integración con Actas.
           </p>
         </div>

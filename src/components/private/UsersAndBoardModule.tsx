@@ -591,10 +591,10 @@ export function UsersAndBoardModule({
           <div className="cmj-card p-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
-                <h2 className="text-xl font-bold text-slate-900 dark:text-white">
+                <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
                   Usuarios, Cargos y Mesa Directiva
                 </h2>
-                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                <p className="mt-1 text-xs sm:text-sm text-slate-500 dark:text-slate-400">
                   Registra consejeros autorizados, asigna cargo, comisión y filiación política u organizativa.
                 </p>
               </div>

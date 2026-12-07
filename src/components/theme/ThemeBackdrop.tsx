@@ -205,35 +205,90 @@ function renderParticleGlyph(effect: ThemeAmbientEffect, idx: number, accent: st
 }
 
 /**
+ * Blobs orgánicos suaves en el fondo general (sin saturar la lectura, adaptados al tema activo y reducedMotion).
+ */
+export function ThemeAmbientBlobs({ className = '' }: { className?: string }) {
+  const { palette, reducedMotion, darkMode } = usePortalTheme();
+
+  return (
+    <div
+      aria-hidden="true"
+      className={`pointer-events-none fixed inset-0 z-0 overflow-hidden select-none no-print ${className}`}
+    >
+      <div
+        className={`absolute -top-36 -left-24 h-[420px] w-[420px] rounded-full blur-3xl ${
+          reducedMotion ? '' : 'transition-all duration-700'
+        }`}
+        style={{
+          background: `radial-gradient(circle, ${palette.accent} 0%, transparent 72%)`,
+          opacity: darkMode ? 0.14 : 0.11,
+        }}
+      />
+      <div
+        className={`absolute top-[28%] -right-28 h-[380px] w-[380px] rounded-full blur-3xl ${
+          reducedMotion ? '' : 'transition-all duration-700'
+        }`}
+        style={{
+          background: `radial-gradient(circle, ${palette.secondary} 0%, transparent 72%)`,
+          opacity: darkMode ? 0.11 : 0.09,
+        }}
+      />
+      <div
+        className="absolute -bottom-40 left-[22%] h-[360px] w-[460px] rounded-full blur-3xl"
+        style={{
+          background: `radial-gradient(circle, #0ea5e9 0%, transparent 72%)`,
+          opacity: darkMode ? 0.09 : 0.07,
+        }}
+      />
+    </div>
+  );
+}
+
+/**
  * Capa ambiental ligera (CSS keyframes + máx. 12 nodos SVG/DOM) que respeta ahorro de datos y prefers-reduced-motion.
  */
 export function ThemeAmbientLayer() {
   const { resolvedTheme, palette, effectiveEffectsAllowed } = usePortalTheme();
 
-  if (!effectiveEffectsAllowed) return null;
-
-  const isRising = resolvedTheme.ambientEffect === 'bubbles' || resolvedTheme.ambientEffect === 'butterflies';
-
   return (
-    <div
-      aria-hidden="true"
-      className="pointer-events-none fixed inset-x-0 top-0 h-[55vh] z-10 overflow-hidden select-none"
-    >
-      {PARTICLE_SEEDS.map((seed) => (
+    <>
+      <ThemeAmbientBlobs />
+      {effectiveEffectsAllowed && (
         <div
-          key={seed.id}
-          style={{
-            left: `${seed.leftPct}%`,
-            top: isRising ? '100%' : '-24px',
-            animation: `${isRising ? 'cmj-float-slow' : 'cmj-fall-slow'} ${seed.durationSec}s linear ${seed.delaySec}s infinite`,
-            willChange: 'transform, opacity',
-          }}
-          className="absolute"
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-x-0 top-0 h-[55vh] z-10 overflow-hidden select-none no-print"
         >
-          {renderParticleGlyph(resolvedTheme.ambientEffect, seed.id, palette.accent, palette.secondary)}
+          {PARTICLE_SEEDS.map((seed) => (
+            <div
+              key={seed.id}
+              style={{
+                left: `${seed.leftPct}%`,
+                top:
+                  resolvedTheme.ambientEffect === 'bubbles' ||
+                  resolvedTheme.ambientEffect === 'butterflies'
+                    ? '100%'
+                    : '-24px',
+                animation: `${
+                  resolvedTheme.ambientEffect === 'bubbles' ||
+                  resolvedTheme.ambientEffect === 'butterflies'
+                    ? 'cmj-float-slow'
+                    : 'cmj-fall-slow'
+                } ${seed.durationSec}s linear ${seed.delaySec}s infinite`,
+                willChange: 'transform, opacity',
+              }}
+              className="absolute"
+            >
+              {renderParticleGlyph(
+                resolvedTheme.ambientEffect,
+                seed.id,
+                palette.accent,
+                palette.secondary
+              )}
+            </div>
+          ))}
         </div>
-      ))}
-    </div>
+      )}
+    </>
   );
 }
 
@@ -255,7 +310,7 @@ export function FestiveSoundToggleButton({ className = '' }: { className?: strin
       }}
       title={festiveSoundEnabled ? 'Silenciar sonido ambiental festivo' : 'Activar tono festivo sutil'}
       aria-label={festiveSoundEnabled ? 'Silenciar sonido ambiental festivo' : 'Activar tono festivo'}
-      className={`inline-flex items-center justify-center rounded-lg px-2 py-1 text-[11px] font-semibold bg-white/15 hover:bg-white/25 transition-colors cursor-pointer ${className}`}
+      className={`inline-flex items-center justify-center rounded-xl px-2.5 py-1.5 text-[11px] font-semibold bg-white/15 hover:bg-white/25 transition-colors cursor-pointer ${className}`}
     >
       {festiveSoundEnabled ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
     </button>

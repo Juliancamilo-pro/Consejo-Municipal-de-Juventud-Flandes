@@ -521,7 +521,20 @@ export const votes = pgTable('votes', {
     .$type<Array<{ uid: string; fullName: string }>>()
     .notNull()
     .default([]),
+  boardPositions: jsonb('board_positions')
+    .$type<import('../types/cmj.ts').BoardElectionPosition[]>()
+    .notNull()
+    .default([]),
+  boardTallies: jsonb('board_tallies')
+    .$type<Record<string, Record<string, number>>>()
+    .notNull()
+    .default({}),
+  boardNominalBallots: jsonb('board_nominal_ballots')
+    .$type<Record<string, Record<string, string>>>()
+    .notNull()
+    .default({}),
   allowSelfVote: boolean('allow_self_vote').notNull().default(true),
+  allowMultiRoleCandidate: boolean('allow_multi_role_candidate').notNull().default(false),
   winnerUid: text('winner_uid').notNull().default(''),
   winnerName: text('winner_name').notNull().default(''),
   tiedCandidateUids: jsonb('tied_candidate_uids').$type<string[]>().notNull().default([]),

@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
+import { AnimatePresence } from 'motion/react';
 import {
   AlertTriangle,
   CheckCircle2,
   KeyRound,
   Lock,
   MailCheck,
-  X,
 } from 'lucide-react';
 import {
   CitizenApiError,
@@ -13,8 +13,8 @@ import {
   setCitizenAuthTokenInMemory,
 } from '../../lib/citizenApiClient';
 import type { CitizenAccount, CitizenPortalConfig } from '../../types/cmj';
-import { BrandLogo } from '../BrandLogo';
 import { useToast } from '../ToastProvider';
+import { AuthSplitShell } from '../auth/AuthSplitShell';
 import { RegistrationWizard } from '../auth/RegistrationWizard';
 import { PasswordInput } from '../ui/PasswordInput';
 
@@ -25,12 +25,14 @@ export function CitizenAuthModal({
   initialMode = 'login',
   portalConfig,
   onClose,
+  onSwitchToCouncilor,
   onAuthenticated,
 }: {
   open: boolean;
   initialMode?: 'login' | 'register';
   portalConfig?: Partial<CitizenPortalConfig> | null;
   onClose: () => void;
+  onSwitchToCouncilor?: () => void;
   onAuthenticated: (citizen: CitizenAccount) => void;
 }) {
   const { showToast } = useToast();
@@ -65,8 +67,6 @@ export function CitizenAuthModal({
       setVerifyDoneMsg('');
     }
   }, [open, initialMode]);
-
-  if (!open) return null;
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -202,45 +202,41 @@ export function CitizenAuthModal({
     }
   };
 
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-stretch sm:items-center justify-center bg-slate-950/75 backdrop-blur-sm p-0 sm:p-4"
-      onClick={onClose}
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-xl h-[100dvh] sm:h-auto sm:max-h-[92dvh] overflow-y-auto rounded-none sm:rounded-3xl border-0 sm:border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl"
-      >
-        <div className="h-1 w-full cmj-tricolor-hairline" />
+  const modalTitle =
+    mode === 'login'
+      ? 'Iniciar sesión como ciudadano'
+      : mode === 'register'
+        ? 'Crear cuenta ciudadana'
+        : mode === 'verify'
+          ? 'Verifica tu correo electrónico'
+          : 'Recuperar contraseña';
 
-        <div className="p-5 sm:p-7 space-y-5">
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <BrandLogo variant="portal" size="sm" />
-              <div>
-                <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--cmj-accent)]">
-                  Canal Ciudadano CMJ Flandes
-                </p>
-                <h3 className="text-lg font-extrabold text-slate-900 dark:text-white">
-                  {mode === 'login'
-                    ? 'Iniciar sesión como ciudadano'
-                    : mode === 'register'
-                    ? 'Crear cuenta de ciudadano'
-                    : mode === 'verify'
-                    ? 'Verifica tu correo electrónico'
-                    : 'Recuperar contraseña'}
-                </h3>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Cerrar ventana ciudadana"
-              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-            >
-              <X className="h-5 w-5" />
-            </button>
-          </div>
+  const modalSubtitle =
+    mode === 'login'
+      ? 'Accede a tus radicados, propuestas e historial de atención.'
+      : mode === 'register'
+        ? 'Completa tu registro para participar y radicar PQRS.'
+        : mode === 'verify'
+          ? 'Confirma el código de 6 dígitos enviado a tu correo.'
+          : 'Restablece tu acceso ciudadano de forma segura.';
+
+  return (
+    <AnimatePresence>
+      {open && (
+        <AuthSplitShell
+          open={open}
+          audience="ciudadano"
+          allowAudienceSwitch={Boolean(onSwitchToCouncilor)}
+          onSwitchAudience={(next) => {
+            if (next === 'consejero' && onSwitchToCouncilor) {
+              onSwitchToCouncilor();
+            }
+          }}
+          title={modalTitle}
+          subtitle={modalSubtitle}
+          onClose={onClose}
+        >
+          <div className="space-y-5">
 
           <div className="flex gap-1.5 rounded-2xl bg-slate-100 dark:bg-slate-800/80 p-1">
             <button
@@ -524,8 +520,9 @@ export function CitizenAuthModal({
               )}
             </div>
           )}
-        </div>
-      </div>
-    </div>
+          </div>
+        </AuthSplitShell>
+      )}
+    </AnimatePresence>
   );
 }

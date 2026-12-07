@@ -204,14 +204,19 @@ export function CitizenAdminModule() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h3 className="text-lg font-extrabold text-slate-900 dark:text-white">
-            Moderación Ciudadana y Avisos Legales
-          </h3>
-          <p className="text-xs text-slate-500">
-            Acceso exclusivo de Presidencia, Vicepresidencia y Secretaría. Los datos ciudadanos nunca son públicos.
-          </p>
+      <div className="cmj-card p-5 sm:p-6 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-start gap-3">
+          <div className="h-10 w-10 rounded-2xl bg-gradient-to-br from-emerald-500/15 to-teal-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
+            <ShieldCheck className="h-5 w-5" />
+          </div>
+          <div>
+            <h2 className="text-xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+              Moderación Ciudadana y Avisos Legales
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+              Acceso exclusivo de Presidencia, Vicepresidencia y Secretaría. Los datos ciudadanos nunca son públicos.
+            </p>
+          </div>
         </div>
 
         <div className="inline-flex rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-1">

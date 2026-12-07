@@ -77,6 +77,7 @@ import type {
   ActaEngagementSummary,
   AuditDiffSnapshot,
   AuditSeverity,
+  BoardPositionRole,
   GrantedPermission,
   MajorityType,
   PermissionKey,
@@ -84,6 +85,7 @@ import type {
   PrivateModule,
   PublicVoteSummary,
   RoleLabel,
+  VoteKind,
   VoteMode,
   VotePublicVisibility,
   VoteScope,
@@ -1347,7 +1349,9 @@ export async function buildPrivatePayload(user: AuthedUser) {
     agendaEvents: agendaEventRows,
     agendaRsvps: agendaRsvpRows,
     votes: voteRows.map((v) =>
-      v.voteMode === 'secreto' ? { ...v, nominalBallots: {} } : v
+      v.voteMode === 'secreto'
+        ? { ...v, nominalBallots: {}, boardNominalBallots: {} }
+        : v
     ),
     commitments: commitmentRows,
     ideas: ideaRows,
@@ -1395,11 +1399,18 @@ export function sanitizePublicVotes(
         visibility === 'programado' &&
         (Number.isNaN(publishMs) || nowMs < publishMs);
 
+      const resolvedKind: VoteKind =
+        v.kind === 'eleccion_mesa_directiva'
+          ? 'eleccion_mesa_directiva'
+          : v.kind === 'eleccion_cargo'
+            ? 'eleccion_cargo'
+            : 'general';
+
       const base: PublicVoteSummary = {
         id: v.id,
         title: v.title,
         description: v.description,
-        kind: (v.kind as 'general' | 'eleccion_cargo') || 'general',
+        kind: resolvedKind,
         voteScope: (v.voteScope as VoteScope) || 'plenaria',
         commissionId: v.commissionId || undefined,
         commissionName: v.commissionId ? commNameMap.get(v.commissionId) || '' : 'Plenaria CMJ',
@@ -1423,19 +1434,37 @@ export function sanitizePublicVotes(
 
       // Nunca exponer votos individuales ni identidades en votaciones secretas
       let publicNominal: Record<string, string> | undefined = undefined;
-      if (v.voteMode !== 'secreto' && v.nominalBallots && typeof v.nominalBallots === 'object') {
-        const mapped: Record<string, string> = {};
-        for (const [uid, choice] of Object.entries(v.nominalBallots)) {
-          const displayName = nameByUid.get(uid) || 'Consejero(a)';
-          mapped[displayName] = choice;
+      let publicBoardNominal:
+        | Record<string, Partial<Record<BoardPositionRole, string>>>
+        | undefined = undefined;
+
+      if (v.voteMode !== 'secreto') {
+        if (v.nominalBallots && typeof v.nominalBallots === 'object') {
+          const mapped: Record<string, string> = {};
+          for (const [uid, choice] of Object.entries(v.nominalBallots)) {
+            const displayName = nameByUid.get(uid) || 'Consejero(a)';
+            mapped[displayName] = choice;
+          }
+          publicNominal = mapped;
         }
-        publicNominal = mapped;
+        if (v.boardNominalBallots && typeof v.boardNominalBallots === 'object') {
+          const mappedBoard: Record<string, Partial<Record<BoardPositionRole, string>>> = {};
+          for (const [uid, choices] of Object.entries(v.boardNominalBallots)) {
+            const displayName = nameByUid.get(uid) || 'Consejero(a)';
+            mappedBoard[displayName] = choices as Partial<Record<BoardPositionRole, string>>;
+          }
+          publicBoardNominal = mappedBoard;
+        }
       }
 
       return {
         ...base,
         tallies: v.tallies || {},
         nominalBallots: publicNominal,
+        boardPositions: Array.isArray(v.boardPositions) ? v.boardPositions : undefined,
+        boardTallies:
+          v.boardTallies && typeof v.boardTallies === 'object' ? v.boardTallies : undefined,
+        boardNominalBallots: publicBoardNominal,
         resultSummary: v.resultSummary || '',
         winnerName: v.winnerName || undefined,
       };

@@ -127,14 +127,18 @@ export function AuditLogModule({
   return (
     <div className="cmj-card p-6 space-y-5">
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
-            <History className="h-5 w-5 text-emerald-700 dark:text-emerald-400" />
-            Historial de Auditoría Inmutable
-          </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Trazabilidad encadenada SHA-256 de acciones críticas realizadas en el portal ({filteredLogs.length} de {auditLogs.length}).
-          </p>
+        <div className="flex items-start gap-3">
+          <div className="h-10 w-10 rounded-2xl bg-gradient-to-br from-emerald-500/15 to-teal-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
+            <History className="h-5 w-5" />
+          </div>
+          <div>
+            <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+              Historial de Auditoría Inmutable
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+              Trazabilidad encadenada SHA-256 de acciones críticas realizadas en el portal ({filteredLogs.length} de {auditLogs.length}).
+            </p>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

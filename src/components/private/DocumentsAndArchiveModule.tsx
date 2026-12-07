@@ -624,14 +624,18 @@ export function DocumentsAndArchiveModule({
     <div className="space-y-5">
       {/* Encabezado principal */}
       <div className="cmj-card p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
-            <Folder className="h-5 w-5 text-emerald-700 dark:text-emerald-400" />
-            Archivo Documental Institucional
-          </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Repositorio unificado con carpetas, versiones restaurables, enlaces temporales, descarga en ZIP y trazabilidad de accesos.
-          </p>
+        <div className="flex items-start gap-3">
+          <div className="h-10 w-10 rounded-2xl bg-gradient-to-br from-emerald-500/15 to-teal-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
+            <Folder className="h-5 w-5" />
+          </div>
+          <div>
+            <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+              Archivo Documental Institucional
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+              Repositorio unificado con carpetas, versiones restaurables, enlaces temporales, descarga en ZIP y trazabilidad de accesos.
+            </p>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

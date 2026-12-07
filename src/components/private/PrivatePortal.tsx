@@ -1105,6 +1105,7 @@ export function PrivatePortal({
           onSelectModule={setActiveModule}
           onToggleGroup={handleToggleGroup}
           onCloseMobile={handleCloseMobileSidebar}
+          onOpenSearch={handleOpenSearch}
           onGoPublic={onGoPublic}
           onOpenPasswordChange={onOpenPasswordChange}
           onSignOut={onSignOut}

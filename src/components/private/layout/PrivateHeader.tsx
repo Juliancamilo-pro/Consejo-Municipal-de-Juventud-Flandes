@@ -68,9 +68,9 @@ export function PrivateHeader({
   onOpenProfile,
 }: PrivateHeaderProps) {
   return (
-    <header className="sticky top-0 z-30 h-16 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-950/95 backdrop-blur-md px-3 sm:px-6 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 sm:gap-4 no-print">
-      {/* Zona 1: Menú móvil + emblema institucional del portal */}
-      <div className="flex items-center gap-2.5 min-w-0">
+    <header className="sticky top-0 z-30 h-16 border-b border-slate-200/80 dark:border-slate-800/80 cmj-glass px-3 sm:px-6 flex items-center justify-between gap-3 sm:gap-4 no-print">
+      {/* Zona 1: Menú móvil + Ruta contextual y título del módulo */}
+      <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
         <button
           type="button"
           onClick={onOpenMobileSidebar}
@@ -79,44 +79,36 @@ export function PrivateHeader({
         >
           <Menu className="h-5 w-5" />
         </button>
-        <div className="flex items-center gap-2 min-w-0 lg:hidden">
+        <div className="flex items-center lg:hidden shrink-0">
           <BrandLogo variant="portal" size="sm" />
         </div>
-        <nav
-          aria-label="Ruta de navegación"
-          className="hidden lg:flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap shrink-0"
-        >
-          <BrandLogo variant="portal" size="sm" />
-          <span>Portal CMJ</span>
-          <span aria-hidden="true">/</span>
-          <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
+        <div className="min-w-0">
+          <nav
+            aria-label="Ruta de navegación"
+            className="hidden sm:flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400 leading-none mb-1 whitespace-nowrap"
+          >
+            <span>Portal CMJ Flandes</span>
+            <span aria-hidden="true">/</span>
+            <span className="text-[var(--cmj-accent)]">{activeModuleLabel}</span>
+          </nav>
+          <h1 className="font-display text-sm sm:text-lg font-extrabold tracking-tight text-slate-900 dark:text-white leading-tight truncate">
             {activeModuleLabel}
-          </span>
-        </nav>
+          </h1>
+        </div>
       </div>
 
-      {/* Zona 2: Título centrado institucional y módulo activo */}
-      <div className="min-w-0 text-center px-1 sm:px-3">
-        <p className="hidden md:block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 leading-none mb-1">
-          Consejo Municipal de Juventudes · Flandes
-        </p>
-        <h1 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white leading-tight truncate">
-          {activeModuleLabel}
-        </h1>
-      </div>
-
-      {/* Zona 3: Acciones rápidas y perfil */}
+      {/* Zona 2: Acciones rápidas y perfil */}
       <div className="flex items-center justify-end gap-1 sm:gap-2 relative shrink-0">
         <button
           type="button"
           onClick={onOpenSearch}
           title="Búsqueda global (Ctrl+K)"
           aria-label="Búsqueda global"
-          className="min-h-[44px] min-w-[44px] sm:min-w-0 inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:border-emerald-600 cursor-pointer whitespace-nowrap"
+          className="min-h-[44px] min-w-[44px] sm:min-w-0 inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80 px-3 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:border-[var(--cmj-accent)] cursor-pointer whitespace-nowrap transition-colors"
         >
           <Search className="h-4 w-4 sm:h-3.5 sm:w-3.5 shrink-0" />
-          <span className="hidden md:inline">Buscar...</span>
-          <kbd className="hidden xl:inline rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-1.5 py-0.5 text-[10px] font-mono-num">
+          <span className="hidden md:inline">Buscar</span>
+          <kbd className="hidden xl:inline rounded bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-1.5 py-0.5 text-[10px] font-mono-num">
             Ctrl+K
           </kbd>
         </button>
@@ -130,7 +122,7 @@ export function PrivateHeader({
             onClick={onToggleNotifications}
             aria-label="Abrir notificaciones"
             aria-expanded={notificationsOpen}
-            className="relative min-h-[44px] min-w-[44px] sm:min-h-[40px] sm:min-w-[40px] flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+            className="relative min-h-[44px] min-w-[44px] sm:min-h-[40px] sm:min-w-[40px] flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition-colors"
           >
             <Bell className="h-4 w-4" />
             {notifications.length > 0 && (
@@ -141,9 +133,9 @@ export function PrivateHeader({
           </button>
 
           {notificationsOpen && (
-            <div className="absolute right-0 mt-2 w-[min(20rem,calc(100vw-1.5rem))] rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl p-3 space-y-2 z-50">
-              <div className="flex items-center justify-between gap-2 px-1 pb-1.5 border-b border-slate-100 dark:border-slate-800">
-                <span className="text-xs font-bold text-slate-900 dark:text-white font-mono-num">
+            <div className="absolute right-0 mt-2 w-[min(21rem,calc(100vw-1.5rem))] rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl p-3.5 space-y-2.5 z-50">
+              <div className="flex items-center justify-between gap-2 px-1 pb-2 border-b border-slate-100 dark:border-slate-800">
+                <span className="text-xs font-extrabold text-slate-900 dark:text-white font-mono-num">
                   Notificaciones ({notifications.length})
                 </span>
                 <div className="flex items-center gap-1.5">

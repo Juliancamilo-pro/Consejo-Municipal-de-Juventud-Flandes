@@ -638,14 +638,31 @@ export interface CouncilSession {
   updatedAt?: unknown;
 }
 
-export type VoteKind = 'general' | 'eleccion_cargo';
-export type VoteScope = 'plenaria' | 'comision' | 'eleccion_cargo';
+export type VoteKind = 'general' | 'eleccion_cargo' | 'eleccion_mesa_directiva';
+export type VoteScope = 'plenaria' | 'comision' | 'eleccion_cargo' | 'mesa_directiva';
 export type VoteStatus = 'programada' | 'abierta' | 'en_escrutinio' | 'cerrada' | 'empate' | 'sin_resultado';
 export type VotePublicVisibility = 'oculto' | 'publicado' | 'programado';
+export type BoardPositionRole = 'Presidente' | 'Vicepresidente' | 'Secretario';
+
+export const BOARD_ELECTION_ROLES: BoardPositionRole[] = [
+  'Presidente',
+  'Vicepresidente',
+  'Secretario',
+];
 
 export interface VoteCandidate {
   uid: string;
   fullName: string;
+}
+
+export interface BoardElectionPosition {
+  role: BoardPositionRole;
+  candidates: VoteCandidate[];
+  winnerUid?: string;
+  winnerName?: string;
+  tiedCandidateUids?: string[];
+  status?: VoteStatus;
+  resultSummary?: string;
 }
 
 export interface VoteAttachment {
@@ -673,7 +690,11 @@ export interface CouncilVote {
   targetRole?: ElectiveRoleLabel | '';
   targetCommissionId?: string;
   candidates?: VoteCandidate[];
+  boardPositions?: BoardElectionPosition[];
+  boardTallies?: Partial<Record<BoardPositionRole, Record<string, number>>>;
+  boardNominalBallots?: Record<string, Partial<Record<BoardPositionRole, string>>>;
   allowSelfVote?: boolean;
+  allowMultiRoleCandidate?: boolean;
   winnerUid?: string;
   winnerName?: string;
   tiedCandidateUids?: string[];
@@ -724,6 +745,9 @@ export interface PublicVoteSummary {
   totalVotesCast: number;
   tallies?: Record<string, number>;
   nominalBallots?: Record<string, string>;
+  boardPositions?: BoardElectionPosition[];
+  boardTallies?: Partial<Record<BoardPositionRole, Record<string, number>>>;
+  boardNominalBallots?: Record<string, Partial<Record<BoardPositionRole, string>>>;
   resultSummary?: string;
   winnerName?: string;
   createdAt?: unknown;

@@ -198,14 +198,18 @@ export function IdeasBankModule({
     <div className="space-y-6">
       <div className="cmj-card p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h2 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <Lightbulb className="h-5 w-5 text-amber-500" />
-              Banco Colaborativo de Ideas
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Propón iniciativas juveniles, comenta mejoras, vota apoyos y conviértelas en metas o agenda oficial.
-            </p>
+          <div className="flex items-start gap-3">
+            <div className="h-10 w-10 rounded-2xl bg-gradient-to-br from-amber-500/15 to-orange-500/10 border border-amber-500/25 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+              <Lightbulb className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+                Banco Colaborativo de Ideas
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+                Propón iniciativas juveniles, comenta mejoras, vota apoyos y conviértelas en metas o agenda oficial.
+              </p>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">

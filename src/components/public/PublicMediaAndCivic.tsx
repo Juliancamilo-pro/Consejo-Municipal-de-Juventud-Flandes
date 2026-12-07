@@ -594,7 +594,7 @@ export function PublicMediaAndCivic({
             <span className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
               Actualidad Juvenil
             </span>
-            <h2 className="mt-1.5 text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white text-balance">
+            <h2 className="font-display mt-1.5 text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white text-balance">
               Noticias y Agenda de Eventos
             </h2>
           </div>
@@ -686,7 +686,7 @@ export function PublicMediaAndCivic({
               <span className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
                 Memoria Visual
               </span>
-              <h2 className="mt-1.5 text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white text-balance">
+              <h2 className="font-display mt-1.5 text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white text-balance">
                 Galería de Fotos y Videos
               </h2>
             </div>
@@ -852,7 +852,7 @@ export function PublicMediaAndCivic({
               <span className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
                 Archivo Público
               </span>
-              <h2 className="mt-1.5 text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white text-balance">
+              <h2 className="font-display mt-1.5 text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white text-balance">
                 Documentos, Actas y Transparencia
               </h2>
             </div>
@@ -1398,7 +1398,7 @@ export function PublicMediaAndCivic({
             <span className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
               Incidencia Directa
             </span>
-            <h2 className="mt-1.5 text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white text-balance">
+            <h2 className="font-display mt-1.5 text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white text-balance">
               Convocatorias y Encuestas Juveniles
             </h2>
           </div>
@@ -1530,7 +1530,7 @@ export function PublicMediaAndCivic({
               <span className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
                 Canal Ciudadano Directo
               </span>
-              <h2 className="mt-1.5 text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white text-balance">
+              <h2 className="font-display mt-1.5 text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white text-balance">
                 Buzón de Propuestas y Contacto
               </h2>
               <p className="mt-2.5 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">

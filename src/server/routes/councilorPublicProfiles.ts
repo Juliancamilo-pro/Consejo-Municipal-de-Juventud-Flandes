@@ -432,10 +432,26 @@ export function registerCouncilorPublicProfileRoutes(app: express.Express) {
         // NUNCA leer ni exponer la opción votada cuando voteMode === 'secreto'
         let choice: string | null = null;
         if (mode !== 'secreto' && participated) {
-          const ballots = (v.nominalBallots || {}) as Record<string, string>;
-          const rawChoice = ballots[target.uid];
-          if (typeof rawChoice === 'string' && rawChoice.trim()) {
-            choice = rawChoice.trim();
+          if (v.kind === 'eleccion_mesa_directiva') {
+            const boardBallots = (v.boardNominalBallots || {}) as Record<
+              string,
+              Record<string, string>
+            >;
+            const userSel = boardBallots[target.uid];
+            if (userSel && typeof userSel === 'object') {
+              const parts = Object.entries(userSel)
+                .filter(([, val]) => typeof val === 'string' && val.trim())
+                .map(([role, val]) => `${role}: ${val.trim()}`);
+              if (parts.length > 0) {
+                choice = parts.join(' · ');
+              }
+            }
+          } else {
+            const ballots = (v.nominalBallots || {}) as Record<string, string>;
+            const rawChoice = ballots[target.uid];
+            if (typeof rawChoice === 'string' && rawChoice.trim()) {
+              choice = rawChoice.trim();
+            }
           }
         }
 

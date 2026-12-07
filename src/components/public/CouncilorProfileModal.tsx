@@ -20,6 +20,7 @@ import {
   Vote,
   X,
 } from 'lucide-react';
+import { motion } from 'motion/react';
 import { ApiRequestError, apiRequest } from '../../lib/apiClient';
 import { ATTENDANCE_STATUS_META } from '../../lib/attendanceUtils';
 import { formatBogotaDate } from '../../lib/roleTerms';
@@ -486,7 +487,7 @@ export function CouncilorProfileModal({
 
                   <h2
                     id="councilor-profile-title"
-                    className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white text-balance flex flex-wrap items-center gap-2"
+                    className="font-display text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white text-balance flex flex-wrap items-center gap-2"
                   >
                     <span>{activeCouncilor.fullName}</span>
                     {activeCouncilor.verificado && <VerifiedBadge size="md" />}
@@ -638,17 +639,24 @@ export function CouncilorProfileModal({
                   aria-selected={selected}
                   type="button"
                   onClick={() => setActiveTab(tab.id)}
-                  className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer ${
+                  className={`relative min-h-[40px] inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                     selected
-                      ? 'bg-emerald-700 text-white shadow-sm'
+                      ? 'text-white'
                       : 'bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800'
                   }`}
                 >
-                  <Icon className="h-3.5 w-3.5" />
-                  <span>{tab.label}</span>
+                  {selected && (
+                    <motion.span
+                      layoutId="cmj-councilor-profile-tab"
+                      transition={{ type: 'spring', stiffness: 450, damping: 34 }}
+                      className="absolute inset-0 rounded-xl bg-emerald-700 shadow-sm"
+                    />
+                  )}
+                  <Icon className="relative z-10 h-3.5 w-3.5 shrink-0" />
+                  <span className="relative z-10">{tab.label}</span>
                   {tab.count !== undefined && (
                     <span
-                      className={`font-mono-num rounded-md px-1.5 py-0.5 text-[10px] ${
+                      className={`relative z-10 font-mono-num rounded-md px-1.5 py-0.5 text-[10px] ${
                         selected
                           ? 'bg-white/20 text-white'
                           : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'

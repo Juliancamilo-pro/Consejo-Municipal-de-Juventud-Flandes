@@ -64,30 +64,42 @@ export function CitizenOverviewTab({
 
       {/* Indicadores */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 border-t-2 border-t-teal-600 bg-white dark:bg-slate-950/60 p-4">
-          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
-            <span className="text-[11px] font-semibold">Radicados totales</span>
-            <Inbox className="h-4 w-4 text-teal-600" />
+        <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-950/60 p-4 shadow-2xs">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+              Radicados totales
+            </span>
+            <span className="h-8 w-8 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
+              <Inbox className="h-4 w-4" />
+            </span>
           </div>
           <p className="mt-2 font-mono-num text-2xl font-extrabold text-slate-900 dark:text-white">
             {cases.length}
           </p>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 border-t-2 border-t-amber-500 bg-white dark:bg-slate-950/60 p-4">
-          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
-            <span className="text-[11px] font-semibold">En trámite</span>
-            <Clock className="h-4 w-4 text-amber-500" />
+        <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-950/60 p-4 shadow-2xs">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+              En trámite
+            </span>
+            <span className="h-8 w-8 rounded-xl bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+              <Clock className="h-4 w-4" />
+            </span>
           </div>
           <p className="mt-2 font-mono-num text-2xl font-extrabold text-slate-900 dark:text-white">
             {activeCases.length}
           </p>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 border-t-2 border-t-emerald-600 bg-white dark:bg-slate-950/60 p-4">
-          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
-            <span className="text-[11px] font-semibold">Respondidos / cerrados</span>
-            <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+        <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-950/60 p-4 shadow-2xs">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+              Respondidos / cerrados
+            </span>
+            <span className="h-8 w-8 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+              <CheckCircle2 className="h-4 w-4" />
+            </span>
           </div>
           <p className="mt-2 font-mono-num text-2xl font-extrabold text-slate-900 dark:text-white">
             {respondedCases.length}
@@ -97,11 +109,15 @@ export function CitizenOverviewTab({
         <button
           type="button"
           onClick={onOpenNotifications}
-          className="text-left rounded-2xl border border-slate-200 dark:border-slate-800 border-t-2 border-t-blue-600 bg-white dark:bg-slate-950/60 p-4 hover:border-blue-400 transition-colors cursor-pointer"
+          className="text-left rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-950/60 p-4 hover:border-sky-400 dark:hover:border-sky-600 transition-colors cursor-pointer shadow-2xs"
         >
-          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
-            <span className="text-[11px] font-semibold">Sin leer</span>
-            <Bell className="h-4 w-4 text-blue-600" />
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+              Sin leer
+            </span>
+            <span className="h-8 w-8 rounded-xl bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
+              <Bell className="h-4 w-4" />
+            </span>
           </div>
           <p className="mt-2 font-mono-num text-2xl font-extrabold text-slate-900 dark:text-white">
             {unreadReplies + unreadNotifs}

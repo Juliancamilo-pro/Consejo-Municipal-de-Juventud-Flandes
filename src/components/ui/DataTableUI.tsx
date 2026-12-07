@@ -503,14 +503,14 @@ export function DataTable<T>({
       ) : (
         <>
           {/* Vista escritorio */}
-          <div className="hidden md:block overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+          <div className="hidden md:block overflow-x-auto rounded-3xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-100/90 dark:bg-slate-950/90 text-slate-600 dark:text-slate-300">
+                <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-950/90 text-slate-600 dark:text-slate-300">
                   {columns.map((col) => (
                     <th
                       key={col.key}
-                      className={`sticky top-0 z-10 bg-slate-100/95 dark:bg-slate-950/95 backdrop-blur-xs px-4 py-3.5 text-xs font-bold uppercase tracking-wide ${
+                      className={`sticky top-0 z-10 bg-slate-50/95 dark:bg-slate-950/95 backdrop-blur-xs px-4 py-3.5 text-[11px] font-bold uppercase tracking-wider ${
                         col.align === 'right'
                           ? 'text-right'
                           : col.align === 'center'
@@ -538,7 +538,7 @@ export function DataTable<T>({
                   <tr
                     key={rowKey(row)}
                     onClick={onRowClick ? () => onRowClick(row) : undefined}
-                    className={`even:bg-slate-50/45 dark:even:bg-slate-900/40 transition-colors hover:bg-emerald-50/45 dark:hover:bg-emerald-950/20 ${
+                    className={`even:bg-slate-50/40 dark:even:bg-slate-900/40 transition-colors hover:bg-emerald-50/50 dark:hover:bg-emerald-950/25 ${
                       onRowClick ? 'cursor-pointer' : ''
                     }`}
                   >
@@ -563,12 +563,12 @@ export function DataTable<T>({
           </div>
 
           {/* Vista móvil en tarjetas (<768px) */}
-          <div className="md:hidden space-y-2.5">
+          <div className="md:hidden space-y-3">
             {pageItems.map((row) => (
               <div
                 key={rowKey(row)}
                 onClick={onRowClick ? () => onRowClick(row) : undefined}
-                className={`rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-2 ${
+                className={`rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-2.5 shadow-xs ${
                   onRowClick ? 'cursor-pointer active:scale-[0.99] transition-transform' : ''
                 }`}
               >

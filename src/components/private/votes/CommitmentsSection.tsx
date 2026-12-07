@@ -247,31 +247,36 @@ export function CommitmentsSection({
   const kanbanColumns: Array<{
     key: 'pendiente' | 'en_progreso' | 'cumplido' | 'vencidos';
     title: string;
-    accent: string;
+    dotCls: string;
+    surfaceCls: string;
     items: Commitment[];
   }> = [
     {
       key: 'pendiente',
       title: 'Pendientes',
-      accent: 'border-t-slate-400',
+      dotCls: 'bg-slate-400',
+      surfaceCls: 'border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60',
       items: filtered.filter((c) => c.status === 'pendiente' && !isOverdue(c)),
     },
     {
       key: 'en_progreso',
       title: 'En progreso',
-      accent: 'border-t-blue-500',
+      dotCls: 'bg-sky-500',
+      surfaceCls: 'border-sky-200/70 dark:border-sky-900/50 bg-sky-50/35 dark:bg-sky-950/15',
       items: filtered.filter((c) => c.status === 'en_progreso' && !isOverdue(c)),
     },
     {
       key: 'vencidos',
       title: 'Vencidos (alerta)',
-      accent: 'border-t-rose-500',
+      dotCls: 'bg-rose-500',
+      surfaceCls: 'border-rose-200/80 dark:border-rose-900/50 bg-rose-50/35 dark:bg-rose-950/15',
       items: filtered.filter((c) => isOverdue(c)),
     },
     {
       key: 'cumplido',
       title: 'Cumplidos',
-      accent: 'border-t-emerald-600',
+      dotCls: 'bg-emerald-500',
+      surfaceCls: 'border-emerald-200/80 dark:border-emerald-900/50 bg-emerald-50/35 dark:bg-emerald-950/15',
       items: filtered.filter((c) => c.status === 'cumplido'),
     },
   ];
@@ -279,14 +284,18 @@ export function CommitmentsSection({
   return (
     <div className="cmj-card p-6 space-y-4 no-print">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-            <ClipboardCheck className="h-5 w-5 text-emerald-700 dark:text-emerald-400" />
-            Seguimiento de Compromisos
-          </h2>
-          <p className="text-xs text-slate-500">
-            Compromisos derivados de Plenaria, Comisiones o Mesa Directiva con alerta automática de vencimiento.
-          </p>
+        <div className="flex items-start gap-3">
+          <div className="h-10 w-10 rounded-2xl bg-gradient-to-br from-emerald-500/15 to-teal-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
+            <ClipboardCheck className="h-5 w-5" />
+          </div>
+          <div>
+            <h2 className="text-lg sm:text-xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+              Seguimiento de Compromisos
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Compromisos derivados de Plenaria, Comisiones o Mesa Directiva con alerta automática de vencimiento.
+            </p>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -458,11 +467,16 @@ export function CommitmentsSection({
           {kanbanColumns.map((col) => (
             <div
               key={col.key}
-              className={`rounded-2xl border border-slate-200 dark:border-slate-800 border-t-4 ${col.accent} bg-slate-50/70 dark:bg-slate-950/60 p-3 space-y-2.5`}
+              className={`rounded-2xl border ${col.surfaceCls} p-3.5 space-y-2.5`}
             >
               <div className="flex items-center justify-between gap-2 text-xs font-extrabold text-slate-800 dark:text-slate-100">
-                <span>{col.title}</span>
-                <span className="font-mono-num text-[11px] text-slate-500">{col.items.length}</span>
+                <span className="inline-flex items-center gap-2">
+                  <span className={`h-2.5 w-2.5 rounded-full shrink-0 ${col.dotCls}`} aria-hidden="true" />
+                  <span>{col.title}</span>
+                </span>
+                <span className="font-mono-num text-[11px] font-bold px-2 py-0.5 rounded-lg bg-white/80 dark:bg-slate-900/70 border border-slate-200/70 dark:border-slate-700/70 text-slate-600 dark:text-slate-300">
+                  {col.items.length}
+                </span>
               </div>
               {col.items.length === 0 ? (
                 <p className="text-[11px] text-slate-400 py-4 text-center">Sin tarjetas</p>

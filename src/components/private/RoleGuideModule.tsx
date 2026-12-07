@@ -238,13 +238,15 @@ export function RoleGuideModule({
       {/* Encabezado y tarjetas de roles */}
       <div className="cmj-card p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <BookOpen className="h-5 w-5 text-emerald-700 dark:text-emerald-400 shrink-0" />
+          <div className="flex items-start gap-3">
+            <div className="h-10 w-10 rounded-2xl bg-gradient-to-br from-emerald-500/15 to-teal-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
+              <BookOpen className="h-5 w-5" />
+            </div>
             <div>
-              <h2 className="text-xl font-bold text-slate-900 dark:text-white">
+              <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
                 Guía Institucional de Roles y Permisos · CMJ Flandes
               </h2>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
                 Marco legal: Ley Estatutaria 1622 de 2013 y Ley 1885 de 2018 · Matriz sincronizada en tiempo real.
               </p>
             </div>

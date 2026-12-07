@@ -443,14 +443,18 @@ export function SpreadsheetsModule({
     <div className="space-y-6">
       <div className="cmj-card p-5 sm:p-6 space-y-5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div>
-            <h2 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <FileSpreadsheet className="h-5 w-5 text-emerald-700 dark:text-emerald-400" />
-              Planillas, Matrices y Hojas de Cálculo CMJ
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Matrices en vivo del consejo, planillas editables con fórmulas seguras, snapshots versionados y exportación institucional.
-            </p>
+          <div className="flex items-start gap-3">
+            <div className="h-10 w-10 rounded-2xl bg-gradient-to-br from-emerald-500/15 to-teal-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
+              <FileSpreadsheet className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+                Planillas, Matrices y Hojas de Cálculo CMJ
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+                Matrices en vivo del consejo, planillas editables con fórmulas seguras, snapshots versionados y exportación institucional.
+              </p>
+            </div>
           </div>
 
           <div className="flex flex-wrap gap-2 no-print">

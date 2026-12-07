@@ -70,30 +70,40 @@ export function PasswordInput({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
-          className={`w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 ${
-            leftIcon ? 'pl-10' : 'pl-3.5'
-          } pr-10 py-2 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 ${className}`}
+          className={`cmj-input ${leftIcon ? 'cmj-input-with-icon' : ''} pr-12 ${className}`}
         />
         <button
           type="button"
           onClick={toggle}
           aria-label={visible ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-          className="absolute right-1.5 top-1/2 -translate-y-1/2 min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+          className="absolute right-1.5 top-1/2 -translate-y-1/2 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-700 dark:hover:text-slate-200 transition-colors cursor-pointer"
         >
           {visible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
         </button>
       </div>
       {showStrength && value && strength && (
-        <div className="mt-1.5 flex items-center gap-2">
-          <div className="h-1.5 flex-1 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-            <div
-              className={`h-full transition-all ${strength.color}`}
-              style={{ width: `${strength.pct}%` }}
-            />
+        <div className="mt-2 space-y-1">
+          <div className="grid grid-cols-4 gap-1.5">
+            {[1, 2, 3, 4].map((seg) => {
+              const active = strength.score >= seg + (seg === 4 ? 1 : 0);
+              return (
+                <div
+                  key={seg}
+                  className={`h-1.5 rounded-full transition-colors duration-200 ${
+                    active ? strength.color : 'bg-slate-200 dark:bg-slate-800'
+                  }`}
+                />
+              );
+            })}
           </div>
-          <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
-            {strength.label}
-          </span>
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="text-slate-500 dark:text-slate-400">
+              Mínimo 8 caracteres, mayúscula y número
+            </span>
+            <span className="font-bold text-slate-700 dark:text-slate-200">
+              {strength.label}
+            </span>
+          </div>
         </div>
       )}
     </div>

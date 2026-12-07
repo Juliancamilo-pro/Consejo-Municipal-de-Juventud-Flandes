@@ -367,6 +367,122 @@ export function ConfettiBurst({ active }: { active: boolean }) {
   );
 }
 
+export function PageHeader({
+  eyebrow,
+  title,
+  description,
+  icon,
+  actions,
+  className = '',
+}: {
+  eyebrow?: string;
+  title: string;
+  description?: string;
+  icon?: React.ReactNode;
+  actions?: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <div
+      className={`relative overflow-hidden rounded-3xl border border-slate-200/80 dark:border-slate-800 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md p-5 sm:p-7 shadow-xs ${className}`}
+    >
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -right-12 -top-12 h-40 w-40 rounded-full bg-gradient-to-br from-emerald-500/15 via-sky-500/10 to-transparent blur-2xl"
+      />
+      <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-start gap-3.5 min-w-0">
+          {icon && (
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-600 to-teal-700 text-white shadow-sm">
+              {icon}
+            </div>
+          )}
+          <div className="min-w-0">
+            {eyebrow && (
+              <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                {eyebrow}
+              </p>
+            )}
+            <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight text-balance">
+              {title}
+            </h2>
+            {description && (
+              <p className="mt-1 text-xs sm:text-sm text-slate-600 dark:text-slate-300 max-w-2xl leading-relaxed">
+                {description}
+              </p>
+            )}
+          </div>
+        </div>
+        {actions && <div className="flex flex-wrap items-center gap-2.5 shrink-0">{actions}</div>}
+      </div>
+    </div>
+  );
+}
+
+export function MetricCard({
+  label,
+  value,
+  hint,
+  icon,
+  tone = 'emerald',
+}: {
+  label: string;
+  value: number | string;
+  hint?: string;
+  icon?: React.ReactNode;
+  tone?: 'emerald' | 'sky' | 'amber' | 'violet' | 'rose';
+}) {
+  const toneCls =
+    tone === 'sky'
+      ? 'from-sky-500/12 to-cyan-500/5 text-sky-700 dark:text-sky-300 border-sky-200/70 dark:border-sky-800/60'
+      : tone === 'amber'
+      ? 'from-amber-500/14 to-orange-500/5 text-amber-700 dark:text-amber-300 border-amber-200/70 dark:border-amber-800/60'
+      : tone === 'violet'
+      ? 'from-indigo-500/12 to-violet-500/5 text-indigo-700 dark:text-indigo-300 border-indigo-200/70 dark:border-indigo-800/60'
+      : tone === 'rose'
+      ? 'from-rose-500/12 to-pink-500/5 text-rose-700 dark:text-rose-300 border-rose-200/70 dark:border-rose-800/60'
+      : 'from-emerald-500/12 to-teal-500/5 text-emerald-700 dark:text-emerald-300 border-emerald-200/70 dark:border-emerald-800/60';
+
+  return (
+    <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 shadow-xs hover:shadow-md transition-shadow">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 truncate">{label}</p>
+          <p className="mt-1.5 text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white font-mono-num tabular-nums tracking-tight">
+            {typeof value === 'number' ? <AnimatedCounter value={value} /> : value}
+          </p>
+          {hint && (
+            <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 truncate">{hint}</p>
+          )}
+        </div>
+        {icon && (
+          <div
+            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border bg-gradient-to-br ${toneCls}`}
+          >
+            {icon}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function SurfaceCard({
+  children,
+  className = '',
+}: {
+  children: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <div
+      className={`rounded-3xl border border-slate-200/85 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 shadow-xs ${className}`}
+    >
+      {children}
+    </div>
+  );
+}
+
 export function EmptyState({
   icon,
   title,
@@ -388,19 +504,22 @@ export function EmptyState({
   };
 
   return (
-    <div className="rounded-3xl border border-dashed border-slate-300 dark:border-slate-700 bg-white/60 dark:bg-slate-900/50 p-6 sm:p-10 text-center">
-      <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
+    <div className="relative overflow-hidden rounded-3xl border border-dashed border-slate-300 dark:border-slate-700 bg-gradient-to-b from-white/80 to-slate-50/70 dark:from-slate-900/60 dark:to-slate-950/50 p-7 sm:p-12 text-center">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-500/15 via-sky-500/10 to-amber-500/15 text-emerald-700 dark:text-emerald-300 ring-1 ring-emerald-500/20"
+      >
         {renderIcon()}
       </div>
-      <h4 className="text-base font-semibold text-slate-900 dark:text-white">{title}</h4>
-      <p className="mx-auto mt-1.5 max-w-md text-sm text-slate-600 dark:text-slate-400">
+      <h4 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">{title}</h4>
+      <p className="mx-auto mt-1.5 max-w-md text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
         {description}
       </p>
       {actionLabel && onAction && (
         <button
           type="button"
           onClick={onAction}
-          className="mt-4 inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800 transition-colors cursor-pointer"
+          className="mt-5 cmj-btn-primary"
         >
           {actionLabel}
         </button>
