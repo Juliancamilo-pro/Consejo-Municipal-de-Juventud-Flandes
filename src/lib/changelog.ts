@@ -1,45 +1,47 @@
 import type { ChangelogRelease, UpdateUrgency } from '../types/cmj.ts';
 
 export const APP_VERSION = '1.7.0';
-export const APP_RELEASE_DATE = '2026-12-04';
+export const APP_RELEASE_DATE = '2026-12-07';
 export const APP_DEFAULT_URGENCY: UpdateUrgency = 'normal';
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
     version: '1.7.0',
-    date: '2026-12-04',
+    date: '2026-12-07',
     urgency: 'normal',
-    title: 'Publicación directa de Actas/PDFs, Logo CMJ, Comisiones oficiales y Ley 1581',
+    title: 'Rediseño integral de plataforma, Tarjetón Único de Mesa Directiva y Actas mejoradas',
     highlights: [
-      'Cualquier consejero activo puede publicar o despublicar actas y documentos PDF en Transparencia, conservando el sello de aprobación final para Presidencia.',
-      'Identidad visual organizada: escudo oficial CMJ en el portal y logo institucional exclusivo en actas, PDFs y documentos Word; generación automática de PDF oficial al publicar un acta.',
-      'Carga directa de actas escaneadas o firmadas en PDF desde la creación de actas y en documentos públicos.',
-      'Nomenclatura oficial actualizada de las 5 Comisiones del CMJ con edición privada de objetivo y metas por parte de sus integrantes y Perfil Público ciudadano completo.',
-      'Protección integral de datos personales (Ley 1581 de 2012): eliminación de correos, teléfonos, cédulas y direcciones del directorio y APIs públicas.',
+      'Rediseño visual completo en toda la plataforma (portal público, espacio privado y canal ciudadano) con tipografía moderna (Outfit, Plus Jakarta Sans y JetBrains Mono), tarjetas redondeadas con glassmorphism sutil, fondos orgánicos en modo claro y oscuro, y barra lateral colapsable con búsqueda global (Ctrl+K).',
+      'Nueva pantalla dividida de acceso y registro con cambio directo entre Consejero/a y Ciudadano/a, manteniendo el asistente guiado paso a paso.',
+      'Elección de Mesa Directiva en tarjetón único: votación simultánea para Presidente, Vicepresidente y Secretario con Voto en blanco por cargo, bloqueo opcional de autovoto, postulación múltiple configurable, escrutinio independiente y creación automática de relevos programados.',
+      'Rediseño completo del bloque "Orden del día" en componente reutilizable aplicado al generador de actas, vista previa, sesiones, impresión y exportación PDF.',
+      'Mapeo automático de firmas digitales por cargo (Presidente, Vicepresidente y Secretario) sobre sus casillas autógrafas institucionales, mostrando nombre, insignia, sello, fecha/hora y verificación SHA-256.',
+      'Corrección integral en Actas: marcación fluida de asistencia (Presente, Ausente, Excusa, Tarde, Salió antes) con guardado inmediato, edición completa de asistentes manuales o sincronizados desde sesión y publicación pública libre sin alterar fechas.',
+      'Separación y ajuste visual del logo del Portal Público y del logo oficial para Actas/documentos, junto con formularios espaciados y responsivos sin campos encimados.',
     ],
   },
   {
     version: '1.6.0',
     date: '2026-12-01',
     urgency: 'normal',
-    title: 'Rediseño integral e integración real de Actas y Asistencias',
+    title: 'Asistencias normalizadas, Actas en 7 secciones, PDFs directos y Ley 1581',
     highlights: [
       'Tablas normalizadas attendance_records y attendance_history con trazabilidad completa (canal manual, QR o excusa) y corrección post-cierre auditada.',
       'Check-in QR proyectable con detección automática de tardanza configurable, flujo formal de aprobación/rechazo de excusas y alertas por inasistencias reiteradas.',
-      'Editor estructurado de Actas en 7 secciones con autollenado de quórum, asistencia, votaciones y compromisos, consecutivo sin saltos, asistente IA en 4 modos y adendas de corrección tras la firma.',
-      'Exportación auténtica a Word (.docx) con membrete CMJ, planillas Excel con formato condicional de asistencia y verificación pública de actas por código hash o consecutivo.',
-      'Integración directa con Sesiones, Votaciones, Documentos, Comisiones, Planillas, Ficha de Consejeros y Tablero Principal.',
+      'Editor estructurado de Actas en 7 secciones con autollenado de quórum, asistencia, votaciones y compromisos, consecutivo sin saltos y adendas de corrección tras la firma.',
+      'Carga directa de actas escaneadas o firmadas en PDF, generación automática de PDF oficial al publicar y exportación auténtica a Word (.docx) y Excel (.xlsx).',
+      'Protección integral de datos personales (Ley 1581 de 2012): eliminación de correos, teléfonos, cédulas y direcciones del directorio y APIs públicas.',
     ],
   },
   {
     version: '1.5.0',
     date: '2026-11-30',
     urgency: 'normal',
-    title: 'Identidad festiva del Tolima y actualizaciones sin interrupciones',
+    title: 'Identidad festiva del Tolima, Comisiones oficiales y actualización inteligente',
     highlights: [
-      '25 temas festivos y conmemorativos para Flandes, Tolima y Colombia con soporte automático por calendario (incluyendo Semana Santa y días móviles).',
-      'Programación de fechas y creador de temas personalizados con vista previa sin publicar en el Editor del Portal.',
-      'Motor de actualización inteligente en segundo plano con 3 niveles de aviso, posponer flexible, novedades y respaldo offline.',
+      '25 temas festivos y conmemorativos para Flandes, Tolima y Colombia con soporte automático por calendario (incluyendo Semana Santa y días móviles) y creador de temas personalizados.',
+      'Nomenclatura oficial actualizada de las 5 Comisiones del CMJ con edición privada de objetivos y metas por sus integrantes y Perfil Público completo.',
+      'Motor de actualización inteligente en segundo plano con 3 niveles de aviso, posponer flexible, modal de novedades y respaldo offline.',
       'Protección automática contra pérdida de borradores durante votaciones, sesiones en curso o envíos en progreso.',
     ],
   },
@@ -47,21 +49,58 @@ export const CHANGELOG_RELEASES: ChangelogRelease[] = [
     version: '1.4.0',
     date: '2026-11-18',
     urgency: 'recommended',
-    title: 'Chat CMJ renovado y Canal Ciudadano integrado',
+    title: 'Chat CMJ renovado, Canal Ciudadano y participación en Actas públicas',
     highlights: [
-      'Recepción directa de mensajes ciudadanos por consejero con radicado único y seguimiento en tiempo real.',
-      'Estados de mensaje con chulos de entrega y lectura, mensajes "Ver una vez", encuestas y respuestas rápidas.',
-      'Cuentas ciudadanas verificadas y panel privado aislado para consulta de trámites.',
+      'Recepción directa de solicitudes y PQRS ciudadanas por consejero con radicado único y seguimiento en tiempo real con adjuntos.',
+      'Chat interno renovado con confirmaciones de entrega y lectura, mensajes "Ver una vez", encuestas rápidas y plantillas de respuesta.',
+      'Cuentas ciudadanas verificadas con panel privado aislado para consulta de trámites y notificaciones.',
+      'Reacciones y comentarios moderados por Mesa Directiva en actas públicas, con filtro antispam y validación de sesión activa.',
     ],
   },
   {
     version: '1.3.0',
     date: '2026-10-25',
     urgency: 'normal',
-    title: 'Gestión Departamental y Relevos de Mesa Directiva',
+    title: 'Gestión Departamental, Relevos de Mesa Directiva y Oficios oficiales',
     highlights: [
-      'Módulo de Gestión Departamental (CDJ Tolima) con propuestas, veeduría e informes de interlocución.',
-      'Control de períodos de mandato y relevos programados para Mesa Directiva y coordinadores de comisión.',
+      'Módulo de Gestión e Interlocución Departamental (CDJ Tolima) con propuestas, veeduría juvenil e informes de gestión.',
+      'Control de períodos de mandato y relevos programados para Mesa Directiva, Delegación Departamental y Coordinadores de Comisión.',
+      'Módulo de Correspondencia, Oficios y Plantillas con radicado consecutivo automático (OF-AAAA-NNN), envío por correo y emisión masiva en lote/ZIP.',
+    ],
+  },
+  {
+    version: '1.2.0',
+    date: '2026-10-08',
+    urgency: 'normal',
+    title: 'Planillas en vivo, Agenda Unificada, Banco de Ideas y Certificados QR',
+    highlights: [
+      'Planillas y hojas de cálculo CMJ con matrices en vivo conectadas a sesiones y asistencia, fórmulas seguras, snapshots versionados y exportación.',
+      'Agenda y Calendario Institucional unificado para eventos propios, sesiones, cierres de votación, compromisos y convocatorias.',
+      'Banco Colaborativo de Ideas para proponer iniciativas juveniles, votar apoyos y convertirlas en metas o puntos de agenda.',
+      'Plan de Trabajo en vista Kanban con subtareas y emisión de certificados oficiales verificables en línea mediante código QR.',
+    ],
+  },
+  {
+    version: '1.1.0',
+    date: '2026-09-20',
+    urgency: 'normal',
+    title: 'Archivo Documental, Votaciones Unificadas y Seguridad RBAC',
+    highlights: [
+      'Archivo Documental Institucional con carpetas, versiones restaurables, enlaces temporales y descarga en paquete ZIP.',
+      'Sistema Unificado de Votaciones (plenarias, comisiones y cargos) con modalidad secreta, nominal o mano alzada y cálculo reglamentario de mayorías.',
+      'Matriz granular de roles y permisos con flujo secuencial de aprobación especial (Presidencia → Vicepresidencia → Secretaría).',
+      'Historial de Auditoría inmutable con cadena criptográfica SHA-256 y verificación de integridad en vivo.',
+    ],
+  },
+  {
+    version: '1.0.0',
+    date: '2026-09-01',
+    urgency: 'normal',
+    title: 'Lanzamiento inicial del Portal Oficial CMJ Flandes · Tolima',
+    highlights: [
+      'Portal público institucional con identidad del municipio de Flandes ("Puerta de Oro del Tolima"), directorio de consejeros, comisiones, noticias y galería multimedia.',
+      'Módulos base de Sesiones Plenarias, Actas, Compromisos, Encuestas ciudadanas y administración de Junta Directiva.',
+      'Soporte instalable como Aplicación Web Progresiva (PWA) con modo sin conexión para consulta rápida desde celular y computador.',
     ],
   },
 ];

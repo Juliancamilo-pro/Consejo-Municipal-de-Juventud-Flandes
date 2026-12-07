@@ -152,20 +152,20 @@ export function PWAUpdatePrompt() {
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-lg max-h-[86dvh] flex flex-col rounded-3xl border border-[var(--cmj-border)] bg-[var(--cmj-surface)] shadow-2xl overflow-hidden"
+              className="w-full max-w-2xl max-h-[86dvh] flex flex-col rounded-3xl border border-[var(--cmj-border)] bg-[var(--cmj-surface)] shadow-2xl overflow-hidden"
             >
               <div className="h-1 w-full cmj-tricolor-hairline shrink-0" />
               <div className="px-6 py-4 border-b border-[var(--cmj-border)] flex items-center justify-between gap-3">
                 <div>
                   <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--cmj-accent)] inline-flex items-center gap-1.5">
                     <Sparkles className="h-3.5 w-3.5" />
-                    Portal CMJ Flandes · v{version}
+                    Portal CMJ Flandes · v{version} ({changelog.length} versiones registradas)
                   </p>
                   <h2
                     id="changelog-modal-title"
                     className="text-lg font-extrabold text-[var(--cmj-text)]"
                   >
-                    Novedades y mejoras recientes
+                    Historial de novedades y actualizaciones
                   </h2>
                 </div>
                 <button
