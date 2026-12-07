@@ -1,10 +1,23 @@
 import type { ChangelogRelease, UpdateUrgency } from '../types/cmj.ts';
 
-export const APP_VERSION = '1.7.0';
+export const APP_VERSION = '1.7.5';
 export const APP_RELEASE_DATE = '2026-12-07';
 export const APP_DEFAULT_URGENCY: UpdateUrgency = 'normal';
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version: '1.7.5',
+    date: '2026-12-07',
+    urgency: 'normal',
+    title: 'Blindaje electoral de Mesa Directiva, escrutinio animado y relevo automático 2027',
+    highlights: [
+      'Seguridad transaccional con bloqueo FOR UPDATE y tabla de recibos verificables (vote_receipts) que garantiza un único tarjetón por consejero habilitado.',
+      'Aislamiento estricto del voto secreto: separación total entre quién participó y el sentido del tarjetón, ocultando conteos parciales mientras la votación sigue abierta.',
+      'Nuevo tarjetón guiado paso a paso (Presidente → Vicepresidente → Secretario → Revisar y confirmar) con propuestas breves por candidato, Voto en blanco y comprobante digital.',
+      'Escrutinio oficial animado cargo por cargo con salto de animación, soporte prefers-reduced-motion, segunda vuelta automática para cargos empatados y persistencia del escrutinio.',
+      'Mandatos automáticos de 1 año (1 ene 2027 – 31 dic 2027 hora Colombia) con intercambio atómico de roles sin degradar ascensos cruzados y endpoint cron protegido (/api/cron/role-transitions).',
+    ],
+  },
   {
     version: '1.7.0',
     date: '2026-12-07',

@@ -18,9 +18,11 @@ import {
 import {
   bootstrapInitialRoleTermsIfEmpty,
   processDueRoleTransitions,
+  runRoleTransitionJobOnce,
   syncElectionsAndTransitionsIfNeeded,
   validateHandoverExitDate,
 } from '../services/roleTransitions.ts';
+import { timingSafeEqualStrings } from '../security.ts';
 
 function sanitizeText(input: unknown, maxLen: number): string {
   return String(input || '')
@@ -66,6 +68,35 @@ function canOverrideRoleHandover(me: NonNullable<AuthedRequest['authUser']>, rol
 }
 
 export function registerRoleTermRoutes(app: express.Express) {
+  const handleCronRoleTransitions = async (req: express.Request, res: express.Response) => {
+    try {
+      const expectedSecret = String(process.env.CRON_SECRET || '').trim();
+      if (!expectedSecret) {
+        res.status(503).json({ error: 'CRON_SECRET no configurado en el servidor.' });
+        return;
+      }
+      const authHeader = String(req.headers.authorization || '').trim();
+      const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+      if (!token || !timingSafeEqualStrings(token, expectedSecret)) {
+        res.status(401).json({ error: 'No autorizado para ejecutar cron de relevos.' });
+        return;
+      }
+
+      const result = await runRoleTransitionJobOnce();
+      res.json({
+        ok: true,
+        ...result,
+        ranAt: new Date().toISOString(),
+      });
+    } catch (error) {
+      console.error('Cron role transitions failed:', error);
+      res.status(500).json({ error: 'Error ejecutando el job de transiciones de cargo.' });
+    }
+  };
+
+  app.get('/api/cron/role-transitions', handleCronRoleTransitions);
+  app.post('/api/cron/role-transitions', handleCronRoleTransitions);
+
   app.get('/api/role-terms', requireAuth, async (_req: AuthedRequest, res) => {
     try {
       await bootstrapInitialRoleTermsIfEmpty();

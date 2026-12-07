@@ -14,6 +14,8 @@ import {
 import {
   BLANK_VOTE_OPTION,
   HANDOVER_DEADLINE_DAYS,
+  computeBoardElectionTermWindow,
+  formatBogotaDate,
   formatBogotaDateTime,
   getStartOfTodayBogotaIso,
   isElectiveRole,
@@ -558,13 +560,44 @@ export async function handleElectionClosure(
     return { createdTermId: null, createdTermIds: [] };
   }
 
+  const isBoardElection = voteRow.kind === 'eleccion_mesa_directiva';
+  const boardWindow = isBoardElection
+    ? computeBoardElectionTermWindow(
+        new Date().toISOString(),
+        process.env.BOARD_TERM_START_DATE
+      )
+    : null;
+
+  if (boardWindow) {
+    await db
+      .update(votes)
+      .set({
+        termStartDate: boardWindow.startDateUtcIso,
+        termEndDate: boardWindow.endDateUtcIso,
+        updatedAt: new Date(),
+      })
+      .where(eq(votes.id, voteRow.id));
+  }
+
   const createScheduledTermForRole = async (params: {
     targetRole: ElectiveRoleLabel;
     targetCommId: string;
     winnerUid: string;
     winnerName: string;
+    predefinedStartDate?: string;
+    predefinedEndDate?: string;
+    outgoingCutoffDate?: string;
+    autoActivateNote?: string;
   }): Promise<string | null> => {
-    const { targetRole, targetCommId, winnerUid } = params;
+    const {
+      targetRole,
+      targetCommId,
+      winnerUid,
+      predefinedStartDate = '',
+      predefinedEndDate = '',
+      outgoingCutoffDate = '',
+      autoActivateNote = '',
+    } = params;
     const existingForVote = await db
       .select()
       .from(roleTerms)
@@ -612,13 +645,23 @@ export async function handleElectionClosure(
       roleLabel: targetRole,
       commissionId: targetCommId,
       status: 'programado',
-      startDate: '',
-      endDate: '',
+      startDate: predefinedStartDate,
+      endDate: predefinedEndDate,
       electedByVoteId: voteRow.id,
       previousTermId: outgoingTerm?.id || '',
-      handoverNotes: '',
+      handoverNotes: autoActivateNote,
       createdByUid: actorUid || 'system',
     });
+
+    if (outgoingTerm && outgoingCutoffDate && outgoingTerm.councilorUid !== winnerUid) {
+      await db
+        .update(roleTerms)
+        .set({
+          endDate: outgoingCutoffDate,
+          updatedAt: new Date(),
+        })
+        .where(and(eq(roleTerms.id, outgoingTerm.id), eq(roleTerms.status, 'vigente')));
+    }
 
     const commLabel = targetCommId ? ` (${targetCommId})` : '';
     const notifyTargets = new Set<string>();
@@ -626,6 +669,9 @@ export async function handleElectionClosure(
     if (outgoingTerm?.councilorUid) notifyTargets.add(outgoingTerm.councilorUid);
     const leaderUids = await getLeaderUids(db);
     for (const lUid of leaderUids) notifyTargets.add(lUid);
+
+    const startFmt = predefinedStartDate ? formatBogotaDate(predefinedStartDate) : '';
+    const endFmt = predefinedEndDate ? formatBogotaDate(predefinedEndDate) : '';
 
     for (const targetUid of notifyTargets) {
       const isWinner = targetUid === winnerUid;
@@ -636,13 +682,21 @@ export async function handleElectionClosure(
         title: isWinner
           ? `¡Fuiste electo(a) como ${targetRole}!`
           : isOutgoing
-            ? `Relevo pendiente: ${targetRole}${commLabel}`
+            ? predefinedStartDate
+              ? `Relevo automático programado: ${targetRole}${commLabel}`
+              : `Relevo pendiente: ${targetRole}${commLabel}`
             : `Elección cerrada: ${winnerName} electo(a) como ${targetRole}`,
-        message: isOutgoing
-          ? `${winnerName} fue electo(a) para sucederle en ${targetRole}${commLabel}. Registra la fecha de entrega del cargo en "Usuarios y Mesa → Relevos y Periodos".`
-          : isWinner
-            ? `Has sido electo(a) en la votación "${voteRow.title}". Tus nuevos permisos se activarán automáticamente cuando se cumpla la fecha de entrega del cargo.`
-            : `${winnerName} resultó electo(a) en "${voteRow.title}". El periodo quedó programado pendiente de fecha de entrega.`,
+        message: predefinedStartDate
+          ? isOutgoing
+            ? `${winnerName} fue electo(a) para sucederle en ${targetRole}${commLabel}. El cambio automático de periodo iniciará el ${startFmt}.`
+            : isWinner
+              ? `Has sido electo(a) en "${voteRow.title}" para el periodo de 1 año (${startFmt} – ${endFmt}). Tus permisos se activarán automáticamente al iniciar el periodo.`
+              : `${winnerName} resultó electo(a) en "${voteRow.title}" como ${targetRole} para el periodo ${startFmt} – ${endFmt}.`
+          : isOutgoing
+            ? `${winnerName} fue electo(a) para sucederle en ${targetRole}${commLabel}. Registra la fecha de entrega del cargo en "Usuarios y Mesa → Relevos y Periodos".`
+            : isWinner
+              ? `Has sido electo(a) en la votación "${voteRow.title}". Tus nuevos permisos se activarán automáticamente cuando se cumpla la fecha de entrega del cargo.`
+              : `${winnerName} resultó electo(a) en "${voteRow.title}". El periodo quedó programado pendiente de fecha de entrega.`,
         linkModule: isOutgoing ? 'usuarios' : 'votaciones',
         relatedId: termId,
       });
@@ -651,7 +705,7 @@ export async function handleElectionClosure(
     return termId;
   };
 
-  if (voteRow.kind === 'eleccion_mesa_directiva') {
+  if (isBoardElection) {
     const positions =
       Array.isArray(outcome.boardPositions) && outcome.boardPositions.length > 0
         ? outcome.boardPositions
@@ -666,10 +720,21 @@ export async function handleElectionClosure(
           targetCommId: '',
           winnerUid: pos.winnerUid,
           winnerName: pos.winnerName || pos.winnerUid,
+          predefinedStartDate: boardWindow?.startDateUtcIso || '',
+          predefinedEndDate: boardWindow?.endDateUtcIso || '',
+          outgoingCutoffDate: boardWindow?.outgoingEndDateUtcIso || '',
+          autoActivateNote: boardWindow
+            ? `Periodo institucional de Mesa Directiva (1 año: ${boardWindow.periodLabel})`
+            : '',
         });
         if (termId) createdTermIds.push(termId);
       }
     }
+
+    if (boardWindow?.activateImmediately && createdTermIds.length > 0) {
+      await processDueRoleTransitions();
+    }
+
     return { createdTermId: createdTermIds[0] || null, createdTermIds };
   }
 
@@ -828,9 +893,7 @@ export async function processDueRoleTransitions(): Promise<number> {
 
     const nowMs = Date.now();
     const nowIso = new Date(nowMs).toISOString();
-    let activatedCount = 0;
 
-    // Primero detectamos IDs candidatos sin bloquear demasiado si no hay ninguno vencido
     const candidates = await db
       .select({ id: roleTerms.id, startDate: roleTerms.startDate })
       .from(roleTerms)
@@ -842,35 +905,57 @@ export async function processDueRoleTransitions(): Promise<number> {
 
     if (dueIds.length === 0) return 0;
 
-    for (const termId of dueIds) {
-      const result = await db.transaction(async (tx) => {
-        // Bloqueo FOR UPDATE para garantizar idempotencia ante ejecuciones concurrentes
-        const lockedRes = await tx.execute<{
-          id: string;
-          councilor_uid: string;
-          councilor_name: string;
-          role_label: string;
-          commission_id: string;
-          status: string;
-          start_date: string;
-          previous_term_id: string;
-          elected_by_vote_id: string;
-        }>(
-          sql`SELECT id, councilor_uid, councilor_name, role_label, commission_id, status, start_date, previous_term_id, elected_by_vote_id
-              FROM role_terms
-              WHERE id = ${termId}
-              FOR UPDATE`
-        );
+    interface BatchTransitionItem {
+      termId: string;
+      targetRole: ElectiveRoleLabel;
+      targetCommId: string;
+      incomingUid: string;
+      incomingEmail: string;
+      incomingName: string;
+      incomingCommissionId: string;
+      startDate: string;
+      previousTermId: string;
+      outgoingTerms: Array<{
+        id: string;
+        councilorUid: string;
+        councilorName: string;
+        endDate: string;
+      }>;
+      outgoingUids: string[];
+    }
 
-        const raw = lockedRes.rows[0];
-        if (!raw || raw.status !== 'programado' || !raw.start_date) {
-          return null;
-        }
+    const processedItems = await db.transaction(async (tx): Promise<BatchTransitionItem[]> => {
+      const lockedScheduled = await tx.execute<{
+        id: string;
+        councilor_uid: string;
+        councilor_name: string;
+        role_label: string;
+        commission_id: string;
+        status: string;
+        start_date: string;
+        previous_term_id: string;
+        elected_by_vote_id: string;
+      }>(
+        sql`SELECT id, councilor_uid, councilor_name, role_label, commission_id, status, start_date, previous_term_id, elected_by_vote_id
+            FROM role_terms
+            WHERE status = 'programado'
+            FOR UPDATE`
+      );
+
+      const dueSet = new Set(dueIds);
+      const dueRows = lockedScheduled.rows.filter((raw) => {
+        if (!dueSet.has(raw.id) || raw.status !== 'programado' || !raw.start_date) return false;
         const startMs = Date.parse(raw.start_date);
-        if (Number.isNaN(startMs) || startMs > Date.now()) {
-          return null;
-        }
+        return !Number.isNaN(startMs) && startMs <= Date.now();
+      });
 
+      if (dueRows.length === 0) return [];
+
+      const validItems: BatchTransitionItem[] = [];
+      const allNonCommOutgoingUids = new Set<string>();
+      const commOutgoingPairs: Array<{ uid: string; commId: string }> = [];
+
+      for (const raw of dueRows) {
         const targetRole = raw.role_label as ElectiveRoleLabel;
         const targetCommId = requiresCommissionForRole(targetRole) ? raw.commission_id || '' : '';
 
@@ -895,21 +980,21 @@ export async function processDueRoleTransitions(): Promise<number> {
               updatedAt: new Date(),
             })
             .where(eq(roleTerms.id, raw.id));
-          return null;
+          continue;
         }
 
         const incomingName =
           incomingPub?.fullName || raw.councilor_name || incomingUser.email.split('@')[0];
 
-        // Buscar todos los periodos vigentes de ese mismo cargo (y comisión si aplica) con bloqueo FOR UPDATE
         const vigenteTermsRes = await tx.execute<{
           id: string;
           councilor_uid: string;
           councilor_name: string;
           role_label: string;
           commission_id: string;
+          end_date: string;
         }>(
-          sql`SELECT id, councilor_uid, councilor_name, role_label, commission_id
+          sql`SELECT id, councilor_uid, councilor_name, role_label, commission_id, end_date
               FROM role_terms
               WHERE status = 'vigente'
                 AND role_label = ${targetRole}
@@ -931,7 +1016,6 @@ export async function processDueRoleTransitions(): Promise<number> {
           )
         );
 
-        // Si el cargo es de Mesa/Departamental (no Coordinador de Comisión), también revisar si alguien más en `users` tenía ese rol único
         if (isUniqueRole(targetRole) && targetRole !== 'Coordinador de Comisión') {
           const usersHoldingRole = await tx
             .select({ uid: users.uid })
@@ -944,182 +1028,93 @@ export async function processDueRoleTransitions(): Promise<number> {
           }
         }
 
-        // Cerrar periodos salientes como 'finalizado'
-        for (const outTerm of outgoingTerms) {
+        for (const outUid of outgoingUids) {
+          if (targetRole === 'Coordinador de Comisión') {
+            commOutgoingPairs.push({ uid: outUid, commId: targetCommId });
+          } else {
+            allNonCommOutgoingUids.add(outUid);
+          }
+        }
+
+        validItems.push({
+          termId: raw.id,
+          targetRole,
+          targetCommId,
+          incomingUid: incomingUser.uid,
+          incomingEmail: incomingUser.email,
+          incomingName,
+          incomingCommissionId: incomingUser.commissionId,
+          startDate: raw.start_date,
+          previousTermId: raw.previous_term_id,
+          outgoingTerms: outgoingTerms.map((o) => ({
+            id: o.id,
+            councilorUid: o.councilor_uid,
+            councilorName: o.councilor_name,
+            endDate: o.end_date || '',
+          })),
+          outgoingUids,
+        });
+      }
+
+      if (validItems.length === 0) return [];
+
+      // 1. Cerrar todos los periodos salientes de este lote antes de evaluar roles remanentes
+      for (const item of validItems) {
+        for (const outTerm of item.outgoingTerms) {
           await tx
             .update(roleTerms)
             .set({
               status: 'finalizado',
-              endDate: raw.start_date || nowIso,
+              endDate: outTerm.endDate || item.startDate || nowIso,
               updatedAt: new Date(),
             })
             .where(eq(roleTerms.id, outTerm.id));
         }
+      }
 
-        // Procesar degradación y revocación de permisos temporales del saliente
-        const demotedOutgoingUids: string[] = [];
-        for (const outUid of outgoingUids) {
-          const [outUser] = await tx
-            .select()
-            .from(users)
-            .where(eq(users.uid, outUid))
-            .limit(1);
-          if (!outUser) {
-            if (targetRole !== 'Coordinador de Comisión') {
-              await tx
-                .update(publicCouncilors)
-                .set({
-                  roleLabel: 'Consejero',
-                  cargoDeclarado: 'Consejero',
-                  displayOrder: roleDefaultDisplayOrder('Consejero'),
-                  updatedAt: new Date(),
-                })
-                .where(eq(publicCouncilors.uid, outUid));
-            }
-            continue;
-          }
-
-          if (targetRole === 'Coordinador de Comisión') {
-            // Quitar permisos temporales específicos de esa comisión si tenía
-            await tx
-              .update(grantedPermissions)
-              .set({
-                active: false,
-                revokedAt: nowIso,
-                revokedByUid: 'system',
-                revokedByName: 'Relevo Automático CMJ',
-                revocationReason: `Finalización de período como Coordinador de ${targetCommId}`,
-              })
-              .where(
-                and(
-                  eq(grantedPermissions.userUid, outUid),
-                  eq(grantedPermissions.active, true),
-                  eq(grantedPermissions.targetCommissionId, targetCommId)
-                )
-              );
-          } else {
-            // Verificar si conserva otro cargo vigente (ej. Consejero Departamental)
-            const otherActiveTerms = await tx
-              .select()
-              .from(roleTerms)
-              .where(and(eq(roleTerms.councilorUid, outUid), eq(roleTerms.status, 'vigente')));
-
-            const preservedRole = otherActiveTerms.find(
-              (t) =>
-                t.roleLabel !== targetRole &&
-                t.roleLabel !== 'Coordinador de Comisión' &&
-                t.roleLabel !== 'Consejero'
-            )?.roleLabel as RoleLabel | undefined;
-
-            const nextOutRole: RoleLabel = preservedRole || 'Consejero';
-            const nextOutTier = roleLabelToAccessTier(nextOutRole);
-
-            // Guardia de seguridad: nunca dejar al portal sin Presidente activo
-            let safeToUpdate = true;
-            if (outUser.roleLabel === 'Presidente' && nextOutRole !== 'Presidente' && targetRole !== 'Presidente') {
-              const otherPresidents = await tx
-                .select({ uid: users.uid })
-                .from(users)
-                .where(and(eq(users.roleLabel, 'Presidente'), eq(users.active, true)));
-              const remainingOther = otherPresidents.filter((p) => p.uid !== outUid);
-              if (remainingOther.length === 0) {
-                safeToUpdate = false;
-              }
-            }
-
-            if (safeToUpdate) {
-              await tx
-                .update(users)
-                .set({
-                  roleLabel: nextOutRole,
-                  accessTier: nextOutTier,
-                  cargoDeclarado: nextOutRole,
-                  updatedAt: new Date(),
-                })
-                .where(eq(users.uid, outUid));
-
-              await tx
-                .update(allowedAccounts)
-                .set({
-                  roleLabel: nextOutRole,
-                  accessTier: nextOutTier,
-                  updatedAt: new Date(),
-                })
-                .where(eq(allowedAccounts.email, outUser.email));
-
-              await tx
-                .update(publicCouncilors)
-                .set({
-                  roleLabel: nextOutRole,
-                  cargoDeclarado: nextOutRole,
-                  displayOrder: roleDefaultDisplayOrder(nextOutRole),
-                  updatedAt: new Date(),
-                })
-                .where(eq(publicCouncilors.uid, outUid));
-
-              // Revocar permisos temporales otorgados en el periodo del cargo anterior
-              await tx
-                .update(grantedPermissions)
-                .set({
-                  active: false,
-                  revokedAt: nowIso,
-                  revokedByUid: 'system',
-                  revokedByName: 'Relevo Automático CMJ',
-                  revocationReason: `Cierre de periodo en el cargo ${targetRole}`,
-                })
-                .where(
-                  and(
-                    eq(grantedPermissions.userUid, outUid),
-                    eq(grantedPermissions.active, true)
-                  )
-                );
-
-              demotedOutgoingUids.push(outUid);
-            }
-          }
-        }
-
-        // Promover al ganador entrante
-        if (targetRole === 'Coordinador de Comisión') {
+      // 2. Activar todos los periodos entrantes como 'vigente' y promover a cada ganador
+      const incomingNonCommRoleMap = new Map<string, ElectiveRoleLabel>();
+      for (const item of validItems) {
+        if (item.targetRole === 'Coordinador de Comisión') {
           const [commRow] = await tx
             .select()
             .from(commissions)
-            .where(eq(commissions.id, targetCommId))
+            .where(eq(commissions.id, item.targetCommId))
             .limit(1);
 
           if (commRow) {
             await tx
               .update(commissions)
               .set({
-                coordinatorUid: incomingUser.uid,
-                coordinatorName: incomingName,
+                coordinatorUid: item.incomingUid,
+                coordinatorName: item.incomingName,
                 updatedAt: new Date(),
               })
-              .where(eq(commissions.id, targetCommId));
+              .where(eq(commissions.id, item.targetCommId));
 
-            // Si el ganador no tenía comisión asignada o estaba en otra, vincularlo a la comisión coordinada
-            if (incomingUser.commissionId !== targetCommId) {
+            if (item.incomingCommissionId !== item.targetCommId) {
               await tx
                 .update(users)
-                .set({ commissionId: targetCommId, updatedAt: new Date() })
-                .where(eq(users.uid, incomingUser.uid));
+                .set({ commissionId: item.targetCommId, updatedAt: new Date() })
+                .where(eq(users.uid, item.incomingUid));
               await tx
                 .update(allowedAccounts)
-                .set({ commissionId: targetCommId, updatedAt: new Date() })
-                .where(eq(allowedAccounts.email, incomingUser.email));
+                .set({ commissionId: item.targetCommId, updatedAt: new Date() })
+                .where(eq(allowedAccounts.email, item.incomingEmail));
               await tx
                 .update(publicCouncilors)
                 .set({
-                  commissionId: targetCommId,
+                  commissionId: item.targetCommId,
                   commissionName: commRow.name,
                   updatedAt: new Date(),
                 })
-                .where(eq(publicCouncilors.uid, incomingUser.uid));
+                .where(eq(publicCouncilors.uid, item.incomingUid));
             }
           }
         } else {
-          const nextInRole = targetRole as RoleLabel;
+          const nextInRole = item.targetRole as RoleLabel;
           const nextInTier = roleLabelToAccessTier(nextInRole);
+          incomingNonCommRoleMap.set(item.incomingUid, item.targetRole);
 
           await tx
             .update(users)
@@ -1129,7 +1124,7 @@ export async function processDueRoleTransitions(): Promise<number> {
               cargoDeclarado: nextInRole,
               updatedAt: new Date(),
             })
-            .where(eq(users.uid, incomingUser.uid));
+            .where(eq(users.uid, item.incomingUid));
 
           await tx
             .update(allowedAccounts)
@@ -1138,7 +1133,7 @@ export async function processDueRoleTransitions(): Promise<number> {
               accessTier: nextInTier,
               updatedAt: new Date(),
             })
-            .where(eq(allowedAccounts.email, incomingUser.email));
+            .where(eq(allowedAccounts.email, item.incomingEmail));
 
           await tx
             .update(publicCouncilors)
@@ -1148,78 +1143,208 @@ export async function processDueRoleTransitions(): Promise<number> {
               displayOrder: roleDefaultDisplayOrder(nextInRole),
               updatedAt: new Date(),
             })
-            .where(eq(publicCouncilors.uid, incomingUser.uid));
+            .where(eq(publicCouncilors.uid, item.incomingUid));
         }
 
-        // Activar el nuevo periodo como vigente
         await tx
           .update(roleTerms)
           .set({
             status: 'vigente',
             updatedAt: new Date(),
           })
-          .where(eq(roleTerms.id, raw.id));
+          .where(eq(roleTerms.id, item.termId));
+      }
 
+      // 3. Revocar permisos temporales específicos de comisiones salientes (si no fueron reelegidos)
+      for (const pair of commOutgoingPairs) {
+        const reelectedSameComm = validItems.some(
+          (i) =>
+            i.targetRole === 'Coordinador de Comisión' &&
+            i.targetCommId === pair.commId &&
+            i.incomingUid === pair.uid
+        );
+        if (reelectedSameComm) continue;
+        await tx
+          .update(grantedPermissions)
+          .set({
+            active: false,
+            revokedAt: nowIso,
+            revokedByUid: 'system',
+            revokedByName: 'Relevo Automático CMJ',
+            revocationReason: `Finalización de período como Coordinador de ${pair.commId}`,
+          })
+          .where(
+            and(
+              eq(grantedPermissions.userUid, pair.uid),
+              eq(grantedPermissions.active, true),
+              eq(grantedPermissions.targetCommissionId, pair.commId)
+            )
+          );
+      }
+
+      // 4. Evaluar salientes de Mesa / Departamental solo después de aplicar todas las promociones del lote
+      for (const outUid of allNonCommOutgoingUids) {
+        // Si el consejero saliente asumió otro cargo de Mesa/Departamental en este mismo lote, NO degradar ni revocar
+        if (incomingNonCommRoleMap.has(outUid)) {
+          continue;
+        }
+
+        const [outUser] = await tx
+          .select()
+          .from(users)
+          .where(eq(users.uid, outUid))
+          .limit(1);
+
+        if (!outUser) {
+          await tx
+            .update(publicCouncilors)
+            .set({
+              roleLabel: 'Consejero',
+              cargoDeclarado: 'Consejero',
+              displayOrder: roleDefaultDisplayOrder('Consejero'),
+              updatedAt: new Date(),
+            })
+            .where(eq(publicCouncilors.uid, outUid));
+          continue;
+        }
+
+        // Revisar si conserva otro cargo institucional vigente (ej. Consejero Departamental)
+        const remainingActiveTerms = await tx
+          .select()
+          .from(roleTerms)
+          .where(and(eq(roleTerms.councilorUid, outUid), eq(roleTerms.status, 'vigente')));
+
+        const preservedRole = remainingActiveTerms.find(
+          (t) => t.roleLabel !== 'Coordinador de Comisión' && t.roleLabel !== 'Consejero'
+        )?.roleLabel as RoleLabel | undefined;
+
+        const nextOutRole: RoleLabel = preservedRole || 'Consejero';
+        const nextOutTier = roleLabelToAccessTier(nextOutRole);
+
+        // Guardia de seguridad: nunca dejar al portal sin Presidente activo
+        let safeToUpdate = true;
+        if (outUser.roleLabel === 'Presidente' && nextOutRole !== 'Presidente') {
+          const activePresidents = await tx
+            .select({ uid: users.uid })
+            .from(users)
+            .where(and(eq(users.roleLabel, 'Presidente'), eq(users.active, true)));
+          if (activePresidents.filter((p) => p.uid !== outUid).length === 0) {
+            safeToUpdate = false;
+          }
+        }
+
+        if (safeToUpdate) {
+          await tx
+            .update(users)
+            .set({
+              roleLabel: nextOutRole,
+              accessTier: nextOutTier,
+              cargoDeclarado: nextOutRole,
+              updatedAt: new Date(),
+            })
+            .where(eq(users.uid, outUid));
+
+          await tx
+            .update(allowedAccounts)
+            .set({
+              roleLabel: nextOutRole,
+              accessTier: nextOutTier,
+              updatedAt: new Date(),
+            })
+            .where(eq(allowedAccounts.email, outUser.email));
+
+          await tx
+            .update(publicCouncilors)
+            .set({
+              roleLabel: nextOutRole,
+              cargoDeclarado: nextOutRole,
+              displayOrder: roleDefaultDisplayOrder(nextOutRole),
+              updatedAt: new Date(),
+            })
+            .where(eq(publicCouncilors.uid, outUid));
+
+          if (!preservedRole) {
+            await tx
+              .update(grantedPermissions)
+              .set({
+                active: false,
+                revokedAt: nowIso,
+                revokedByUid: 'system',
+                revokedByName: 'Relevo Automático CMJ',
+                revocationReason: 'Cierre de periodo en Mesa Directiva',
+              })
+              .where(
+                and(
+                  eq(grantedPermissions.userUid, outUid),
+                  eq(grantedPermissions.active, true)
+                )
+              );
+          }
+        }
+      }
+
+      // 5. Registrar auditoría institucional por cada relevo ejecutado
+      for (const item of validItems) {
         await tx.insert(auditLogs).values({
           id: newId('audit'),
           actorUid: 'system',
           actorName: 'Sistema de Relevos CMJ',
           actorRoleLabel: 'Presidente',
-          action: `Ejecutó relevo automático en ${targetRole}${targetCommId ? ` (${targetCommId})` : ''}`,
+          action: `Ejecutó relevo automático en ${item.targetRole}${item.targetCommId ? ` (${item.targetCommId})` : ''}`,
           module: 'Usuarios y Mesa',
-          targetTitle: `${incomingName}${outgoingUids.length ? ` (relevo de ${outgoingTerms.map((o) => o.councilor_name).join(', ')})` : ''}`.slice(0, 180),
+          targetTitle: `${item.incomingName}${item.outgoingUids.length ? ` (relevo de ${item.outgoingTerms.map((o) => o.councilorName).join(', ')})` : ''}`.slice(0, 180),
         });
+      }
 
-        return {
-          termId: raw.id,
-          targetRole,
-          targetCommId,
-          incomingUid: incomingUser.uid,
-          incomingName,
-          outgoingUids,
-          startDate: raw.start_date,
-        };
-      });
+      return validItems;
+    });
 
-      if (result) {
-        activatedCount += 1;
-        await syncUserChatMemberships(result.incomingUid);
-        for (const outUid of result.outgoingUids) {
-          await syncUserChatMemberships(outUid);
-        }
-        if (result.targetCommId) {
-          await syncCommissionChatRoom(result.targetCommId);
-        }
-        const notifyUids = new Set<string>([
-          result.incomingUid,
-          ...result.outgoingUids,
-          ...(await getLeaderUids(db)),
-        ]);
+    if (processedItems.length === 0) return 0;
 
-        for (const targetUid of notifyUids) {
-          const isIncoming = targetUid === result.incomingUid;
-          const isOutgoing = result.outgoingUids.includes(targetUid);
-          await createPortalNotification({
-            userUid: targetUid,
-            type: 'relevo_activado',
-            title: isIncoming
-              ? `¡Has asumido el cargo de ${result.targetRole}!`
-              : isOutgoing
-                ? `Cierre de periodo completado: ${result.targetRole}`
-                : `Relevo activado: ${result.incomingName} asume ${result.targetRole}`,
-            message: isIncoming
-              ? `A partir de ${formatBogotaDateTime(result.startDate)} entraron en vigencia tus funciones y permisos de ${result.targetRole}.`
-              : isOutgoing
-                ? `Se completó tu entrega de cargo en ${result.targetRole} el ${formatBogotaDateTime(result.startDate)}. Gracias por tu gestión.`
-                : `El relevo programado se aplicó automáticamente: ${result.incomingName} es ahora ${result.targetRole}.`,
-            linkModule: 'usuarios',
-            relatedId: result.termId,
-          });
-        }
+    const allIncomingUids = new Set(processedItems.map((i) => i.incomingUid));
+    const chatSyncUids = new Set<string>();
+    for (const item of processedItems) {
+      chatSyncUids.add(item.incomingUid);
+      for (const outUid of item.outgoingUids) chatSyncUids.add(outUid);
+      if (item.targetCommId) {
+        await syncCommissionChatRoom(item.targetCommId);
+      }
+    }
+    for (const uid of chatSyncUids) {
+      await syncUserChatMemberships(uid);
+    }
+
+    const leaderUids = await getLeaderUids(db);
+    for (const item of processedItems) {
+      const notifyUids = new Set<string>([
+        item.incomingUid,
+        ...item.outgoingUids,
+        ...leaderUids,
+      ]);
+
+      for (const targetUid of notifyUids) {
+        const isIncoming = targetUid === item.incomingUid;
+        const isOutgoing = item.outgoingUids.includes(targetUid) && !allIncomingUids.has(targetUid);
+        await createPortalNotification({
+          userUid: targetUid,
+          type: 'relevo_activado',
+          title: isIncoming
+            ? `¡Has asumido el cargo de ${item.targetRole}!`
+            : isOutgoing
+              ? `Cierre de periodo completado: ${item.targetRole}`
+              : `Relevo activado: ${item.incomingName} asume ${item.targetRole}`,
+          message: isIncoming
+            ? `A partir de ${formatBogotaDateTime(item.startDate)} entraron en vigencia tus funciones y permisos de ${item.targetRole}.`
+            : isOutgoing
+              ? `Se completó tu entrega de cargo en ${item.targetRole} el ${formatBogotaDateTime(item.startDate)}. Gracias por tu gestión.`
+              : `El relevo programado se aplicó automáticamente: ${item.incomingName} es ahora ${item.targetRole}.`,
+          linkModule: 'usuarios',
+          relatedId: item.termId,
+        });
       }
     }
 
-    return activatedCount;
+    return processedItems.length;
   });
 }
 

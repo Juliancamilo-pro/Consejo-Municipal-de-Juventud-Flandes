@@ -295,20 +295,25 @@ service cloud.firestore {
 
     function isValidCouncilVote(data) {
       return data.keys().hasAll(['title', 'description', 'options', 'voterUids', 'status', 'createdByUid', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['title', 'description', 'commissionId', 'voteMode', 'options', 'tallies', 'nominalBallots', 'voterUids', 'quorumRequired', 'opensAt', 'closesAt', 'status', 'deadline', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'description', 'kind', 'voteScope', 'commissionId', 'voteMode', 'majorityType', 'options', 'tallies', 'nominalBallots', 'boardPositions', 'boardTallies', 'boardNominalBallots', 'voterUids', 'quorumRequired', 'opensAt', 'closesAt', 'status', 'deadline', 'scrutinyCompletedAt', 'termStartDate', 'termEndDate', 'createdByUid', 'createdAt', 'updatedAt'])
         && data.title is string && data.title.size() >= 3 && data.title.size() <= 180
         && data.description is string && data.description.size() >= 2 && data.description.size() <= 1000
         && (!('commissionId' in data) || isValidId(data.commissionId))
-        && (!('voteMode' in data) || data.voteMode in ['nominal', 'secreto'])
-        && data.options is list && data.options.size() >= 2 && data.options.size() <= 8
-        && (!('tallies' in data) || (data.tallies is map && data.tallies.size() <= 8))
+        && (!('voteMode' in data) || data.voteMode in ['nominal', 'secreto', 'mano_alzada'])
+        && data.options is list && data.options.size() >= 1 && data.options.size() <= 8
+        && (!('tallies' in data) || (data.tallies is map && data.tallies.size() <= 16))
         && (!('nominalBallots' in data) || (data.nominalBallots is map && data.nominalBallots.size() <= 100))
+        && (!('boardNominalBallots' in data) || (data.boardNominalBallots is map && data.boardNominalBallots.size() <= 100))
+        && (data.voteMode != 'secreto' || ((!('nominalBallots' in data) || data.nominalBallots.size() == 0) && (!('boardNominalBallots' in data) || data.boardNominalBallots.size() == 0)))
         && data.voterUids is list && data.voterUids.size() <= 100
         && (!('quorumRequired' in data) || (data.quorumRequired is number && data.quorumRequired >= 1))
         && (!('opensAt' in data) || (data.opensAt is string && data.opensAt.size() <= 40))
         && (!('closesAt' in data) || (data.closesAt is string && data.closesAt.size() <= 40))
-        && data.status in ['abierta', 'cerrada']
+        && data.status in ['programada', 'abierta', 'en_escrutinio', 'cerrada', 'empate', 'sin_resultado']
         && (!('deadline' in data) || (data.deadline is string && data.deadline.size() <= 40))
+        && (!('scrutinyCompletedAt' in data) || (data.scrutinyCompletedAt is string && data.scrutinyCompletedAt.size() <= 40))
+        && (!('termStartDate' in data) || (data.termStartDate is string && data.termStartDate.size() <= 40))
+        && (!('termEndDate' in data) || (data.termEndDate is string && data.termEndDate.size() <= 40))
         && data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -676,10 +681,16 @@ service cloud.firestore {
           && !(request.auth.uid in existing().voterUids)
           && request.auth.uid in incoming().voterUids
           && incoming().voterUids.size() == existing().voterUids.size() + 1
-          && incoming().diff(existing()).affectedKeys().hasOnly(['voterUids', 'tallies', 'nominalBallots', 'updatedAt'])
+          && (existing().voteMode != 'secreto' || incoming().diff(existing()).affectedKeys().hasOnly(['voterUids', 'tallies', 'boardTallies', 'updatedAt']))
+          && (existing().voteMode == 'secreto' || incoming().diff(existing()).affectedKeys().hasOnly(['voterUids', 'tallies', 'nominalBallots', 'boardTallies', 'boardNominalBallots', 'updatedAt']))
         )
       );
       allow delete: if isValidId(voteId) && isLeadership();
+    }
+
+    match /vote_receipts/{receiptId} {
+      allow get: if isSignedIn() && resource.data.voterUid == request.auth.uid;
+      allow list, create, update, delete: if false;
     }
 
     match /commitments/{commitmentId} {

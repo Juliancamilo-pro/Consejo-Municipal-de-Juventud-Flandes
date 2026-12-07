@@ -24,7 +24,7 @@ import {
   Vote,
 } from 'lucide-react';
 import { ApiRequestError, apiRequest, triggerPortalRefresh } from '../../lib/apiClient';
-import { BLANK_VOTE_OPTION, formatBogotaDateTime } from '../../lib/roleTerms';
+import { BLANK_VOTE_OPTION, formatBogotaDate, formatBogotaDateTime } from '../../lib/roleTerms';
 import { useUnsavedChangesGuard } from '../../lib/unsavedChanges';
 import {
   type AccessTier,
@@ -40,6 +40,7 @@ import {
   type RoleLabel,
   type RoleTerm,
   type VoteMode,
+  type VoteReceiptSummary,
   type VoteScope,
   type VoteStatus,
 } from '../../types/cmj';
@@ -115,6 +116,7 @@ export function VotesAndCommitmentsModule({
   const [auditVoteTarget, setAuditVoteTarget] = useState<CouncilVote | null>(null);
   const [confettiActive, setConfettiActive] = useState(false);
   const [creatingRunoffId, setCreatingRunoffId] = useState<string | null>(null);
+  const [localReceipts, setLocalReceipts] = useState<Record<string, VoteReceiptSummary>>({});
   const [nowTick, setNowTick] = useState(() => Date.now());
 
   // Buscador, filtros y paginación
@@ -210,16 +212,28 @@ export function VotesAndCommitmentsModule({
       return;
     }
     try {
-      await apiRequest(`/api/votes/${encodeURIComponent(vote.id)}/cast`, {
+      const res = await apiRequest<{
+        ok: boolean;
+        resultSummary: string;
+        receiptCode?: string;
+        castAt?: string;
+      }>(`/api/votes/${encodeURIComponent(vote.id)}/cast`, {
         method: 'POST',
         body: { option },
       });
+      if (res.receiptCode && res.castAt) {
+        setLocalReceipts((prev) => ({
+          ...prev,
+          [vote.id]: { receiptCode: res.receiptCode!, castAt: res.castAt! },
+        }));
+      }
       triggerPortalRefresh();
       showToast(
         vote.voteMode === 'secreto'
           ? 'Tu voto secreto quedó registrado de forma anónima'
           : `Voto registrado: ${option}`,
-        'success'
+        'success',
+        res.receiptCode ? `Comprobante: ${res.receiptCode}` : undefined
       );
     } catch (err) {
       const msg =
@@ -246,21 +260,45 @@ export function VotesAndCommitmentsModule({
       return;
     }
     try {
-      await apiRequest(`/api/votes/${encodeURIComponent(vote.id)}/cast`, {
+      const res = await apiRequest<{
+        ok: boolean;
+        resultSummary: string;
+        receiptCode?: string;
+        castAt?: string;
+      }>(`/api/votes/${encodeURIComponent(vote.id)}/cast`, {
         method: 'POST',
         body: { boardSelections },
       });
+      if (res.receiptCode && res.castAt) {
+        setLocalReceipts((prev) => ({
+          ...prev,
+          [vote.id]: { receiptCode: res.receiptCode!, castAt: res.castAt! },
+        }));
+      }
       triggerPortalRefresh();
       showToast(
         vote.voteMode === 'secreto'
           ? 'Tu tarjetón secreto quedó registrado de forma anónima'
           : 'Tarjetón único de Mesa Directiva registrado',
-        'success'
+        'success',
+        res.receiptCode ? `Comprobante: ${res.receiptCode}` : undefined
       );
     } catch (err) {
       const msg =
         err instanceof ApiRequestError ? err.message : 'No se pudo registrar tu tarjetón';
       showToast(msg, 'error');
+    }
+  };
+
+  const handleCompleteScrutiny = async (vote: CouncilVote) => {
+    try {
+      await apiRequest(`/api/votes/${encodeURIComponent(vote.id)}/complete-scrutiny`, {
+        method: 'POST',
+        body: {},
+      });
+      triggerPortalRefresh();
+    } catch {
+      // Silencioso: no interrumpe la vista del escrutinio
     }
   };
 
@@ -1067,13 +1105,19 @@ export function VotesAndCommitmentsModule({
                     )}
 
                     {linkedBoardTerms.length > 0 && (
-                      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 px-3 py-2 text-[11px] flex flex-wrap items-center gap-2">
+                      <div className="rounded-xl border border-emerald-200/80 dark:border-emerald-900/50 bg-emerald-50/60 dark:bg-emerald-950/25 px-3 py-2 text-[11px] flex flex-wrap items-center gap-2">
                         <CalendarClock className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" />
-                        <span className="font-semibold text-slate-700 dark:text-slate-200">
-                          Relevos generados en Usuarios y Mesa:{' '}
+                        <span className="font-semibold text-emerald-950 dark:text-emerald-200">
+                          Mandatos programados (1 año):{' '}
                           {linkedBoardTerms
-                            .map((t) => `${t.roleLabel}: ${t.councilorName} (${t.status})`)
-                            .join(' · ')}
+                            .map((t) => {
+                              const range =
+                                t.startDate && t.endDate
+                                  ? ` · ${formatBogotaDate(t.startDate)} – ${formatBogotaDate(t.endDate)}`
+                                  : '';
+                              return `${t.roleLabel}: ${t.councilorName}${range} (${t.status})`;
+                            })
+                            .join(' | ')}
                         </span>
                       </div>
                     )}
@@ -1222,8 +1266,112 @@ export function VotesAndCommitmentsModule({
                         isRoleEligible={isRoleEligible}
                         isTechAdmin={isTechAdmin}
                         actorRoleLabel={actorRoleLabel}
+                        receiptOverride={localReceipts[v.id]}
+                        canCreateRunoff={canCreateVote}
+                        canMarkScrutinyComplete={canCloseVote}
+                        creatingRunoff={creatingRunoffId === v.id}
+                        onCreateRunoff={() => handleCreateRunoff(v)}
+                        onCompleteScrutiny={() => handleCompleteScrutiny(v)}
+                        onWinnerReveal={triggerConfetti}
                         onSubmitBallot={(selections) => handleCastBoardBallot(v, selections)}
                       />
+                    ) : (v.status === 'abierta' || v.status === 'programada') &&
+                      (isElection || mode === 'secreto') ? (
+                      <>
+                        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 p-3.5 space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <span className="font-bold text-slate-800 dark:text-slate-100">
+                              Participación:{' '}
+                              <span className="font-mono-num">
+                                <AnimatedCounter value={totalVotes} /> / {v.quorumRequired || 1}
+                              </span>
+                            </span>
+                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                              <Lock className="h-3.5 w-3.5" />
+                              Resultados reservados hasta el cierre
+                            </span>
+                          </div>
+                          <div className="w-full h-2.5 rounded-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-emerald-600 transition-all duration-500"
+                              style={{
+                                width: `${Math.min(100, Math.round((totalVotes / Math.max(1, v.quorumRequired || 1)) * 100))}%`,
+                              }}
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          {v.options.map((opt, idx) => {
+                            const barColor = VOTE_COLORS[idx % VOTE_COLORS.length];
+                            const myCandidateEntry =
+                              isElection && v.allowSelfVote === false
+                                ? v.candidates?.find((c) => c.uid === uid)
+                                : undefined;
+                            const isBlockedSelfOption = Boolean(
+                              myCandidateEntry &&
+                                myCandidateEntry.fullName.trim().toLowerCase() ===
+                                  opt.trim().toLowerCase()
+                            );
+                            const optionDisabled =
+                              v.status !== 'abierta' ||
+                              alreadyVoted ||
+                              isBlockedSelfOption ||
+                              !isRoleEligible;
+
+                            return (
+                              <button
+                                key={opt}
+                                type="button"
+                                disabled={optionDisabled}
+                                onClick={() => handleCastVote(v, opt)}
+                                className={`min-h-[46px] rounded-xl border px-3.5 py-2.5 text-left text-xs font-bold transition-all flex items-center justify-between gap-2 ${
+                                  optionDisabled
+                                    ? 'border-slate-200 dark:border-slate-800 bg-slate-100/70 dark:bg-slate-900/40 text-slate-500 cursor-not-allowed opacity-70'
+                                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 hover:border-emerald-500 cursor-pointer'
+                                }`}
+                              >
+                                <span className="inline-flex items-center gap-2 truncate">
+                                  <span
+                                    className="h-2.5 w-2.5 rounded-full shrink-0"
+                                    style={{ backgroundColor: barColor }}
+                                  />
+                                  <span className="truncate">{opt}</span>
+                                </span>
+                                {isBlockedSelfOption && (
+                                  <span className="text-[10px] font-normal text-slate-500 shrink-0">
+                                    Tu candidatura
+                                  </span>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {isTechAdmin ? (
+                          <p className="text-[11px] font-semibold text-violet-700 dark:text-violet-300">
+                            Rol técnico sin voto en mociones ni elecciones.
+                          </p>
+                        ) : alreadyVoted ? (
+                          <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 inline-flex items-center gap-1.5">
+                            <CheckCircle2 className="h-3.5 w-3.5" /> Tu voto ya quedó registrado
+                            {(localReceipts[v.id]?.receiptCode || v.myReceipt?.receiptCode) && (
+                              <span className="font-mono-num text-slate-600 dark:text-slate-300">
+                                · Comprobante:{' '}
+                                {localReceipts[v.id]?.receiptCode || v.myReceipt?.receiptCode}
+                              </span>
+                            )}
+                          </p>
+                        ) : !isRoleEligible ? (
+                          <p className="text-[11px] text-slate-500">
+                            Tu cargo ({actorRoleLabel}) no está incluido en los roles habilitados para esta consulta.
+                          </p>
+                        ) : v.status === 'abierta' ? (
+                          <p className="text-[11px] text-slate-500">
+                            Haz clic en una opción para emitir tu voto único.
+                          </p>
+                        ) : null}
+                      </>
                     ) : (
                       <>
                         <div className="flex flex-col sm:flex-row items-center gap-5">
@@ -1325,8 +1473,14 @@ export function VotesAndCommitmentsModule({
                             Rol técnico sin voto en mociones ni elecciones.
                           </p>
                         ) : alreadyVoted ? (
-                          <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 inline-flex items-center gap-1">
+                          <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 inline-flex items-center gap-1.5">
                             <CheckCircle2 className="h-3.5 w-3.5" /> Tu voto ya quedó registrado
+                            {(localReceipts[v.id]?.receiptCode || v.myReceipt?.receiptCode) && (
+                              <span className="font-mono-num text-slate-600 dark:text-slate-300">
+                                · Comprobante:{' '}
+                                {localReceipts[v.id]?.receiptCode || v.myReceipt?.receiptCode}
+                              </span>
+                            )}
                           </p>
                         ) : !isRoleEligible ? (
                           <p className="text-[11px] text-slate-500">

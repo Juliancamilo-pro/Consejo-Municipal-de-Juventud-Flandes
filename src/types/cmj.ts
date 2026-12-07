@@ -653,6 +653,13 @@ export const BOARD_ELECTION_ROLES: BoardPositionRole[] = [
 export interface VoteCandidate {
   uid: string;
   fullName: string;
+  proposal?: string;
+  commissionName?: string;
+}
+
+export interface VoteReceiptSummary {
+  receiptCode: string;
+  castAt: string;
 }
 
 export interface BoardElectionPosition {
@@ -715,6 +722,10 @@ export interface CouncilVote {
   status: VoteStatus;
   resultSummary?: string;
   deadline?: string;
+  scrutinyCompletedAt?: string;
+  termStartDate?: string;
+  termEndDate?: string;
+  myReceipt?: VoteReceiptSummary;
   publicVisibility?: VotePublicVisibility;
   publicPublishAt?: string;
   publicPublishedAt?: string;
@@ -750,6 +761,9 @@ export interface PublicVoteSummary {
   boardNominalBallots?: Record<string, Partial<Record<BoardPositionRole, string>>>;
   resultSummary?: string;
   winnerName?: string;
+  scrutinyCompletedAt?: string;
+  termStartDate?: string;
+  termEndDate?: string;
   createdAt?: unknown;
   closesAt?: string;
 }

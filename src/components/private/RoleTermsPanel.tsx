@@ -18,6 +18,7 @@ import {
   bogotaLocalInputToUtcIso,
   formatBogotaDate,
   formatBogotaDateTime,
+  formatRoleTermPeriodBanner,
   formatTermYearsLabel,
   getBogotaDateString,
   requiresCommissionForRole,
@@ -389,12 +390,19 @@ export function RoleTermsPanel({
                   <div className="rounded-xl bg-slate-50 dark:bg-slate-950/70 px-3 py-2 text-xs text-slate-700 dark:text-slate-200 flex items-center gap-2">
                     <CalendarClock className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0" />
                     {term.startDate ? (
-                      <span>
-                        Entrega oficial programada:{' '}
-                        <strong className="font-mono-num">
-                          {formatBogotaDateTime(term.startDate)}
-                        </strong>
-                      </span>
+                      <div className="space-y-0.5">
+                        <p>
+                          Inicio automático:{' '}
+                          <strong className="font-mono-num">
+                            {formatBogotaDateTime(term.startDate)}
+                          </strong>
+                        </p>
+                        {term.endDate && (
+                          <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                            {formatRoleTermPeriodBanner(term.roleLabel, term.startDate, term.endDate, term.status)}
+                          </p>
+                        )}
+                      </div>
                     ) : (
                       <span>
                         Relevo pendiente: falta registrar la fecha y hora oficial de entrega del cargo.
@@ -505,7 +513,7 @@ export function RoleTermsPanel({
                   {term.endDate && (
                     <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-300 inline-flex items-center gap-1">
                       <Clock className="h-3 w-3 shrink-0" />
-                      Entrega programada: {formatBogotaDateTime(term.endDate)}
+                      Vigencia hasta: {formatBogotaDateTime(term.endDate)}
                     </p>
                   )}
                 </div>

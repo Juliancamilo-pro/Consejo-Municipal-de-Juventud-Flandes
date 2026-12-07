@@ -242,3 +242,108 @@ export function formatTermYearsLabel(startDate?: string, endDate?: string, statu
   }
   return 'Periodo programado';
 }
+
+export const DEFAULT_BOARD_TERM_START_DATE = '2027-01-01';
+export const DEFAULT_BOARD_TERM_MONTHS = 12;
+
+export function resolveConfiguredBoardStartDate(overrideDate?: string): string {
+  const candidate = String(overrideDate || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(candidate)) {
+    const testMs = Date.parse(`${candidate}T00:00:00-05:00`);
+    if (!Number.isNaN(testMs)) return candidate;
+  }
+  return DEFAULT_BOARD_TERM_START_DATE;
+}
+
+function addOneYearMinusOneSecondBogotaIso(startUtcIso: string): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: BOGOTA_TZ,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).formatToParts(new Date(startUtcIso));
+  const y = Number(parts.find((p) => p.type === 'year')?.value || '2027');
+  const m = Number(parts.find((p) => p.type === 'month')?.value || '01');
+  const d = Number(parts.find((p) => p.type === 'day')?.value || '01');
+  const rawHour = parts.find((p) => p.type === 'hour')?.value || '00';
+  const hh = rawHour === '24' ? 0 : Number(rawHour);
+  const mm = Number(parts.find((p) => p.type === 'minute')?.value || '00');
+  const ss = Number(parts.find((p) => p.type === 'second')?.value || '00');
+
+  const pad = (n: number) => String(n).padStart(2, '0');
+  // Construir el instante equivalente un año después en Bogotá (-05:00) y restar 1 segundo
+  const nextYearInstant = Date.parse(
+    `${y + 1}-${pad(m)}-${pad(d)}T${pad(hh)}:${pad(mm)}:${pad(ss)}-05:00`
+  );
+  if (Number.isNaN(nextYearInstant)) {
+    const fallback = Date.parse(startUtcIso) + 365 * 24 * 60 * 60 * 1000 - 1000;
+    return new Date(fallback).toISOString();
+  }
+  return new Date(nextYearInstant - 1000).toISOString();
+}
+
+export interface BoardElectionTermWindow {
+  configuredStartDate: string;
+  startDateUtcIso: string;
+  endDateUtcIso: string;
+  outgoingEndDateUtcIso: string;
+  activateImmediately: boolean;
+  periodLabel: string;
+}
+
+/**
+ * Calcula la ventana exacta de 1 año en hora Colombia (America/Bogota) para la Mesa Directiva electa.
+ * - Si la votación cierra antes del inicio configurado (por defecto 2027-01-01 00:00:00 -05:00),
+ *   el periodo inicia el 1 de enero de 2027 00:00:00 COT y finaliza el 31 de diciembre de 2027 23:59:59 COT.
+ * - Si la votación cierra en o después de la fecha configurada, inicia de inmediato y dura exactamente 1 año.
+ */
+export function computeBoardElectionTermWindow(
+  closedAtIso?: string,
+  configuredStartOverride?: string
+): BoardElectionTermWindow {
+  const configuredStartDate = resolveConfiguredBoardStartDate(configuredStartOverride);
+  const targetStartMs = Date.parse(`${configuredStartDate}T00:00:00-05:00`);
+  const closedMs =
+    closedAtIso && !Number.isNaN(Date.parse(closedAtIso)) ? Date.parse(closedAtIso) : Date.now();
+
+  const activateImmediately = closedMs >= targetStartMs;
+  const startMs = activateImmediately ? closedMs : targetStartMs;
+  const startDateUtcIso = new Date(startMs).toISOString();
+  const endDateUtcIso = addOneYearMinusOneSecondBogotaIso(startDateUtcIso);
+  const outgoingEndDateUtcIso = activateImmediately
+    ? startDateUtcIso
+    : new Date(startMs - 1000).toISOString();
+
+  return {
+    configuredStartDate,
+    startDateUtcIso,
+    endDateUtcIso,
+    outgoingEndDateUtcIso,
+    activateImmediately,
+    periodLabel: `${formatBogotaDate(startDateUtcIso)} – ${formatBogotaDate(endDateUtcIso)}`,
+  };
+}
+
+export function formatRoleTermPeriodBanner(
+  roleLabel: string,
+  startDate?: string,
+  endDate?: string,
+  status?: string
+): string {
+  const startFmt = startDate && !Number.isNaN(Date.parse(startDate)) ? formatBogotaDate(startDate) : '';
+  const endFmt = endDate && !Number.isNaN(Date.parse(endDate)) ? formatBogotaDate(endDate) : '';
+  if (startFmt && endFmt) {
+    return `${roleLabel} · ${startFmt} – ${endFmt}`;
+  }
+  if (startFmt) {
+    return status === 'vigente'
+      ? `${roleLabel} · Desde ${startFmt}`
+      : `${roleLabel} · Inicio ${startFmt}`;
+  }
+  return `${roleLabel} · Pendiente por programar`;
+}
+

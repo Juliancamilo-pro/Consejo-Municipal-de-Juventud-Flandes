@@ -1,6 +1,6 @@
 import React from 'react';
 import { X } from 'lucide-react';
-import { BLANK_VOTE_OPTION } from '../../../lib/roleTerms';
+import { BLANK_VOTE_OPTION, formatBogotaDate } from '../../../lib/roleTerms';
 import {
   BOARD_ELECTION_ROLES,
   type Commission,
@@ -36,6 +36,14 @@ export function PrintableVoteModal({
   const commName = vote.commissionId
     ? commissions.find((c) => c.id === vote.commissionId)?.name
     : undefined;
+  const quorumReq = Math.max(1, vote.quorumRequired || 1);
+  const quorumMet = vote.voterUids.length >= quorumReq;
+  const termPeriodLabel =
+    isBoard && vote.termStartDate && vote.termEndDate
+      ? `${formatBogotaDate(vote.termStartDate)} – ${formatBogotaDate(vote.termEndDate)}`
+      : isBoard
+        ? '1 ene 2027 – 31 dic 2027'
+        : '';
 
   const pdfRows = isBoard
     ? (vote.boardPositions || []).flatMap((pos) => {
@@ -67,9 +75,14 @@ export function PrintableVoteModal({
                 Ámbito: {scopeLabel}
                 {commName ? ` (${commName})` : ''} · Estado: {statusMeta.label} · Modalidad:{' '}
                 {MODE_LABELS[vote.voteMode || 'nominal']} · Regla:{' '}
-                {MAJORITY_LABELS[vote.majorityType || 'simple']} · Participantes:{' '}
-                {vote.voterUids.length}
+                {MAJORITY_LABELS[vote.majorityType || 'simple']} · Quórum:{' '}
+                {vote.voterUids.length}/{quorumReq} ({quorumMet ? 'Cumplido' : 'Insuficiente'})
               </p>
+              {isBoard && termPeriodLabel && (
+                <p className="text-xs font-semibold text-emerald-800 mt-0.5">
+                  Periodo institucional de Mesa Directiva (1 año): {termPeriodLabel}
+                </p>
+              )}
               {vote.kind === 'eleccion_cargo' && vote.targetRole && (
                 <p className="text-xs font-semibold text-emerald-800 mt-0.5">
                   Elección de cargo: {vote.targetRole}
@@ -88,7 +101,7 @@ export function PrintableVoteModal({
                 fileType: 'Escrutinio',
                 fileDetail: vote.title.slice(0, 24),
                 reportTitle: `Acta de Escrutinio — ${vote.title}`,
-                subtitle: `${scopeLabel}${commName ? ` (${commName})` : ''} · ${statusMeta.label}`,
+                subtitle: `${scopeLabel}${commName ? ` (${commName})` : ''} · ${statusMeta.label}${termPeriodLabel ? ` · Periodo ${termPeriodLabel}` : ''}`,
                 moduleName: 'Votaciones de Plenaria',
                 signatures: {
                   scope: vote.commissionId ? 'commission' : 'cmj',
@@ -100,7 +113,7 @@ export function PrintableVoteModal({
                 kpis: [
                   { label: 'Ámbito', value: scopeLabel },
                   { label: 'Modalidad', value: MODE_LABELS[vote.voteMode || 'nominal'] },
-                  { label: 'Mayoría', value: MAJORITY_LABELS[vote.majorityType || 'simple'] },
+                  { label: 'Quórum', value: `${vote.voterUids.length}/${quorumReq} (${quorumMet ? 'OK' : 'Pend.'})` },
                   { label: 'Participantes', value: vote.voterUids.length },
                 ],
                 columns: isBoard
@@ -117,6 +130,9 @@ export function PrintableVoteModal({
                     ],
                 rows: pdfRows,
                 sections: [
+                  ...(termPeriodLabel
+                    ? [{ heading: 'Mandato de Mesa Directiva (1 año)', body: `Vigencia automática: ${termPeriodLabel}` }]
+                    : []),
                   ...(vote.resultSummary
                     ? [{ heading: 'Dictamen Oficial', body: vote.resultSummary }]
                     : []),

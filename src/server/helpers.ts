@@ -46,6 +46,7 @@ import {
   spreadsheets,
   themeSchedules,
   users,
+  voteReceipts,
   votes,
   workPlans,
 } from '../db/schema.ts';
@@ -1064,13 +1065,14 @@ let lastHousekeepingAt = 0;
 export async function buildPrivatePayload(user: AuthedUser) {
   await ensureMinimalStructure();
 
+  await syncElectionsAndTransitionsIfNeeded().catch((e) =>
+    console.error('Passive transition sync error:', e)
+  );
+
   const now = Date.now();
   if (now - lastHousekeepingAt > 90_000) {
     lastHousekeepingAt = now;
     await Promise.all([
-      syncElectionsAndTransitionsIfNeeded().catch((e) =>
-        console.error('Passive transition sync error:', e)
-      ),
       syncPendingReminders48h().catch((e) => console.error('Reminder sync error:', e)),
       expireOutdatedGrantedPermissions().catch((e) => console.error('Grant expiration error:', e)),
       seedDefaultLetterTemplatesIfMissing().catch((e) => console.error('Seed templates error:', e)),
@@ -1169,6 +1171,7 @@ export async function buildPrivatePayload(user: AuthedUser) {
     docShareRows,
     agendaEventRows,
     agendaRsvpRows,
+    myVoteReceiptRows,
   ] = await Promise.all([
     canViewUsers || isApproverOrLeader
       ? db.select().from(grantedPermissions).orderBy(desc(grantedPermissions.grantedAt))
@@ -1205,7 +1208,19 @@ export async function buildPrivatePayload(user: AuthedUser) {
     db.select().from(documentShares).orderBy(desc(documentShares.createdAt)).limit(200),
     db.select().from(agendaEvents).orderBy(desc(agendaEvents.dateIso)),
     db.select().from(agendaRsvps),
+    db
+      .select({
+        voteId: voteReceipts.voteId,
+        receiptCode: voteReceipts.receiptCode,
+        castAt: voteReceipts.castAt,
+      })
+      .from(voteReceipts)
+      .where(eq(voteReceipts.voterUid, user.uid)),
   ]);
+
+  const myReceiptByVoteId = new Map(
+    myVoteReceiptRows.map((r) => [r.voteId, { receiptCode: r.receiptCode, castAt: r.castAt }])
+  );
 
   const activeActaRows = actaRows.filter((a) => !a.deletedAt);
 
@@ -1348,11 +1363,47 @@ export async function buildPrivatePayload(user: AuthedUser) {
     actaEngagementMap,
     agendaEvents: agendaEventRows,
     agendaRsvps: agendaRsvpRows,
-    votes: voteRows.map((v) =>
-      v.voteMode === 'secreto'
-        ? { ...v, nominalBallots: {}, boardNominalBallots: {} }
-        : v
-    ),
+    votes: voteRows.map((v) => {
+      const myReceipt = myReceiptByVoteId.get(v.id);
+      const isOpenOrScheduled = v.status === 'abierta' || v.status === 'programada';
+      const hideOpenTallies =
+        isOpenOrScheduled &&
+        (v.kind === 'eleccion_mesa_directiva' ||
+          v.kind === 'eleccion_cargo' ||
+          v.voteMode === 'secreto');
+
+      if (hideOpenTallies) {
+        return {
+          ...v,
+          tallies: {},
+          boardTallies: {},
+          nominalBallots: {},
+          boardNominalBallots: {},
+          winnerUid: '',
+          winnerName: '',
+          tiedCandidateUids: [],
+          resultSummary:
+            v.status === 'programada'
+              ? 'Votación programada'
+              : `${Array.isArray(v.voterUids) ? v.voterUids.length : 0}/${v.quorumRequired || 1} votos registrados (resultados reservados hasta el cierre oficial)`,
+          ...(myReceipt ? { myReceipt } : {}),
+        };
+      }
+
+      if (v.voteMode === 'secreto') {
+        return {
+          ...v,
+          nominalBallots: {},
+          boardNominalBallots: {},
+          ...(myReceipt ? { myReceipt } : {}),
+        };
+      }
+
+      return {
+        ...v,
+        ...(myReceipt ? { myReceipt } : {}),
+      };
+    }),
     commitments: commitmentRows,
     ideas: ideaRows,
     auditLogs: auditRows,
@@ -1406,6 +1457,7 @@ export function sanitizePublicVotes(
             ? 'eleccion_cargo'
             : 'general';
 
+      const isOpenOrScheduled = v.status === 'abierta' || v.status === 'programada';
       const base: PublicVoteSummary = {
         id: v.id,
         title: v.title,
@@ -1426,9 +1478,12 @@ export function sanitizePublicVotes(
         totalVotesCast: isScheduledFuture ? 0 : (Array.isArray(v.voterUids) ? v.voterUids.length : 0),
         createdAt: v.createdAt,
         closesAt: v.closesAt || undefined,
+        scrutinyCompletedAt: v.scrutinyCompletedAt || undefined,
+        termStartDate: v.termStartDate || undefined,
+        termEndDate: v.termEndDate || undefined,
       };
 
-      if (isScheduledFuture) {
+      if (isScheduledFuture || isOpenOrScheduled) {
         return base;
       }
 

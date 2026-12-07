@@ -55,5 +55,11 @@
       "source": "/((?!api(?:/|$)|assets/|sw\\.js$|workbox-.*\\.js$|manifest\\.webmanifest$|favicon\\.ico$|.*\\.(?:js|mjs|css|map|png|jpe?g|webp|gif|svg|ico|woff2?|ttf|json|txt|xml|webmanifest)$).*)",
       "destination": "/index.html"
     }
+  ],
+  "crons": [
+    {
+      "path": "/api/cron/role-transitions",
+      "schedule": "0 5 * * *"
+    }
   ]
 }

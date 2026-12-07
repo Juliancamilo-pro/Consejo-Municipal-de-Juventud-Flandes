@@ -518,7 +518,7 @@ export const votes = pgTable('votes', {
   targetRole: text('target_role').notNull().default(''),
   targetCommissionId: text('target_commission_id').notNull().default(''),
   candidates: jsonb('candidates')
-    .$type<Array<{ uid: string; fullName: string }>>()
+    .$type<Array<{ uid: string; fullName: string; proposal?: string }>>()
     .notNull()
     .default([]),
   boardPositions: jsonb('board_positions')
@@ -555,6 +555,9 @@ export const votes = pgTable('votes', {
   status: text('status').notNull().default('abierta'),
   resultSummary: text('result_summary').notNull().default(''),
   deadline: text('deadline').notNull().default(''),
+  scrutinyCompletedAt: text('scrutiny_completed_at').notNull().default(''),
+  termStartDate: text('term_start_date').notNull().default(''),
+  termEndDate: text('term_end_date').notNull().default(''),
   publicVisibility: text('public_visibility').notNull().default('oculto'),
   publicPublishAt: text('public_publish_at').notNull().default(''),
   publicPublishedAt: text('public_published_at').notNull().default(''),
@@ -565,6 +568,23 @@ export const votes = pgTable('votes', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
+
+// Recibos de verificación de voto emitidos (aislados de la elección en votos secretos)
+export const voteReceipts = pgTable(
+  'vote_receipts',
+  {
+    id: text('id').primaryKey(),
+    voteId: text('vote_id').notNull(),
+    voterUid: text('voter_uid').notNull(),
+    receiptCode: text('receipt_code').notNull().unique(),
+    castAt: text('cast_at').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('vote_receipts_vote_voter_uidx').on(table.voteId, table.voterUid),
+    index('vote_receipts_code_idx').on(table.receiptCode),
+  ]
+);
 
 export const commitments = pgTable('commitments', {
   id: text('id').primaryKey(),

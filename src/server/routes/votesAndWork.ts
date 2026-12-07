@@ -13,12 +13,14 @@ import {
   sessionAgendaProposals,
   sessions,
   users,
+  voteReceipts,
   votes,
   workPlans,
 } from '../../db/schema.ts';
 import { computeCouncilorAttendanceStats } from '../../lib/attendanceUtils.ts';
 import {
   BLANK_VOTE_OPTION,
+  computeBoardElectionTermWindow,
   isElectiveRole,
   requiresCommissionForRole,
 } from '../../lib/roleTerms.ts';
@@ -102,46 +104,90 @@ function computeVoteResultSummary(v: {
   return `Aprobada (${leader.opt}: ${leader.count}/${total})`;
 }
 
-async function resolveActiveCandidates(rawCandidateUids: unknown[]): Promise<VoteCandidate[]> {
-  const uniqueUids = Array.from(
-    new Set(
-      rawCandidateUids
-        .map((u) => String(u || '').trim())
-        .filter(Boolean)
-    )
-  ).slice(0, 20);
+function sanitizeCandidateProposal(raw: unknown): string {
+  return String(raw || '')
+    .replace(/[\u0000-\u001F\u007F<>]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 240);
+}
 
+async function resolveActiveCandidates(
+  rawCandidates: unknown[],
+  proposalMapOverride?: Map<string, string>
+): Promise<VoteCandidate[]> {
+  const proposalByUid = new Map<string, string>(proposalMapOverride || []);
+  const orderedUids: string[] = [];
+
+  for (const item of rawCandidates) {
+    if (typeof item === 'string') {
+      const uid = item.trim();
+      if (uid && !orderedUids.includes(uid)) orderedUids.push(uid);
+    } else if (item && typeof item === 'object') {
+      const obj = item as { uid?: unknown; proposal?: unknown };
+      const uid = String(obj.uid || '').trim();
+      if (!uid) continue;
+      if (!orderedUids.includes(uid)) orderedUids.push(uid);
+      const cleanProp = sanitizeCandidateProposal(obj.proposal);
+      if (cleanProp) proposalByUid.set(uid, cleanProp);
+    }
+  }
+
+  const uniqueUids = orderedUids.slice(0, 20);
   if (uniqueUids.length === 0) return [];
 
-  const [activeUsers, pubRows] = await Promise.all([
+  const [activeUsers, pubRows, commRows] = await Promise.all([
     db
-      .select({ uid: users.uid, email: users.email, active: users.active, roleLabel: users.roleLabel })
+      .select({
+        uid: users.uid,
+        email: users.email,
+        active: users.active,
+        roleLabel: users.roleLabel,
+        commissionId: users.commissionId,
+      })
       .from(users)
       .where(and(inArray(users.uid, uniqueUids), eq(users.active, true))),
     db
-      .select({ uid: publicCouncilors.uid, fullName: publicCouncilors.fullName, active: publicCouncilors.active })
+      .select({
+        uid: publicCouncilors.uid,
+        fullName: publicCouncilors.fullName,
+        active: publicCouncilors.active,
+        commissionName: publicCouncilors.commissionName,
+      })
       .from(publicCouncilors)
       .where(inArray(publicCouncilors.uid, uniqueUids)),
+    db.select({ id: commissions.id, name: commissions.name }).from(commissions),
   ]);
 
   const userMap = new Map(activeUsers.map((u) => [u.uid, u]));
   const pubMap = new Map(pubRows.map((p) => [p.uid, p]));
+  const commNameMap = new Map(commRows.map((c) => [c.id, c.name]));
 
-  const baseCandidates: Array<{ uid: string; fullName: string; emailPrefix: string }> = [];
+  const baseCandidates: Array<{
+    uid: string;
+    fullName: string;
+    emailPrefix: string;
+    proposal?: string;
+    commissionName?: string;
+  }> = [];
+
   for (const candUid of uniqueUids) {
     const u = userMap.get(candUid);
     if (!u || !u.active || u.roleLabel === 'Administrador técnico') continue;
     const pub = pubMap.get(candUid);
     if (pub && !pub.active) continue;
     const rawName = (pub?.fullName || u.email.split('@')[0] || candUid).trim();
+    const proposal = proposalByUid.get(candUid);
+    const commissionName = pub?.commissionName || commNameMap.get(u.commissionId) || undefined;
     baseCandidates.push({
       uid: candUid,
       fullName: rawName,
       emailPrefix: u.email.split('@')[0] || candUid.slice(-4),
+      ...(proposal ? { proposal } : {}),
+      ...(commissionName ? { commissionName } : {}),
     });
   }
 
-  // Desambiguar si dos candidatos tienen exactamente el mismo nombre completo
   const nameCounts = new Map<string, number>();
   for (const c of baseCandidates) {
     nameCounts.set(c.fullName.toLowerCase(), (nameCounts.get(c.fullName.toLowerCase()) || 0) + 1);
@@ -153,6 +199,8 @@ async function resolveActiveCandidates(rawCandidateUids: unknown[]): Promise<Vot
       (nameCounts.get(c.fullName.toLowerCase()) || 0) > 1
         ? `${c.fullName} (${c.emailPrefix})`
         : c.fullName,
+    ...(c.proposal ? { proposal: c.proposal } : {}),
+    ...(c.commissionName ? { commissionName: c.commissionName } : {}),
   }));
 }
 
@@ -241,15 +289,29 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
         for (const role of BOARD_ELECTION_ROLES) {
           const entry = inputPositions.find(
             (p: unknown) => p && typeof p === 'object' && (p as { role?: string }).role === role
-          ) as { candidateUids?: unknown[]; candidates?: Array<{ uid?: string }> } | undefined;
+          ) as
+            | {
+                candidateUids?: unknown[];
+                candidates?: Array<{ uid?: string; proposal?: string }>;
+                proposals?: Record<string, string>;
+              }
+            | undefined;
 
-          const rawUids = Array.isArray(entry?.candidateUids)
-            ? entry.candidateUids
-            : Array.isArray(entry?.candidates)
-              ? entry.candidates.map((c) => c?.uid || '')
+          const proposalMap = new Map<string, string>();
+          if (entry?.proposals && typeof entry.proposals === 'object') {
+            for (const [uid, prop] of Object.entries(entry.proposals)) {
+              const clean = sanitizeCandidateProposal(prop);
+              if (clean) proposalMap.set(uid, clean);
+            }
+          }
+
+          const rawItems = Array.isArray(entry?.candidates) && entry.candidates.length > 0
+            ? entry.candidates
+            : Array.isArray(entry?.candidateUids)
+              ? entry.candidateUids
               : [];
 
-          const roleCandidates = await resolveActiveCandidates(rawUids);
+          const roleCandidates = await resolveActiveCandidates(rawItems, proposalMap);
           if (roleCandidates.length < 1) {
             res.status(400).json({
               error: `Selecciona al menos un candidato activo para el cargo de ${role}.`,
@@ -366,6 +428,14 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
         },
       ];
 
+      const boardTermPreview =
+        resolvedKind === 'eleccion_mesa_directiva'
+          ? computeBoardElectionTermWindow(
+              cleanClosesAt || nowIso,
+              process.env.BOARD_TERM_START_DATE
+            )
+          : null;
+
       const id = newId('vote');
       await db.insert(votes).values({
         id,
@@ -394,6 +464,9 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
         winnerName: '',
         tiedCandidateUids: [],
         parentVoteId: '',
+        termStartDate: boardTermPreview?.startDateUtcIso || '',
+        termEndDate: boardTermPreview?.endDateUtcIso || '',
+        scrutinyCompletedAt: '',
         commissionId:
           resolvedTargetCommissionId ||
           (typeof commissionId === 'string' ? commissionId.trim().slice(0, 64) : ''),
@@ -492,12 +565,23 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
             } as const;
           }
         }
-        if (vote.voterUids.includes(me.uid)) {
+        const [existingReceipt] = await tx
+          .select({ id: voteReceipts.id })
+          .from(voteReceipts)
+          .where(and(eq(voteReceipts.voteId, id), eq(voteReceipts.voterUid, me.uid)))
+          .limit(1);
+
+        if (vote.voterUids.includes(me.uid) || existingReceipt) {
           return { status: 400, error: 'Ya emitiste tu voto en esta moción.' } as const;
         }
 
         const nextVoterUids = [...vote.voterUids, me.uid];
         const prevAudit = Array.isArray(vote.auditHistory) ? vote.auditHistory : [];
+        const castAt = new Date().toISOString();
+        const receiptCode = `CMJ-VOTO-${id.slice(-4).toUpperCase()}-${crypto
+          .randomBytes(4)
+          .toString('hex')
+          .toUpperCase()}`;
 
         if (vote.kind === 'eleccion_mesa_directiva') {
           if (!rawBoardSelections || typeof rawBoardSelections !== 'object') {
@@ -555,9 +639,9 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
               ? {}
               : { ...(vote.boardNominalBallots || {}), [me.uid]: normalizedSelections };
 
-          const summary = `${nextVoterUids.length}/${vote.quorumRequired || 1} tarjetones registrados (escrutinio en curso)`;
+          const summary = `${nextVoterUids.length}/${vote.quorumRequired || 1} tarjetones registrados (resultados reservados hasta el cierre)`;
           const auditEntry: VoteAuditEntry = {
-            at: new Date().toISOString(),
+            at: castAt,
             actorUid: vote.voteMode === 'secreto' ? undefined : me.uid,
             actorName:
               vote.voteMode === 'secreto'
@@ -566,9 +650,17 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
             action: 'Tarjetón de Mesa Directiva emitido',
             details:
               vote.voteMode === 'secreto'
-                ? 'Tarjetón secreto registrado'
+                ? `Constancia anónima registrada (${receiptCode})`
                 : positions.map((p) => `${p.role}: ${normalizedSelections[p.role]}`).join(' · '),
           };
+
+          await tx.insert(voteReceipts).values({
+            id: newId('rcpt'),
+            voteId: id,
+            voterUid: me.uid,
+            receiptCode,
+            castAt,
+          });
 
           await tx
             .update(votes)
@@ -583,14 +675,13 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
             })
             .where(eq(votes.id, id));
 
-          return { status: 200, ok: true, resultSummary: summary } as const;
+          return { status: 200, ok: true, resultSummary: summary, receiptCode, castAt } as const;
         }
 
         if (!vote.options.includes(option)) {
           return { status: 400, error: 'Opción no válida.' } as const;
         }
 
-        // Restricción de autovoto en elecciones de cargo cuando allowSelfVote === false
         if (vote.kind === 'eleccion_cargo' && !vote.allowSelfVote) {
           const candidates = Array.isArray(vote.candidates)
             ? (vote.candidates as VoteCandidate[])
@@ -612,8 +703,8 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
             : { ...(vote.nominalBallots || {}), [me.uid]: option };
 
         const summary =
-          vote.kind === 'eleccion_cargo'
-            ? `${nextVoterUids.length}/${vote.quorumRequired || 1} votos registrados (escrutinio en curso)`
+          vote.kind === 'eleccion_cargo' || vote.voteMode === 'secreto'
+            ? `${nextVoterUids.length}/${vote.quorumRequired || 1} votos registrados (resultados reservados hasta el cierre)`
             : computeVoteResultSummary({
                 options: vote.options,
                 tallies: nextTallies,
@@ -623,12 +714,23 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
               });
 
         const auditEntry: VoteAuditEntry = {
-          at: new Date().toISOString(),
+          at: castAt,
           actorUid: vote.voteMode === 'secreto' ? undefined : me.uid,
           actorName: vote.voteMode === 'secreto' ? 'Consejero habilitado (voto secreto)' : me.fullName,
           action: 'Voto emitido',
-          details: vote.voteMode === 'secreto' ? 'Papeleta secreta registrada' : `Opción: ${option}`,
+          details:
+            vote.voteMode === 'secreto'
+              ? `Papeleta secreta registrada (${receiptCode})`
+              : `Opción: ${option}`,
         };
+
+        await tx.insert(voteReceipts).values({
+          id: newId('rcpt'),
+          voteId: id,
+          voterUid: me.uid,
+          receiptCode,
+          castAt,
+        });
 
         await tx
           .update(votes)
@@ -642,7 +744,7 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
           })
           .where(eq(votes.id, id));
 
-        return { status: 200, ok: true, resultSummary: summary } as const;
+        return { status: 200, ok: true, resultSummary: summary, receiptCode, castAt } as const;
       });
 
       if (txOutcome.status !== 200) {
@@ -650,10 +752,64 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
         return;
       }
 
-      res.json({ ok: true, resultSummary: txOutcome.resultSummary });
+      res.json({
+        ok: true,
+        resultSummary: txOutcome.resultSummary,
+        receiptCode: txOutcome.receiptCode,
+        castAt: txOutcome.castAt,
+      });
     } catch (error) {
       console.error('Cast vote failed:', error);
       res.status(500).json({ error: 'No fue posible registrar tu voto.' });
+    }
+  });
+
+  app.post('/api/votes/:id/complete-scrutiny', requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const me = req.authUser!;
+      if (!userHasPermission(me, 'votaciones.cerrar') && !isLeadershipTier(me.accessTier)) {
+        sendPermissionDenied(res, 'votaciones.cerrar');
+        return;
+      }
+
+      const id = String(req.params.id);
+      const [existing] = await db.select().from(votes).where(eq(votes.id, id)).limit(1);
+      if (!existing) {
+        res.status(404).json({ error: 'Votación no encontrada.' });
+        return;
+      }
+
+      if (!['cerrada', 'empate', 'sin_resultado'].includes(existing.status)) {
+        res.status(400).json({ error: 'Solo se puede registrar el escrutinio sobre una votación cerrada.' });
+        return;
+      }
+
+      const completedAt = existing.scrutinyCompletedAt || new Date().toISOString();
+      if (!existing.scrutinyCompletedAt) {
+        const prevAudit = Array.isArray(existing.auditHistory) ? existing.auditHistory : [];
+        await db
+          .update(votes)
+          .set({
+            scrutinyCompletedAt: completedAt,
+            auditHistory: [
+              ...prevAudit,
+              {
+                at: completedAt,
+                actorUid: me.uid,
+                actorName: me.fullName,
+                action: 'Escrutinio oficial completado',
+                details: existing.resultSummary || 'Conteo verificado',
+              },
+            ].slice(-80),
+            updatedAt: new Date(),
+          })
+          .where(eq(votes.id, id));
+      }
+
+      res.json({ ok: true, scrutinyCompletedAt: completedAt });
+    } catch (error) {
+      console.error('Complete scrutiny failed:', error);
+      res.status(500).json({ error: 'No fue posible registrar la finalización del escrutinio.' });
     }
   });
 
@@ -666,10 +822,139 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
         res.status(404).json({ error: 'Votación original no encontrada.' });
         return;
       }
-      if (parent.kind !== 'eleccion_cargo' || parent.status !== 'empate') {
+      if (
+        (parent.kind !== 'eleccion_cargo' && parent.kind !== 'eleccion_mesa_directiva') ||
+        parent.status !== 'empate'
+      ) {
         res.status(400).json({
-          error: 'Solo se puede abrir desempate sobre una elección de cargo cerrada en empate.',
+          error: 'Solo se puede abrir desempate sobre una elección cerrada en empate.',
         });
+        return;
+      }
+
+      const existingRunoffs = await db
+        .select({ id: votes.id, status: votes.status })
+        .from(votes)
+        .where(eq(votes.parentVoteId, parent.id));
+
+      if (existingRunoffs.some((r) => r.status === 'abierta' || r.status === 'programada')) {
+        res.status(409).json({
+          error: 'Ya existe una votación de desempate abierta para esta elección.',
+        });
+        return;
+      }
+
+      const runoffId = newId('vote');
+      const customTitle =
+        typeof req.body?.title === 'string' && req.body.title.trim()
+          ? req.body.title.trim().slice(0, 180)
+          : `Desempate: ${parent.title}`.slice(0, 180);
+
+      const closesAt =
+        typeof req.body?.closesAt === 'string' ? req.body.closesAt.slice(0, 40) : '';
+
+      if (parent.kind === 'eleccion_mesa_directiva') {
+        const parentPositions = Array.isArray(parent.boardPositions)
+          ? (parent.boardPositions as BoardElectionPosition[])
+          : [];
+        const tiedPositions = parentPositions.filter(
+          (pos) => pos.status === 'empate' && (pos.tiedCandidateUids?.length || 0) >= 2
+        );
+
+        if (tiedPositions.length === 0) {
+          res.status(400).json({
+            error: 'No se encontraron cargos en empate dentro del tarjetón de Mesa Directiva.',
+          });
+          return;
+        }
+
+        const runoffBoardPositions: BoardElectionPosition[] = [];
+        const runoffBoardTallies: Record<string, Record<string, number>> = {};
+        const unionCandidates = new Map<string, VoteCandidate>();
+
+        for (const pos of tiedPositions) {
+          const tiedSet = new Set(pos.tiedCandidateUids || []);
+          const matchedEntries = (pos.candidates || [])
+            .filter((c) => tiedSet.has(c.uid))
+            .map((c) => ({ uid: c.uid, proposal: c.proposal }));
+          const resolvedRoleCands = await resolveActiveCandidates(
+            matchedEntries.length > 0 ? matchedEntries : pos.tiedCandidateUids || []
+          );
+          if (resolvedRoleCands.length < 2) {
+            res.status(400).json({
+              error: `Al menos dos candidaturas empatadas de ${pos.role} deben seguir activas para abrir el desempate.`,
+            });
+            return;
+          }
+
+          for (const c of resolvedRoleCands) unionCandidates.set(c.uid, c);
+          runoffBoardPositions.push({ role: pos.role, candidates: resolvedRoleCands });
+          runoffBoardTallies[pos.role] = {};
+          for (const c of resolvedRoleCands) {
+            runoffBoardTallies[pos.role][c.fullName] = 0;
+          }
+          runoffBoardTallies[pos.role][BLANK_VOTE_OPTION] = 0;
+        }
+
+        const tiedRolesLabel = runoffBoardPositions.map((p) => p.role).join(', ');
+        const nowIso = new Date().toISOString();
+
+        await db.insert(votes).values({
+          id: runoffId,
+          title: customTitle,
+          description: `Segunda vuelta de desempate en Mesa Directiva para: ${tiedRolesLabel}. Participan únicamente las candidaturas empatadas.`,
+          kind: 'eleccion_mesa_directiva',
+          voteScope: 'mesa_directiva',
+          targetRole: '',
+          targetCommissionId: '',
+          candidates: Array.from(unionCandidates.values()),
+          boardPositions: runoffBoardPositions,
+          boardTallies: runoffBoardTallies,
+          boardNominalBallots: {},
+          allowSelfVote: parent.allowSelfVote,
+          allowMultiRoleCandidate: parent.allowMultiRoleCandidate,
+          winnerUid: '',
+          winnerName: '',
+          tiedCandidateUids: [],
+          parentVoteId: parent.id,
+          termStartDate: parent.termStartDate,
+          termEndDate: parent.termEndDate,
+          scrutinyCompletedAt: '',
+          commissionId: parent.commissionId,
+          sessionId: parent.sessionId,
+          voteMode: parent.voteMode,
+          majorityType: parent.majorityType,
+          eligibleRoles: parent.eligibleRoles,
+          options: ['Tarjetón Único Desempate Mesa Directiva'],
+          tallies: { 'Tarjetón Único Desempate Mesa Directiva': 0 },
+          nominalBallots: {},
+          voterUids: [],
+          quorumRequired: parent.quorumRequired,
+          opensAt: '',
+          closesAt,
+          status: 'abierta',
+          resultSummary: '',
+          deadline: closesAt,
+          auditHistory: [
+            {
+              at: nowIso,
+              actorUid: req.authUser!.uid,
+              actorName: req.authUser!.fullName,
+              action: 'Segunda vuelta Mesa Directiva abierta',
+              details: `Cargos en desempate: ${tiedRolesLabel}`,
+            },
+          ],
+          createdByUid: req.authUser!.uid,
+        });
+
+        await logServerAudit(
+          req.authUser!,
+          `Convocó desempate de Mesa Directiva (${tiedRolesLabel})`,
+          'Votaciones',
+          customTitle
+        );
+
+        res.json({ id: runoffId, ok: true });
         return;
       }
 
@@ -679,19 +964,11 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
         return;
       }
 
-      const existingRunoffs = await db
-        .select({ id: votes.id, status: votes.status })
-        .from(votes)
-        .where(eq(votes.parentVoteId, parent.id));
-
-      if (existingRunoffs.some((r) => r.status === 'abierta')) {
-        res.status(409).json({
-          error: 'Ya existe una votación de desempate abierta para esta elección.',
-        });
-        return;
-      }
-
-      const tiedCandidates = await resolveActiveCandidates(tiedUids);
+      const parentCands = Array.isArray(parent.candidates) ? (parent.candidates as VoteCandidate[]) : [];
+      const proposalOverrides = new Map(
+        parentCands.filter((c) => c.proposal).map((c) => [c.uid, c.proposal!])
+      );
+      const tiedCandidates = await resolveActiveCandidates(tiedUids, proposalOverrides);
       if (tiedCandidates.length < 2) {
         res.status(400).json({
           error: 'Al menos dos candidatos empatados deben permanecer activos para abrir el desempate.',
@@ -703,20 +980,12 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
       const tallies: Record<string, number> = {};
       for (const opt of cleanOpts) tallies[opt] = 0;
 
-      const runoffId = newId('vote');
-      const customTitle =
-        typeof req.body?.title === 'string' && req.body.title.trim()
-          ? req.body.title.trim().slice(0, 180)
-          : `Desempate: ${parent.title}`.slice(0, 180);
-
-      const closesAt =
-        typeof req.body?.closesAt === 'string' ? req.body.closesAt.slice(0, 40) : '';
-
       await db.insert(votes).values({
         id: runoffId,
         title: customTitle,
         description: `Segunda vuelta de desempate para ${parent.targetRole}. Participan únicamente las candidaturas empatadas.`,
         kind: 'eleccion_cargo',
+        voteScope: 'eleccion_cargo',
         targetRole: parent.targetRole,
         targetCommissionId: parent.targetCommissionId,
         candidates: tiedCandidates,
@@ -729,6 +998,7 @@ export function registerVotesAndWorkRoutes(app: express.Express) {
         sessionId: parent.sessionId,
         voteMode: parent.voteMode,
         majorityType: parent.majorityType,
+        eligibleRoles: parent.eligibleRoles,
         options: cleanOpts,
         tallies,
         nominalBallots: {},

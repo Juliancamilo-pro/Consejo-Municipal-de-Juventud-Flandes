@@ -102,6 +102,13 @@ export function VoteCreateWizard({
     Vicepresidente: [],
     Secretario: [],
   });
+  const [boardProposals, setBoardProposals] = useState<
+    Record<BoardPositionRole, Record<string, string>>
+  >({
+    Presidente: {},
+    Vicepresidente: {},
+    Secretario: {},
+  });
   const [allowMultiRoleCandidate, setAllowMultiRoleCandidate] = useState(false);
   const [opensAt, setOpensAt] = useState('');
   const [closesAt, setClosesAt] = useState('');
@@ -259,6 +266,10 @@ export function VoteCreateWizard({
             ? BOARD_ELECTION_ROLES.map((role) => ({
                 role,
                 candidateUids: boardCandidateUids[role] || [],
+                candidates: (boardCandidateUids[role] || []).map((candUid) => ({
+                  uid: candUid,
+                  proposal: (boardProposals[role]?.[candUid] || '').trim().slice(0, 240),
+                })),
               }))
             : undefined,
           allowSelfVote: isElection || isBoardElection ? allowSelfVote : true,
@@ -385,9 +396,14 @@ export function VoteCreateWizard({
 
           {isBoardElection && (
             <div className="rounded-xl border border-emerald-200/70 dark:border-emerald-900/50 bg-white/80 dark:bg-slate-900/70 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <p className="text-xs text-slate-600 dark:text-slate-300">
-                Cada consejero elegirá en un único tarjetón a <strong>Presidente</strong>, <strong>Vicepresidente</strong> y <strong>Secretario</strong>.
-              </p>
+              <div className="text-xs text-slate-600 dark:text-slate-300 space-y-0.5">
+                <p>
+                  Cada consejero elegirá en un único tarjetón a <strong>Presidente</strong>, <strong>Vicepresidente</strong> y <strong>Secretario</strong>.
+                </p>
+                <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                  Los ganadores asumirán automáticamente su cargo por 1 año a partir del 1 de enero de 2027 (hora Colombia).
+                </p>
+              </div>
               <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer shrink-0">
                 <input
                   type="checkbox"
@@ -675,7 +691,7 @@ export function VoteCreateWizard({
                         </span>
                       </div>
 
-                      <div className="max-h-52 overflow-y-auto space-y-1 pr-1">
+                      <div className="max-h-64 overflow-y-auto space-y-1.5 pr-1">
                         {eligibleCandidateCouncilors.map((c) => {
                           const checked = selectedForRole.includes(c.uid);
                           const otherRole = !checked
@@ -685,38 +701,64 @@ export function VoteCreateWizard({
                             : undefined;
                           const lockedByOther = Boolean(otherRole && !allowMultiRoleCandidate);
                           return (
-                            <label
+                            <div
                               key={`${role}-${c.uid}`}
-                              className={`flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs transition-colors ${
+                              className={`rounded-lg px-2 py-1.5 text-xs transition-colors ${
                                 checked
-                                  ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-200 font-semibold cursor-pointer'
+                                  ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-200'
                                   : lockedByOther
-                                    ? 'opacity-50 cursor-not-allowed text-slate-400'
-                                    : 'hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-700 dark:text-slate-300 cursor-pointer'
+                                    ? 'opacity-50 text-slate-400'
+                                    : 'hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-700 dark:text-slate-300'
                               }`}
                             >
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                disabled={lockedByOther}
-                                onChange={(e) =>
-                                  handleToggleBoardCandidate(role, c.uid, e.target.checked)
-                                }
-                                className="h-3.5 w-3.5 accent-emerald-600 shrink-0"
-                              />
-                              <AvatarBadge
-                                name={c.fullName}
-                                photoUrl={c.photoUrl}
-                                thumbUrl={c.photoThumbUrl}
-                                size="xs"
-                              />
-                              <span className="truncate flex-1">{c.fullName}</span>
-                              {otherRole && (
-                                <span className="text-[10px] text-amber-600 dark:text-amber-400 shrink-0">
-                                  En {otherRole}
+                              <label
+                                className={`flex items-center gap-2 ${
+                                  lockedByOther ? 'cursor-not-allowed' : 'cursor-pointer'
+                                }`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  disabled={lockedByOther}
+                                  onChange={(e) =>
+                                    handleToggleBoardCandidate(role, c.uid, e.target.checked)
+                                  }
+                                  className="h-3.5 w-3.5 accent-emerald-600 shrink-0"
+                                />
+                                <AvatarBadge
+                                  name={c.fullName}
+                                  photoUrl={c.photoUrl}
+                                  thumbUrl={c.photoThumbUrl}
+                                  size="xs"
+                                />
+                                <span className={`truncate flex-1 ${checked ? 'font-semibold' : ''}`}>
+                                  {c.fullName}
                                 </span>
+                                {otherRole && (
+                                  <span className="text-[10px] text-amber-600 dark:text-amber-400 shrink-0">
+                                    En {otherRole}
+                                  </span>
+                                )}
+                              </label>
+                              {checked && (
+                                <input
+                                  type="text"
+                                  maxLength={240}
+                                  value={boardProposals[role]?.[c.uid] || ''}
+                                  onChange={(e) =>
+                                    setBoardProposals((prev) => ({
+                                      ...prev,
+                                      [role]: {
+                                        ...(prev[role] || {}),
+                                        [c.uid]: e.target.value,
+                                      },
+                                    }))
+                                  }
+                                  placeholder={`Propuesta breve de ${c.fullName.split(' ')[0]} (opcional)`}
+                                  className="mt-1.5 w-full rounded-lg border border-emerald-200/80 dark:border-emerald-800/70 bg-white dark:bg-slate-950 px-2.5 py-1 text-[11px] text-slate-700 dark:text-slate-200 placeholder:text-slate-400"
+                                />
                               )}
-                            </label>
+                            </div>
                           );
                         })}
                       </div>
