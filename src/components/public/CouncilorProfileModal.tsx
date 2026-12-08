@@ -12,6 +12,8 @@ import {
   MapPin,
   MessageSquareText,
   Plus,
+  Printer,
+  QrCode,
   RefreshCw,
   Share2,
   ShieldCheck,
@@ -25,12 +27,14 @@ import {
 import { motion } from 'motion/react';
 import { ApiRequestError, apiRequest } from '../../lib/apiClient';
 import { ATTENDANCE_STATUS_META } from '../../lib/attendanceUtils';
+import { buildQrMatrix } from '../../lib/export/qrCanvas';
 import {
   formatOfflineCacheAge,
   loadCouncilorProfileCache,
   saveCouncilorProfileCache,
 } from '../../lib/offlineLiteStore';
 import { formatBogotaDate } from '../../lib/roleTerms';
+import { computeCouncilorBadges } from '../../lib/youthKnowledgeBase';
 import type {
   AchievementCategory,
   AttendanceStatus,
@@ -41,6 +45,7 @@ import type {
   HeartToggleResponse,
   PublicCouncilor,
 } from '../../types/cmj';
+import { BrandLogo } from '../BrandLogo';
 import { useToast } from '../ToastProvider';
 import { VerifiedBadge } from '../VerifiedBadge';
 import { SkeletonBlock } from '../ui/AnimatedPrimitives';
@@ -48,7 +53,7 @@ import { AvatarBadge } from './AvatarBadge';
 import { HeartSupportButton } from './HeartSupportButton';
 import { ExportMenu } from '../export/ExportMenu';
 
-type ProfileTab = 'logros' | 'metas' | 'asistencias' | 'votaciones' | 'certificados';
+type ProfileTab = 'logros' | 'metas' | 'asistencias' | 'votaciones' | 'certificados' | 'carnet';
 
 const CERT_TYPE_LABELS: Record<CertificateType, string> = {
   participacion: 'Participación Activa',
@@ -592,6 +597,43 @@ export function CouncilorProfileModal({
               </div>
             </div>
 
+            {(() => {
+              const computedBadges = computeCouncilorBadges({
+                roleLabel: activeCouncilor.roleLabel,
+                verificado: activeCouncilor.verificado,
+                attendance: profileData?.attendance || null,
+                achievements: profileData?.achievements || [],
+                goals: profileData?.goals || [],
+                heartsCount: heartCount,
+              });
+              if (computedBadges.length === 0) return null;
+              return (
+                <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-200/70 dark:border-slate-800">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    Insignias:
+                  </span>
+                  {computedBadges.map((badge) => (
+                    <span
+                      key={badge.id}
+                      title={badge.detail}
+                      className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-bold ${
+                        badge.tone === 'amber'
+                          ? 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300'
+                          : badge.tone === 'sky'
+                          ? 'border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-300'
+                          : badge.tone === 'indigo'
+                          ? 'border-indigo-200 bg-indigo-50 text-indigo-800 dark:border-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-300'
+                          : 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
+                      }`}
+                    >
+                      <Award className="h-3 w-3 shrink-0" />
+                      {badge.label}
+                    </span>
+                  ))}
+                </div>
+              );
+            })()}
+
             {activeCouncilor.bio && (
               <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed whitespace-pre-wrap border-t border-slate-200/70 dark:border-slate-800 pt-4">
                 {activeCouncilor.bio}
@@ -667,6 +709,12 @@ export function CouncilorProfileModal({
                   label: 'Certificados',
                   icon: ShieldCheck,
                   count: profileData?.certificates?.length || undefined,
+                },
+                {
+                  id: 'carnet',
+                  label: 'Carnet QR',
+                  icon: QrCode,
+                  count: undefined,
                 },
               ] as const
             ).map((tab) => {
@@ -1469,6 +1517,103 @@ export function CouncilorProfileModal({
                         ))}
                       </div>
                     )}
+                  </div>
+                )}
+
+                {activeTab === 'carnet' && (
+                  <div className="space-y-4">
+                    <div className="rounded-3xl border border-emerald-200 dark:border-emerald-800 bg-gradient-to-br from-emerald-50 via-white to-amber-50 dark:from-slate-900 dark:via-emerald-950/30 dark:to-slate-950 p-6 space-y-5">
+                      <div className="h-1.5 w-full rounded-full cmj-tricolor-hairline" />
+                      <div className="flex flex-col sm:flex-row items-center sm:items-start justify-between gap-5">
+                        <div className="flex items-start gap-4">
+                          <BrandLogo variant="portal" size="md" />
+                          <div className="space-y-1">
+                            <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                              Credencial Digital Oficial · Flandes, Tolima
+                            </p>
+                            <h3 className="font-display text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white">
+                              {activeCouncilor.fullName}
+                            </h3>
+                            <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                              {activeCouncilor.roleLabel} ·{' '}
+                              {activeCouncilor.commissionName || 'Plenaria CMJ'}
+                            </p>
+                            <p className="font-mono-num text-[11px] text-slate-500 dark:text-slate-400">
+                              ID Credencial: CMJ-FL-{activeCouncilor.id.slice(0, 8).toUpperCase()}
+                            </p>
+                          </div>
+                        </div>
+
+                        {(() => {
+                          const verifyUrl =
+                            typeof window !== 'undefined'
+                              ? `${window.location.origin}/#consejero-${encodeURIComponent(activeCouncilor.id)}`
+                              : `#consejero-${activeCouncilor.id}`;
+                          const qrMatrix = buildQrMatrix(verifyUrl, 21);
+                          return (
+                            <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white p-3 flex flex-col items-center gap-1.5 shrink-0">
+                              <svg
+                                width={108}
+                                height={108}
+                                viewBox={`0 0 ${qrMatrix.length} ${qrMatrix.length}`}
+                                role="img"
+                                aria-label="Código QR de verificación del consejero"
+                              >
+                                <rect width={qrMatrix.length} height={qrMatrix.length} fill="#FFFFFF" />
+                                {qrMatrix.map((row, r) =>
+                                  row.map((cell, c) =>
+                                    cell ? (
+                                      <rect
+                                        key={`${r}-${c}`}
+                                        x={c}
+                                        y={r}
+                                        width={1}
+                                        height={1}
+                                        fill="#0F172A"
+                                      />
+                                    ) : null
+                                  )
+                                )}
+                              </svg>
+                              <span className="font-mono-num text-[10px] font-bold text-slate-700">
+                                Verificar identidad
+                              </span>
+                            </div>
+                          );
+                        })()}
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-200 dark:border-slate-800 text-xs">
+                        <span className="text-slate-600 dark:text-slate-300">
+                          Válida en territorio municipal bajo Ley 1622 de 2013 y Ley 1885 de 2018.
+                        </span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const link =
+                                typeof window !== 'undefined'
+                                  ? `${window.location.origin}/#consejero-${encodeURIComponent(activeCouncilor.id)}`
+                                  : `#consejero-${activeCouncilor.id}`;
+                              void navigator.clipboard?.writeText(link);
+                              showToast('Enlace del Carnet QR copiado.', 'success');
+                            }}
+                            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-semibold cursor-pointer"
+                          >
+                            <Copy className="h-3.5 w-3.5" />
+                            Copiar enlace QR
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => window.print()}
+                            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3.5 text-xs font-bold text-white cursor-pointer"
+                          >
+                            <Printer className="h-3.5 w-3.5" />
+                            Imprimir carnet
+                          </button>
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 )}
               </div>

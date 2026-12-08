@@ -119,6 +119,9 @@ const DepartamentalModule = lazy(() =>
 const ChatModule = lazy(() =>
   import('./ChatModule').then((m) => ({ default: m.ChatModule }))
 );
+const CivicProgramsAdminModule = lazy(() =>
+  import('./CivicProgramsAdminModule').then((m) => ({ default: m.CivicProgramsAdminModule }))
+);
 
 function ModuleLoadingFallback() {
   return (
@@ -1493,6 +1496,8 @@ export function PrivatePortal({
                         onOpenCommission={handleOpenCommissionModule}
                       />
                     )}
+
+                    {activeModule === 'gestion_juvenil' && <CivicProgramsAdminModule />}
 
                     {activeModule === 'guia' && (
                       <RoleGuideModule

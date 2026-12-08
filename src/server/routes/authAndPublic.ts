@@ -46,6 +46,7 @@ import {
   resolveActiveThemeForDate,
 } from '../../lib/festiveThemes.ts';
 import type { Commission, PublicCalendarEvent, PublicCouncilor, RoleTerm } from '../../types/cmj.ts';
+import { getCivicPublicStateBundle } from './civicEngagement.ts';
 import { resolveHeartContext } from './councilorPublicProfiles.ts';
 import { computeActaVerificationHash } from './sessionsAndActas.ts';
 import {
@@ -1284,9 +1285,10 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
         themeScheduleRows,
         customThemeRows,
         voteRows,
-        publicIdeaRows,
+        publicIdeasRows,
         agendaRows,
         publicSessionRows,
+        civicBundle,
       ] = await Promise.all([
         db.select().from(portalSettings).where(eq(portalSettings.id, 'site_content')).limit(1),
         db.select().from(commissions),
@@ -1368,13 +1370,14 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
           .where(
             and(
               eq(ideasInbox.publicVisible, true),
-              inArray(ideasInbox.status, ['aprobada', 'en_ejecucion', 'completada'])
+              inArray(ideasInbox.status, ['nueva', 'en_revision', 'aprobada', 'en_ejecucion', 'completada'])
             )
           )
           .orderBy(desc(ideasInbox.createdAt))
-          .limit(24),
+          .limit(36),
         db.select().from(agendaEvents).orderBy(desc(agendaEvents.dateIso)).limit(40),
         db.select().from(sessions).orderBy(desc(sessions.dateIso)).limit(24),
+        getCivicPublicStateBundle(),
       ]);
 
       const heartCounts: Record<string, number> = {};
@@ -1510,7 +1513,7 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
         actas: publicActas,
         actaEngagementMap,
         publicVotes: sanitizePublicVotes(voteRows, commRows, pubRows),
-        publicIdeas: publicIdeaRows.map((i) => ({
+        publicIdeas: publicIdeasRows.map((i) => ({
           id: i.id,
           title: i.title,
           description: i.description,
@@ -1529,6 +1532,7 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
           oversight: publicDeptOversight.map(({ authorUid: _uid, ...rest }) => rest),
           reports: publicDeptReports.map(({ authorUid: _uid, ...rest }) => rest),
         },
+        ...civicBundle,
       });
     } catch (error) {
       console.error('Public state fetch failed:', error);

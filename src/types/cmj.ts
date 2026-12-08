@@ -1304,6 +1304,9 @@ export type PublicSection =
   | 'consejeros'
   | 'comisiones'
   | 'transparencia'
+  | 'participacion'
+  | 'mapa'
+  | 'oportunidades'
   | 'noticias'
   | 'galeria'
   | 'documentos'
@@ -1324,6 +1327,7 @@ export type PrivateModule =
   | 'encuestas'
   | 'agenda'
   | 'buzon'
+  | 'gestion_juvenil'
   | 'auditoria'
   | 'plantillas'
   | 'plan_trabajo'
@@ -2357,4 +2361,149 @@ export interface ActaEngagementStatsResponse {
   pendingReports: number;
   dailyViews14d: Array<{ dayKey: string; count: number }>;
 }
+
+// v1.8.0 · Participación Juvenil Viva y Territorio Flandes
+export type ParticipatoryBudgetCategoryId =
+  | 'deporte'
+  | 'cultura'
+  | 'empleo'
+  | 'ambiente'
+  | 'educacion'
+  | 'salud_mental';
+
+export interface ParticipatoryBudgetDistribution {
+  deporte: number;
+  cultura: number;
+  empleo: number;
+  ambiente: number;
+  educacion: number;
+  saludMental: number;
+}
+
+export interface ParticipatoryBudgetSummary {
+  totalVotes: number;
+  averages: ParticipatoryBudgetDistribution;
+}
+
+export type TerritoryReportCategory =
+  | 'iluminacion'
+  | 'seguridad'
+  | 'deporte'
+  | 'ambiente'
+  | 'cultura'
+  | 'educacion';
+
+export type TerritoryReportStatus = 'recibido' | 'en_gestion' | 'resuelto';
+
+export interface TerritoryReport {
+  id: string;
+  sectorId: string;
+  sectorName: string;
+  category: TerritoryReportCategory;
+  title: string;
+  description: string;
+  authorName: string;
+  status: TerritoryReportStatus;
+  responseNote?: string;
+  supportsCount: number;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export type YouthCollectiveCategory =
+  | 'deportivo'
+  | 'cultural'
+  | 'ambiental'
+  | 'estudiantil'
+  | 'emprendimiento';
+
+export type YouthCollectiveStatus = 'pendiente' | 'verificado' | 'rechazado';
+
+export interface YouthCollective {
+  id: string;
+  name: string;
+  category: YouthCollectiveCategory;
+  neighborhood: string;
+  description: string;
+  memberCount: number;
+  contactChannel?: string;
+  leaderName: string;
+  status: YouthCollectiveStatus;
+  createdAt: string;
+}
+
+export type YouthOpportunityCategory =
+  | 'beca'
+  | 'empleo'
+  | 'emprendimiento'
+  | 'sena'
+  | 'convocatoria';
+
+export interface YouthOpportunity {
+  id: string;
+  title: string;
+  organization: string;
+  category: YouthOpportunityCategory;
+  ageRange: string;
+  deadlineIso: string;
+  location: string;
+  description: string;
+  requirements?: string;
+  applyUrl?: string;
+  active: boolean;
+  createdAt: string;
+}
+
+export type VolunteerStatus = 'pendiente' | 'activo' | 'certificado' | 'rechazado';
+
+export interface VolunteerRecord {
+  id: string;
+  verificationCode: string;
+  youthName: string;
+  neighborhood: string;
+  schoolOrEntity?: string;
+  activityArea: string;
+  hoursCompleted: number;
+  status: VolunteerStatus;
+  notes?: string;
+  certifiedByName?: string;
+  certifiedAt?: string;
+  createdAt: string;
+}
+
+export interface PublicWorkPlanAxisMetric {
+  axis: string;
+  total: number;
+  completed: number;
+  avgProgress: number;
+}
+
+export interface PublicTimelineMilestone {
+  id: string;
+  kind: 'acta' | 'sesion' | 'votacion' | 'meta';
+  dateIso: string;
+  title: string;
+  subtitle: string;
+}
+
+export interface PublicTransparencyMetrics {
+  workPlansTotal: number;
+  workPlansCompleted: number;
+  commitmentsTotal: number;
+  commitmentsCompleted: number;
+  sessionsHeld: number;
+  attendanceAverageRate: number;
+  publicActasCount: number;
+  executedIdeasCount: number;
+  axes: PublicWorkPlanAxisMetric[];
+  timeline: PublicTimelineMilestone[];
+}
+
+export interface YouthAssistantResponse {
+  answer: string;
+  source: 'gemini' | 'offline_faq';
+  suggestedSection?: PublicSection;
+  suggestedLabel?: string;
+}
+
 

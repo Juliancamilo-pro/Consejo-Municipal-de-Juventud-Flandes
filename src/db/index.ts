@@ -1425,6 +1425,93 @@ export async function ensureDatabaseTables(): Promise<void> {
           created_at TIMESTAMP NOT NULL DEFAULT NOW()
         )`,
       ],
+      [
+        'participatory_budget_votes',
+        `CREATE TABLE IF NOT EXISTS participatory_budget_votes (
+          id TEXT PRIMARY KEY,
+          deporte INTEGER NOT NULL DEFAULT 0,
+          cultura INTEGER NOT NULL DEFAULT 0,
+          empleo INTEGER NOT NULL DEFAULT 0,
+          ambiente INTEGER NOT NULL DEFAULT 0,
+          educacion INTEGER NOT NULL DEFAULT 0,
+          salud_mental INTEGER NOT NULL DEFAULT 0,
+          neighborhood TEXT NOT NULL DEFAULT '',
+          age_group TEXT NOT NULL DEFAULT '',
+          voter_key TEXT NOT NULL DEFAULT '',
+          created_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )`,
+      ],
+      [
+        'territory_reports',
+        `CREATE TABLE IF NOT EXISTS territory_reports (
+          id TEXT PRIMARY KEY,
+          sector_id TEXT NOT NULL,
+          sector_name TEXT NOT NULL,
+          category TEXT NOT NULL,
+          title TEXT NOT NULL,
+          description TEXT NOT NULL,
+          author_name TEXT NOT NULL DEFAULT 'Joven de Flandes',
+          status TEXT NOT NULL DEFAULT 'recibido',
+          response_note TEXT NOT NULL DEFAULT '',
+          supports_count INTEGER NOT NULL DEFAULT 1,
+          supporter_keys JSONB NOT NULL DEFAULT '[]'::jsonb,
+          created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )`,
+      ],
+      [
+        'youth_collectives',
+        `CREATE TABLE IF NOT EXISTS youth_collectives (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          category TEXT NOT NULL,
+          neighborhood TEXT NOT NULL,
+          description TEXT NOT NULL,
+          member_count INTEGER NOT NULL DEFAULT 5,
+          contact_channel TEXT NOT NULL DEFAULT '',
+          leader_name TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'pendiente',
+          created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )`,
+      ],
+      [
+        'youth_opportunities',
+        `CREATE TABLE IF NOT EXISTS youth_opportunities (
+          id TEXT PRIMARY KEY,
+          title TEXT NOT NULL,
+          organization TEXT NOT NULL,
+          category TEXT NOT NULL,
+          age_range TEXT NOT NULL DEFAULT '14 a 28 años',
+          deadline_iso TEXT NOT NULL,
+          location TEXT NOT NULL DEFAULT 'Flandes, Tolima',
+          description TEXT NOT NULL,
+          requirements TEXT NOT NULL DEFAULT '',
+          apply_url TEXT NOT NULL DEFAULT '',
+          active BOOLEAN NOT NULL DEFAULT true,
+          created_by_uid TEXT NOT NULL DEFAULT '',
+          created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )`,
+      ],
+      [
+        'volunteer_records',
+        `CREATE TABLE IF NOT EXISTS volunteer_records (
+          id TEXT PRIMARY KEY,
+          verification_code TEXT NOT NULL UNIQUE,
+          youth_name TEXT NOT NULL,
+          neighborhood TEXT NOT NULL,
+          school_or_entity TEXT NOT NULL DEFAULT '',
+          activity_area TEXT NOT NULL,
+          hours_completed INTEGER NOT NULL DEFAULT 0,
+          status TEXT NOT NULL DEFAULT 'pendiente',
+          notes TEXT NOT NULL DEFAULT '',
+          certified_by_name TEXT NOT NULL DEFAULT '',
+          certified_at TEXT NOT NULL DEFAULT '',
+          created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )`,
+      ],
     ];
 
     try {
@@ -1606,6 +1693,26 @@ export async function ensureDatabaseTables(): Promise<void> {
         [
           'vote_receipts_code_idx',
           `CREATE INDEX IF NOT EXISTS vote_receipts_code_idx ON vote_receipts (receipt_code)`,
+        ],
+        [
+          'participatory_budget_created_idx',
+          `CREATE INDEX IF NOT EXISTS participatory_budget_created_idx ON participatory_budget_votes (created_at)`,
+        ],
+        [
+          'territory_reports_sector_idx',
+          `CREATE INDEX IF NOT EXISTS territory_reports_sector_idx ON territory_reports (sector_id, status)`,
+        ],
+        [
+          'youth_collectives_status_idx',
+          `CREATE INDEX IF NOT EXISTS youth_collectives_status_idx ON youth_collectives (status, category)`,
+        ],
+        [
+          'youth_opportunities_active_idx',
+          `CREATE INDEX IF NOT EXISTS youth_opportunities_active_idx ON youth_opportunities (active, deadline_iso)`,
+        ],
+        [
+          'volunteer_records_code_idx',
+          `CREATE INDEX IF NOT EXISTS volunteer_records_code_idx ON volunteer_records (verification_code, status)`,
         ],
       ];
       for (const [idxName, idxSql] of chatIndexes) {

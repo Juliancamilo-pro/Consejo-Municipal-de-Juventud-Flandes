@@ -249,7 +249,7 @@ export function BoardElectionBallot({
           </div>
 
           {/* Barra de navegación por pasos */}
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-2.5">
             {positions.map((pos, idx) => {
               const isCurrent = stepIndex === idx;
               const isDone = Boolean(selections[pos.role]);

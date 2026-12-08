@@ -283,3 +283,100 @@ export function downloadIcsFile(ev: CalendarIcsEventInput): void {
   document.body.removeChild(a);
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+// =========================================================================
+// Cola Offline de Participación Ciudadana (v1.8.0)
+// =========================================================================
+export type OfflineCivicActionKind =
+  | 'idea'
+  | 'budget_vote'
+  | 'territory_report'
+  | 'collective'
+  | 'volunteer';
+
+export interface OfflineCivicQueueItem {
+  id: string;
+  kind: OfflineCivicActionKind;
+  endpoint: string;
+  payload: Record<string, unknown>;
+  label: string;
+  createdAt: string;
+}
+
+const CIVIC_QUEUE_KEY = 'cmj_offline_civic_queue_v1';
+const CIVIC_QUEUE_EVENT = 'cmj-civic-queue-change';
+
+export function getOfflineCivicQueue(): OfflineCivicQueueItem[] {
+  if (!hasLocalStorage()) return [];
+  try {
+    const raw = window.localStorage.getItem(CIVIC_QUEUE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as OfflineCivicQueueItem[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveOfflineCivicQueue(items: OfflineCivicQueueItem[]): void {
+  if (!hasLocalStorage()) return;
+  try {
+    window.localStorage.setItem(CIVIC_QUEUE_KEY, JSON.stringify(items.slice(-40)));
+  } catch {
+    // ignore quota errors
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(CIVIC_QUEUE_EVENT, { detail: { count: items.length } }));
+  }
+}
+
+export function enqueueOfflineCivicAction(
+  input: Omit<OfflineCivicQueueItem, 'id' | 'createdAt'>
+): OfflineCivicQueueItem {
+  const item: OfflineCivicQueueItem = {
+    ...input,
+    id: `cq_${Date.now()}_${Math.random().toString(16).slice(2, 7)}`,
+    createdAt: new Date().toISOString(),
+  };
+  const current = getOfflineCivicQueue();
+  saveOfflineCivicQueue([...current, item]);
+  return item;
+}
+
+export function clearOfflineCivicQueue(): void {
+  saveOfflineCivicQueue([]);
+}
+
+export function subscribeOfflineCivicQueue(cb: (items: OfflineCivicQueueItem[]) => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const handler = () => cb(getOfflineCivicQueue());
+  window.addEventListener(CIVIC_QUEUE_EVENT, handler);
+  return () => window.removeEventListener(CIVIC_QUEUE_EVENT, handler);
+}
+
+export async function flushOfflineCivicQueue(
+  sender: (endpoint: string, payload: Record<string, unknown>) => Promise<void>
+): Promise<{ sent: number; remaining: number }> {
+  const queue = getOfflineCivicQueue();
+  if (!queue.length) return { sent: 0, remaining: 0 };
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return { sent: 0, remaining: queue.length };
+  }
+
+  const remaining: OfflineCivicQueueItem[] = [];
+  let sent = 0;
+
+  for (let i = 0; i < queue.length; i += 1) {
+    const item = queue[i];
+    try {
+      await sender(item.endpoint, item.payload);
+      sent += 1;
+    } catch {
+      remaining.push(item);
+    }
+  }
+
+  saveOfflineCivicQueue(remaining);
+  return { sent, remaining: remaining.length };
+}
+

@@ -13,6 +13,7 @@ import {
   History,
   LayoutDashboard,
   Lightbulb,
+  MapPin,
   MessageCircle,
   MessageSquare,
   Palette,
@@ -112,6 +113,12 @@ export const NAV_GROUPS: NavGroupDef[] = [
         label: 'Gestión Departamental',
         shortLabel: 'Dept.',
         icon: <Building2 className="h-4 w-4" />,
+      },
+      {
+        id: 'gestion_juvenil',
+        label: 'Participación y Territorio',
+        shortLabel: 'Territorio',
+        icon: <MapPin className="h-4 w-4" />,
       },
       {
         id: 'plan_trabajo',

@@ -15,10 +15,13 @@ import { EMPTY_PORTAL_SETTINGS, STRUCTURAL_COMMISSIONS } from './lib/seedData';
 import { UpdateProvider } from './lib/updateManager';
 import {
   applyLiteModeClass,
+  flushOfflineCivicQueue,
   getLiteModePreference,
+  getOfflineCivicQueue,
   loadPublicStateSnapshot,
   savePublicStateSnapshot,
   subscribeLiteMode,
+  subscribeOfflineCivicQueue,
 } from './lib/offlineLiteStore';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PWAUpdatePrompt } from './components/PWAUpdatePrompt';
@@ -55,6 +58,7 @@ import type {
   IssuedLetter,
   LetterTemplate,
   NewsEvent,
+  ParticipatoryBudgetSummary,
   PermissionApprovalStep,
   PermissionKey,
   PermissionRequest,
@@ -66,13 +70,17 @@ import type {
   PublicCouncilor,
   PublicDepartamentalBundle,
   PublicIdeaItem,
+  PublicTransparencyMetrics,
   PublicVoteSummary,
   RoleChangeHistoryEntry,
   RoleTerm,
   SessionAgendaProposal,
   SpreadsheetDoc,
+  TerritoryReport,
   ThemeScheduleEntry,
   WorkPlanItem,
+  YouthCollective,
+  YouthOpportunity,
 } from './types/cmj';
 
 const PublicPortal = lazy(() => import('./components/public/PublicPortal'));
@@ -98,6 +106,12 @@ interface PublicStateResponse {
   publicVotes?: PublicVoteSummary[];
   publicIdeas?: PublicIdeaItem[];
   publicCalendarEvents?: PublicCalendarEvent[];
+  participatoryBudgetSummary?: ParticipatoryBudgetSummary;
+  territoryReports?: TerritoryReport[];
+  youthCollectives?: YouthCollective[];
+  youthOpportunities?: YouthOpportunity[];
+  volunteerVerifiedCount?: number;
+  transparencyMetrics?: PublicTransparencyMetrics | null;
   customThemes?: CustomFestiveTheme[];
   themeSchedules?: ThemeScheduleEntry[];
 }
@@ -248,6 +262,20 @@ function PortalOrchestrator() {
   const [agendaEvents, setAgendaEvents] = useState<AgendaEventItem[]>([]);
   const [agendaRsvps, setAgendaRsvps] = useState<AgendaRsvpEntry[]>([]);
   const [publicCalendarEvents, setPublicCalendarEvents] = useState<PublicCalendarEvent[]>([]);
+  const [participatoryBudgetSummary, setParticipatoryBudgetSummary] =
+    useState<ParticipatoryBudgetSummary>({
+      totalVotes: 0,
+      averages: { deporte: 0, cultura: 0, empleo: 0, ambiente: 0, educacion: 0, saludMental: 0 },
+    });
+  const [territoryReports, setTerritoryReports] = useState<TerritoryReport[]>([]);
+  const [youthCollectives, setYouthCollectives] = useState<YouthCollective[]>([]);
+  const [youthOpportunities, setYouthOpportunities] = useState<YouthOpportunity[]>([]);
+  const [volunteerVerifiedCount, setVolunteerVerifiedCount] = useState<number>(0);
+  const [transparencyMetrics, setTransparencyMetrics] =
+    useState<PublicTransparencyMetrics | null>(null);
+  const [offlineCivicQueueCount, setOfflineCivicQueueCount] = useState<number>(
+    () => getOfflineCivicQueue().length
+  );
   const [customThemes, setCustomThemes] = useState<CustomFestiveTheme[]>([]);
   const [themeSchedules, setThemeSchedules] = useState<ThemeScheduleEntry[]>([]);
 
@@ -273,6 +301,16 @@ function PortalOrchestrator() {
     if (Array.isArray(data.publicCalendarEvents)) {
       setPublicCalendarEvents(data.publicCalendarEvents);
     }
+    if (data.participatoryBudgetSummary) {
+      setParticipatoryBudgetSummary(data.participatoryBudgetSummary);
+    }
+    if (Array.isArray(data.territoryReports)) setTerritoryReports(data.territoryReports);
+    if (Array.isArray(data.youthCollectives)) setYouthCollectives(data.youthCollectives);
+    if (Array.isArray(data.youthOpportunities)) setYouthOpportunities(data.youthOpportunities);
+    if (typeof data.volunteerVerifiedCount === 'number') {
+      setVolunteerVerifiedCount(data.volunteerVerifiedCount);
+    }
+    if (data.transparencyMetrics) setTransparencyMetrics(data.transparencyMetrics);
     if (Array.isArray(data.customThemes)) setCustomThemes(data.customThemes);
     if (Array.isArray(data.themeSchedules)) setThemeSchedules(data.themeSchedules);
     if (data.heartCounts) setHeartCounts(data.heartCounts);
@@ -308,6 +346,30 @@ function PortalOrchestrator() {
       }
     }
   }, [applyPublicSnapshot]);
+
+  useEffect(() => {
+    const unsubQueue = subscribeOfflineCivicQueue((items) => {
+      setOfflineCivicQueueCount(items.length);
+    });
+
+    const tryFlushCivicQueue = async () => {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      const { sent } = await flushOfflineCivicQueue(async (endpoint, payload) => {
+        await publicActorRequest(endpoint, { method: 'POST', body: payload });
+      });
+      if (sent > 0) {
+        showToast(`${sent} envío(s) ciudadano(s) sincronizado(s)`, 'success');
+        void loadPublicState();
+      }
+    };
+
+    void tryFlushCivicQueue();
+    window.addEventListener('online', tryFlushCivicQueue);
+    return () => {
+      unsubQueue();
+      window.removeEventListener('online', tryFlushCivicQueue);
+    };
+  }, [loadPublicState, showToast]);
 
   const handleHeartChange = useCallback((res: HeartToggleResponse) => {
     setHeartCounts((prev) => ({
@@ -757,6 +819,14 @@ function PortalOrchestrator() {
             publicVotes={publicVotes}
             publicIdeas={publicIdeas}
             publicCalendarEvents={publicCalendarEvents}
+            participatoryBudgetSummary={participatoryBudgetSummary}
+            territoryReports={territoryReports}
+            youthCollectives={youthCollectives}
+            youthOpportunities={youthOpportunities}
+            volunteerVerifiedCount={volunteerVerifiedCount}
+            transparencyMetrics={transparencyMetrics}
+            offlineCivicQueueCount={offlineCivicQueueCount}
+            onRefreshPublicState={() => void loadPublicState()}
             initialVerifyCertCode={initialVerifyCertCode}
             initialVerifyActaCode={initialVerifyActaCode}
             heartCounts={heartCounts}

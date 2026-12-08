@@ -858,9 +858,9 @@ export function VotesAndCommitmentsModule({
 
                 return (
                   <div key={v.id} className="cmj-card p-5 sm:p-6 space-y-4">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
                           <span className={`rounded-md px-2 py-0.5 ${statusMeta.badgeClass}`}>
                             {statusMeta.label}
                           </span>
@@ -924,7 +924,7 @@ export function VotesAndCommitmentsModule({
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-1 shrink-0">
+                      <div className="flex flex-wrap items-center gap-2 shrink-0 sm:justify-end">
                         <button
                           type="button"
                           onClick={() => setAuditVoteTarget(v)}
@@ -1004,12 +1004,12 @@ export function VotesAndCommitmentsModule({
 
                     {/* Acciones de flujo de estado */}
                     {canCloseVote && (
-                      <div className="flex flex-wrap items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2.5 pt-1">
                         {v.status === 'programada' && (
                           <button
                             type="button"
                             onClick={() => handleSetVoteStatus(v, 'abierta')}
-                            className="min-h-[34px] inline-flex items-center gap-1 rounded-xl bg-emerald-700 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-800 cursor-pointer"
+                            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-emerald-800 cursor-pointer"
                           >
                             <Play className="h-3.5 w-3.5" /> Abrir ahora
                           </button>
@@ -1019,14 +1019,14 @@ export function VotesAndCommitmentsModule({
                             <button
                               type="button"
                               onClick={() => handleSetVoteStatus(v, 'en_escrutinio')}
-                              className="min-h-[34px] inline-flex items-center gap-1 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/40 px-3 py-1.5 text-[11px] font-bold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 cursor-pointer"
+                              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/40 px-3.5 py-1.5 text-xs font-bold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 cursor-pointer"
                             >
                               <ClipboardList className="h-3.5 w-3.5" /> Pasar a escrutinio
                             </button>
                             <button
                               type="button"
                               onClick={() => handleSetVoteStatus(v, 'cerrada')}
-                              className="min-h-[34px] inline-flex items-center gap-1 rounded-xl bg-slate-900 dark:bg-white px-3 py-1.5 text-[11px] font-bold text-white dark:text-slate-900 hover:opacity-90 cursor-pointer"
+                              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-slate-900 dark:bg-white px-3.5 py-1.5 text-xs font-bold text-white dark:text-slate-900 hover:opacity-90 cursor-pointer"
                             >
                               <Lock className="h-3.5 w-3.5" /> Cerrar definitivo
                             </button>
@@ -1036,7 +1036,7 @@ export function VotesAndCommitmentsModule({
                           <button
                             type="button"
                             onClick={() => handleSetVoteStatus(v, 'cerrada')}
-                            className="min-h-[34px] inline-flex items-center gap-1 rounded-xl bg-slate-900 dark:bg-white px-3 py-1.5 text-[11px] font-bold text-white dark:text-slate-900 hover:opacity-90 cursor-pointer"
+                            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-slate-900 dark:bg-white px-3.5 py-1.5 text-xs font-bold text-white dark:text-slate-900 hover:opacity-90 cursor-pointer"
                           >
                             <Lock className="h-3.5 w-3.5" /> Cerrar definitivo
                           </button>
@@ -1045,7 +1045,7 @@ export function VotesAndCommitmentsModule({
                           <button
                             type="button"
                             onClick={() => handleSetVoteStatus(v, 'abierta')}
-                            className="min-h-[34px] inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 px-3.5 py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                           >
                             <Unlock className="h-3.5 w-3.5" /> Reabrir moción
                           </button>

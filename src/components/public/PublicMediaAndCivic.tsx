@@ -25,6 +25,7 @@ import {
   Scale,
   Search,
   Send,
+  Share2,
   ShieldCheck,
   Star,
   ThumbsUp,
@@ -38,6 +39,7 @@ import { CitizenApiError, citizenApiRequest } from '../../lib/citizenApiClient';
 import { buildActaVerificationUrl } from '../../lib/actasLogic';
 import { formatBogotaDateTime, formatBytes } from '../../lib/formatters';
 import { downloadIcsFile } from '../../lib/offlineLiteStore';
+import { buildWhatsAppShareUrl } from './participation/OpportunitiesAndVolunteerSection';
 import { AgendaItemReadonly } from '../actas/OrdenDelDia';
 import type {
   ActaEngagementSummary,
@@ -884,8 +886,8 @@ export function PublicMediaAndCivic({
               </h2>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5">
-              <div className="inline-flex min-h-[44px] flex-wrap items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-1">
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="inline-flex min-h-[44px] flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-1.5">
                 <button
                   type="button"
                   onClick={() => setTransparencyTab('documentos')}
@@ -1568,7 +1570,7 @@ export function PublicMediaAndCivic({
             <div
               role="group"
               aria-label="Filtrar eventos del calendario"
-              className="inline-flex items-center gap-1 p-1 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0 self-start sm:self-auto"
+              className="inline-flex items-center gap-1.5 p-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0 self-start sm:self-auto"
             >
               {(
                 [
@@ -1716,7 +1718,7 @@ export function PublicMediaAndCivic({
                       </p>
                     </div>
                   </div>
-                  <div className="flex flex-wrap gap-2 pt-1">
+                  <div className="flex flex-wrap gap-3 pt-1">
                     <button
                       type="button"
                       onClick={() => onOpenCitizenWorkspace?.('mensajes')}
@@ -1740,7 +1742,7 @@ export function PublicMediaAndCivic({
                   <p className="text-xs font-semibold text-slate-800 dark:text-slate-100 leading-relaxed">
                     Para recibir respuesta directa del consejero que elijas, chatear en seguimiento y obtener tu número de radicado oficial, crea tu cuenta de ciudadano.
                   </p>
-                  <div className="flex flex-wrap gap-2">
+                  <div className="flex flex-wrap gap-3">
                     <button
                       type="button"
                       onClick={() => onOpenCitizenAuth?.('register')}
@@ -2164,6 +2166,20 @@ export function PublicMediaAndCivic({
               title="Firmas Institucionales Autógrafas"
             />
 
+            <div className="flex justify-end">
+              <a
+                href={buildWhatsAppShareUrl(
+                  `Acta oficial ${selectedPublicActa.consecutive} · ${selectedPublicActa.title} — CMJ Flandes`
+                )}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 px-3.5 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <Share2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                Compartir acta por WhatsApp
+              </a>
+            </div>
+
             <ActaEngagementBar
               actaId={selectedPublicActa.id}
               actaTitle={selectedPublicActa.title}
@@ -2404,6 +2420,21 @@ export function PublicMediaAndCivic({
             <p className="text-sm text-slate-700 dark:text-slate-200 whitespace-pre-wrap leading-relaxed">
               {selectedNews.content}
             </p>
+            <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex justify-end">
+              <a
+                href={buildWhatsAppShareUrl(
+                  `${selectedNews.title} · CMJ Flandes${
+                    selectedNews.eventDate ? ` (${selectedNews.eventDate})` : ''
+                  }`
+                )}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 px-4 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <Share2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                Compartir por WhatsApp
+              </a>
+            </div>
           </div>
         </div>
       )}

@@ -32,6 +32,7 @@ import type {
   GalleryItem,
   HeartToggleResponse,
   NewsEvent,
+  ParticipatoryBudgetSummary,
   PortalActa,
   PortalDocument,
   PortalSettings,
@@ -40,7 +41,11 @@ import type {
   PublicDepartamentalBundle,
   PublicIdeaItem,
   PublicSection,
+  PublicTransparencyMetrics,
   PublicVoteSummary,
+  TerritoryReport,
+  YouthCollective,
+  YouthOpportunity,
 } from '../../types/cmj';
 import { BrandLogo } from '../BrandLogo';
 import { CitizenAuthModal } from '../citizen/CitizenAuthModal';
@@ -51,13 +56,23 @@ import { PublicDocShareModal } from './PublicDocShareModal';
 import { HeroBannerSection, IdentityAndDirectorySection } from './PublicSections';
 import { PublicMediaAndCivic } from './PublicMediaAndCivic';
 import { PublicTransparencySection } from './PublicTransparencySection';
+import { YouthAssistantDrawer } from './YouthAssistantDrawer';
+import { FlandesTerritoryMap } from './participation/FlandesTerritoryMap';
+import { OpportunitiesAndVolunteerSection } from './participation/OpportunitiesAndVolunteerSection';
+import { ParticipatoryBudgetWidget } from './participation/ParticipatoryBudgetWidget';
+import { PublicIdeasBankSection } from './participation/PublicIdeasBankSection';
+import { UnderstandCmjGuideModal } from './participation/UnderstandCmjGuideModal';
+import { YouthCollectivesSection } from './participation/YouthCollectivesSection';
+import { YouthStoriesStrip } from './participation/YouthStoriesStrip';
 
 const DESKTOP_NAV_ITEMS: { id: PublicSection; label: string }[] = [
   { id: 'inicio', label: 'Inicio' },
   { id: 'consejeros', label: 'Consejeros' },
+  { id: 'participacion', label: 'Participación' },
+  { id: 'mapa', label: 'Mapa' },
+  { id: 'oportunidades', label: 'Oportunidades' },
   { id: 'transparencia', label: 'Resultados' },
   { id: 'documentos', label: 'Actas' },
-  { id: 'calendario', label: 'Calendario' },
 ];
 
 const ALL_SECTION_ITEMS: { id: PublicSection; label: string }[] = [
@@ -65,6 +80,9 @@ const ALL_SECTION_ITEMS: { id: PublicSection; label: string }[] = [
   { id: 'quienes_somos', label: '¿Qué es el CMJ?' },
   { id: 'consejeros', label: 'Consejeros' },
   { id: 'comisiones', label: 'Las 5 Comisiones' },
+  { id: 'participacion', label: 'Presupuesto, Ideas y Colectivos' },
+  { id: 'mapa', label: 'Mapa Territorial de Flandes' },
+  { id: 'oportunidades', label: 'Oportunidades y Voluntariado' },
   { id: 'transparencia', label: 'Resultados y Votaciones' },
   { id: 'noticias', label: 'Noticias y Eventos' },
   { id: 'galeria', label: 'Galería Multimedia' },
@@ -89,6 +107,17 @@ export function PublicPortal({
   publicVotes = [],
   publicIdeas = [],
   publicCalendarEvents = [],
+  participatoryBudgetSummary = {
+    totalVotes: 0,
+    averages: { deporte: 0, cultura: 0, empleo: 0, ambiente: 0, educacion: 0, saludMental: 0 },
+  },
+  territoryReports = [],
+  youthCollectives = [],
+  youthOpportunities = [],
+  volunteerVerifiedCount = 0,
+  transparencyMetrics = null,
+  offlineCivicQueueCount = 0,
+  onRefreshPublicState,
   initialVerifyCertCode = '',
   initialVerifyActaCode = '',
   heartCounts = {},
@@ -117,6 +146,14 @@ export function PublicPortal({
   publicVotes?: PublicVoteSummary[];
   publicIdeas?: PublicIdeaItem[];
   publicCalendarEvents?: PublicCalendarEvent[];
+  participatoryBudgetSummary?: ParticipatoryBudgetSummary;
+  territoryReports?: TerritoryReport[];
+  youthCollectives?: YouthCollective[];
+  youthOpportunities?: YouthOpportunity[];
+  volunteerVerifiedCount?: number;
+  transparencyMetrics?: PublicTransparencyMetrics | null;
+  offlineCivicQueueCount?: number;
+  onRefreshPublicState?: () => void;
   initialVerifyCertCode?: string;
   initialVerifyActaCode?: string;
   heartCounts?: Record<string, number>;
@@ -132,6 +169,7 @@ export function PublicPortal({
   externalCitizenAuthTrigger?: number;
 }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [guideModalOpen, setGuideModalOpen] = useState(false);
   const [citizenAccount, setCitizenAccount] = useState<CitizenAccount | null>(null);
   const [citizenConfig, setCitizenConfig] = useState<Partial<CitizenPortalConfig> | null>(null);
   const [citizenRecipients, setCitizenRecipients] = useState<CitizenRecipientOption[]>([]);
@@ -303,11 +341,11 @@ export function PublicPortal({
       {/* Barra de navegación de 3 zonas con línea tricolor sutil y glassmorphism */}
       <header className="sticky top-0 z-40 border-b border-slate-200/80 dark:border-slate-800/80 cmj-glass">
         <div className="h-0.5 w-full cmj-tricolor-hairline opacity-90" aria-hidden="true" />
-        <div className="mx-auto max-w-[1360px] px-4 sm:px-6 lg:px-8 h-16 flex lg:grid lg:grid-cols-[1fr_auto_1fr] items-center justify-between gap-4 sm:gap-8">
+        <div className="mx-auto max-w-[1360px] px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4 xl:gap-6">
           <button
             type="button"
             onClick={() => scrollToSection('inicio')}
-            className="flex items-center gap-2.5 text-left cursor-pointer shrink-0 whitespace-nowrap justify-self-start"
+            className="flex items-center gap-2.5 text-left cursor-pointer shrink-0 whitespace-nowrap"
           >
             <BrandLogo variant="portal" size="sm" />
             <span className="font-display hidden sm:inline text-base font-extrabold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0">
@@ -315,7 +353,7 @@ export function PublicPortal({
             </span>
           </button>
 
-          <nav aria-label="Navegación principal" className="hidden lg:flex items-center justify-center gap-6 justify-self-center">
+          <nav aria-label="Navegación principal" className="hidden lg:flex items-center justify-center gap-4 xl:gap-6 flex-1 min-w-0">
             {DESKTOP_NAV_ITEMS.map((item) => (
               <button
                 key={item.id}
@@ -328,7 +366,7 @@ export function PublicPortal({
             ))}
           </nav>
 
-          <div className="flex items-center justify-end gap-1.5 sm:gap-2 shrink-0 justify-self-end">
+          <div className="flex items-center justify-end gap-2.5 sm:gap-3 shrink-0">
             <HeaderUpdateIndicator />
             <PWAInstallButton compact />
             <button
@@ -396,7 +434,7 @@ export function PublicPortal({
 
         {mobileMenuOpen && (
           <div className="lg:hidden border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 px-4 py-3.5 space-y-3">
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
               {ALL_SECTION_ITEMS.map((item) => (
                 <button
                   key={item.id}
@@ -408,11 +446,11 @@ export function PublicPortal({
                 </button>
               ))}
             </div>
-            <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-2">
+            <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-3">
               <LiteModeToggleButton compact />
               <PWAInstallButton compact alwaysShowLabel />
             </div>
-            <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 flex flex-wrap gap-2">
+            <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap gap-3">
               {citizenAccount ? (
                 <button
                   type="button"
@@ -455,7 +493,7 @@ export function PublicPortal({
         )}
       </header>
 
-      <main className="relative z-10">
+      <main className="relative z-10 cmj-flandes-pattern">
         <HeroBannerSection
           settings={settings}
           councilorsCount={councilors.length}
@@ -469,6 +507,14 @@ export function PublicPortal({
           onOpenCitizenAuth={(mode) => setCitizenAuthMode(mode)}
           onOpenCitizenWorkspace={() => setCitizenWorkspaceTab('mensajes')}
           onEnterPrivatePortal={onEnterPrivatePortal}
+          onOpenGuide={() => setGuideModalOpen(true)}
+          onNavigate={scrollToSection}
+        />
+
+        <YouthStoriesStrip
+          newsEvents={newsEvents}
+          opportunities={youthOpportunities}
+          actas={actas}
           onNavigate={scrollToSection}
         />
 
@@ -486,8 +532,58 @@ export function PublicPortal({
           onOpenCitizenAuth={(mode) => setCitizenAuthMode(mode)}
           onOpenAuth={onOpenAuth}
           onContactCouncilor={handleContactCouncilor}
+          onOpenGuide={() => setGuideModalOpen(true)}
           isAuthenticated={isAuthenticated}
           onEnterPrivatePortal={onEnterPrivatePortal}
+        />
+
+        <section
+          id="participacion"
+          className="py-12 sm:py-16 border-t border-slate-200/70 dark:border-slate-800/70 bg-slate-50/70 dark:bg-slate-950/35"
+        >
+          <div className="mx-auto max-w-[1360px] px-4 sm:px-6 lg:px-8 space-y-8">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+              <div className="space-y-1.5 max-w-2xl">
+                <p className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                  Participación Juvenil Directa · Flandes, Tolima
+                </p>
+                <h2 className="font-display text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white">
+                  Decide prioridades, propón proyectos y conecta tu colectivo
+                </h2>
+              </div>
+              {offlineCivicQueueCount > 0 && (
+                <div className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-3.5 py-2 text-xs font-semibold text-amber-900 dark:text-amber-200">
+                  {offlineCivicQueueCount} envío(s) en cola listos para sincronizar al volver la conexión
+                </div>
+              )}
+            </div>
+
+            <ParticipatoryBudgetWidget
+              summary={participatoryBudgetSummary}
+              onSubmitted={() => onRefreshPublicState?.()}
+            />
+
+            <PublicIdeasBankSection
+              ideas={publicIdeas}
+              commissions={commissions}
+              onCreated={() => onRefreshPublicState?.()}
+            />
+
+            <YouthCollectivesSection
+              collectives={youthCollectives}
+              onCreated={() => onRefreshPublicState?.()}
+            />
+          </div>
+        </section>
+
+        <FlandesTerritoryMap
+          reports={territoryReports}
+          onCreated={() => onRefreshPublicState?.()}
+        />
+
+        <OpportunitiesAndVolunteerSection
+          opportunities={youthOpportunities}
+          volunteerVerifiedCount={volunteerVerifiedCount}
         />
 
         <PublicTransparencySection
@@ -495,6 +591,7 @@ export function PublicPortal({
           councilors={councilors}
           commissions={commissions}
           initialVerifyCertCode={initialVerifyCertCode}
+          transparencyMetrics={transparencyMetrics}
         />
 
         <PublicMediaAndCivic
@@ -525,6 +622,11 @@ export function PublicPortal({
           onOpenCitizenWorkspace={(tab) => setCitizenWorkspaceTab(tab)}
         />
       </main>
+      <UnderstandCmjGuideModal
+        open={guideModalOpen}
+        onClose={() => setGuideModalOpen(false)}
+      />
+      <YouthAssistantDrawer onNavigate={scrollToSection} />
       <OfflineIndicator />
 
       <CitizenAuthModal
@@ -602,7 +704,7 @@ export function PublicPortal({
               <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                 Acceso y App Móvil
               </p>
-              <div className="flex flex-wrap md:justify-end gap-2">
+              <div className="flex flex-wrap md:justify-end gap-3">
                 <LiteModeToggleButton compact />
                 <PWAInstallButton compact alwaysShowLabel />
                 <button

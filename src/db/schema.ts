@@ -1628,4 +1628,107 @@ export const actaCommentReports = pgTable(
   ]
 );
 
+// v1.8.0 · Presupuesto Participativo Simulado
+export const participatoryBudgetVotes = pgTable(
+  'participatory_budget_votes',
+  {
+    id: text('id').primaryKey(),
+    deporte: integer('deporte').notNull().default(0),
+    cultura: integer('cultura').notNull().default(0),
+    empleo: integer('empleo').notNull().default(0),
+    ambiente: integer('ambiente').notNull().default(0),
+    educacion: integer('educacion').notNull().default(0),
+    saludMental: integer('salud_mental').notNull().default(0),
+    neighborhood: text('neighborhood').notNull().default(''),
+    ageGroup: text('age_group').notNull().default(''),
+    voterKey: text('voter_key').notNull().default(''),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [index('participatory_budget_created_idx').on(table.createdAt)]
+);
+
+// v1.8.0 · Reportes e Iniciativas por Barrios y Veredas de Flandes
+export const territoryReports = pgTable(
+  'territory_reports',
+  {
+    id: text('id').primaryKey(),
+    sectorId: text('sector_id').notNull(),
+    sectorName: text('sector_name').notNull(),
+    category: text('category').notNull(),
+    title: text('title').notNull(),
+    description: text('description').notNull(),
+    authorName: text('author_name').notNull().default('Joven de Flandes'),
+    status: text('status').notNull().default('recibido'),
+    responseNote: text('response_note').notNull().default(''),
+    supportsCount: integer('supports_count').notNull().default(1),
+    supporterKeys: jsonb('supporter_keys').$type<string[]>().notNull().default([]),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [index('territory_reports_sector_idx').on(table.sectorId, table.status)]
+);
+
+// v1.8.0 · Directorio de Colectivos y Organizaciones Juveniles
+export const youthCollectives = pgTable(
+  'youth_collectives',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    category: text('category').notNull(),
+    neighborhood: text('neighborhood').notNull(),
+    description: text('description').notNull(),
+    memberCount: integer('member_count').notNull().default(5),
+    contactChannel: text('contact_channel').notNull().default(''),
+    leaderName: text('leader_name').notNull(),
+    status: text('status').notNull().default('pendiente'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [index('youth_collectives_status_idx').on(table.status, table.category)]
+);
+
+// v1.8.0 · Cartelera de Oportunidades Juveniles
+export const youthOpportunities = pgTable(
+  'youth_opportunities',
+  {
+    id: text('id').primaryKey(),
+    title: text('title').notNull(),
+    organization: text('organization').notNull(),
+    category: text('category').notNull(),
+    ageRange: text('age_range').notNull().default('14 a 28 años'),
+    deadlineIso: text('deadline_iso').notNull(),
+    location: text('location').notNull().default('Flandes, Tolima'),
+    description: text('description').notNull(),
+    requirements: text('requirements').notNull().default(''),
+    applyUrl: text('apply_url').notNull().default(''),
+    active: boolean('active').notNull().default(true),
+    createdByUid: text('created_by_uid').notNull().default(''),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [index('youth_opportunities_active_idx').on(table.active, table.deadlineIso)]
+);
+
+// v1.8.0 · Voluntariado y Certificación de Horas de Servicio Social
+export const volunteerRecords = pgTable(
+  'volunteer_records',
+  {
+    id: text('id').primaryKey(),
+    verificationCode: text('verification_code').notNull().unique(),
+    youthName: text('youth_name').notNull(),
+    neighborhood: text('neighborhood').notNull(),
+    schoolOrEntity: text('school_or_entity').notNull().default(''),
+    activityArea: text('activity_area').notNull(),
+    hoursCompleted: integer('hours_completed').notNull().default(0),
+    status: text('status').notNull().default('pendiente'),
+    notes: text('notes').notNull().default(''),
+    certifiedByName: text('certified_by_name').notNull().default(''),
+    certifiedAt: text('certified_at').notNull().default(''),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [index('volunteer_records_code_idx').on(table.verificationCode, table.status)]
+);
+
+
 

@@ -24,6 +24,7 @@ import type {
   CertificateType,
   Commission,
   PublicCouncilor,
+  PublicTransparencyMetrics,
   PublicVoteSummary,
   VoteScope,
 } from '../../types/cmj';
@@ -31,6 +32,7 @@ import { BrandLogo } from '../BrandLogo';
 import { ExportSignatureBlock } from '../ExportSignatureBlock';
 import { ExportMenu } from '../export/ExportMenu';
 import { useToast } from '../ToastProvider';
+import { TransparencyDashboardSection } from './participation/TransparencyDashboardSection';
 import { BoardElectionResultsView } from '../private/votes/BoardElectionBallot';
 import {
   MAJORITY_LABELS,
@@ -87,11 +89,13 @@ export function PublicTransparencySection({
   councilors = [],
   commissions = [],
   initialVerifyCertCode = '',
+  transparencyMetrics = null,
 }: {
   publicVotes: PublicVoteSummary[];
   councilors?: PublicCouncilor[];
   commissions?: Commission[];
   initialVerifyCertCode?: string;
+  transparencyMetrics?: PublicTransparencyMetrics | null;
 }) {
   const { showToast } = useToast();
   const [search, setSearch] = useState('');
@@ -283,6 +287,35 @@ export function PublicTransparencySection({
           </div>
         </div>
 
+        {publicVotes.length > 0 && (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 px-4 py-3.5 flex items-center justify-between gap-3">
+              <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Votaciones publicadas
+              </span>
+              <span className="font-mono-num text-xl font-extrabold text-emerald-700 dark:text-emerald-400">
+                {publicVotes.filter((v) => !v.isScheduledFuture).length}
+              </span>
+            </div>
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 px-4 py-3.5 flex items-center justify-between gap-3">
+              <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Próximas a publicarse
+              </span>
+              <span className="font-mono-num text-xl font-extrabold text-amber-600 dark:text-amber-400">
+                {publicVotes.filter((v) => v.isScheduledFuture).length}
+              </span>
+            </div>
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 px-4 py-3.5 flex items-center justify-between gap-3">
+              <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Votos registrados acumulados
+              </span>
+              <span className="font-mono-num text-xl font-extrabold text-slate-900 dark:text-white">
+                {publicVotes.reduce((acc, v) => acc + (v.isScheduledFuture ? 0 : v.totalVotesCast || 0), 0)}
+              </span>
+            </div>
+          </div>
+        )}
+
         {filteredVotes.length === 0 ? (
           <EmptyState
             icon={Vote}
@@ -443,16 +476,16 @@ export function PublicTransparencySection({
                     )}
                   </div>
 
-                  <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="pt-3.5 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs">
                     <span className="text-[11px] font-mono-num text-slate-500 dark:text-slate-400">
                       {v.totalVotesCast} sufragantes · Quórum req. {v.quorumRequired}
                     </span>
 
-                    <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-2.5">
                       <button
                         type="button"
                         onClick={() => setSelectedVote(v)}
-                        className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 px-3 py-1.5 font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 cursor-pointer"
+                        className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 px-3.5 py-1.5 font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 cursor-pointer"
                       >
                         <Eye className="h-3.5 w-3.5" /> Ficha completa
                       </button>
@@ -462,7 +495,7 @@ export function PublicTransparencySection({
                         target="_blank"
                         rel="noopener noreferrer"
                         aria-label={`Compartir "${v.title}" por WhatsApp`}
-                        className="min-h-[40px] inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-1.5 font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                        className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 px-3.5 py-1.5 font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
                       >
                         <Share2 className="h-3.5 w-3.5 text-emerald-600" /> WhatsApp
                       </a>
@@ -471,7 +504,7 @@ export function PublicTransparencySection({
                         type="button"
                         onClick={() => handleCopyShare(v)}
                         aria-label={`Copiar resumen de "${v.title}"`}
-                        className="min-h-[40px] inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-1.5 font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                        className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 px-3.5 py-1.5 font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                       >
                         {copiedId === v.id ? (
                           <Check className="h-3.5 w-3.5 text-emerald-600" />
@@ -859,6 +892,12 @@ export function PublicTransparencySection({
               title="Firmas Institucionales"
             />
           </div>
+        </div>
+      )}
+
+      {transparencyMetrics && (
+        <div className="mx-auto max-w-[1360px] px-4 sm:px-6 lg:px-8 pt-10">
+          <TransparencyDashboardSection metrics={transparencyMetrics} />
         </div>
       )}
     </SectionReveal>
