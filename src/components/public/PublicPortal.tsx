@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   BookOpenCheck,
+  Calendar,
   Eye,
   Home,
   LayoutDashboard,
@@ -34,6 +35,7 @@ import type {
   PortalActa,
   PortalDocument,
   PortalSettings,
+  PublicCalendarEvent,
   PublicCouncilor,
   PublicDepartamentalBundle,
   PublicIdeaItem,
@@ -43,7 +45,7 @@ import type {
 import { BrandLogo } from '../BrandLogo';
 import { CitizenAuthModal } from '../citizen/CitizenAuthModal';
 import { CitizenWorkspaceModal } from '../citizen/CitizenWorkspaceModal';
-import { OfflineIndicator, PWAInstallButton } from '../PWAInstallButton';
+import { LiteModeToggleButton, OfflineIndicator, PWAInstallButton } from '../PWAInstallButton';
 import { HeaderUpdateIndicator } from '../PWAUpdatePrompt';
 import { PublicDocShareModal } from './PublicDocShareModal';
 import { HeroBannerSection, IdentityAndDirectorySection } from './PublicSections';
@@ -55,7 +57,7 @@ const DESKTOP_NAV_ITEMS: { id: PublicSection; label: string }[] = [
   { id: 'consejeros', label: 'Consejeros' },
   { id: 'transparencia', label: 'Resultados' },
   { id: 'documentos', label: 'Actas' },
-  { id: 'convocatorias', label: 'Participa' },
+  { id: 'calendario', label: 'Calendario' },
 ];
 
 const ALL_SECTION_ITEMS: { id: PublicSection; label: string }[] = [
@@ -68,6 +70,7 @@ const ALL_SECTION_ITEMS: { id: PublicSection; label: string }[] = [
   { id: 'galeria', label: 'Galería Multimedia' },
   { id: 'documentos', label: 'Transparencia y Actas' },
   { id: 'convocatorias', label: 'Convocatorias y Encuestas' },
+  { id: 'calendario', label: 'Calendario Público' },
   { id: 'contacto', label: 'Buzón y Contacto' },
 ];
 
@@ -85,6 +88,7 @@ export function PublicPortal({
   callsSurveys,
   publicVotes = [],
   publicIdeas = [],
+  publicCalendarEvents = [],
   initialVerifyCertCode = '',
   initialVerifyActaCode = '',
   heartCounts = {},
@@ -112,6 +116,7 @@ export function PublicPortal({
   callsSurveys: CallOrSurvey[];
   publicVotes?: PublicVoteSummary[];
   publicIdeas?: PublicIdeaItem[];
+  publicCalendarEvents?: PublicCalendarEvent[];
   initialVerifyCertCode?: string;
   initialVerifyActaCode?: string;
   heartCounts?: Record<string, number>;
@@ -132,6 +137,7 @@ export function PublicPortal({
   const [citizenRecipients, setCitizenRecipients] = useState<CitizenRecipientOption[]>([]);
   const [citizenAuthMode, setCitizenAuthMode] = useState<'login' | 'register' | null>(null);
   const [citizenWorkspaceTab, setCitizenWorkspaceTab] = useState<'mensajes' | 'perfil' | 'nuevo' | null>(null);
+  const [contactCouncilor, setContactCouncilor] = useState<PublicCouncilor | null>(null);
 
   useEffect(() => {
     if (externalCitizenAuthTrigger > 0) {
@@ -197,6 +203,11 @@ export function PublicPortal({
     if (el) {
       el.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
+  };
+
+  const handleContactCouncilor = (councilor: PublicCouncilor) => {
+    setContactCouncilor(councilor);
+    scrollToSection('contacto');
   };
 
   const publicDeptCount =
@@ -397,6 +408,10 @@ export function PublicPortal({
                 </button>
               ))}
             </div>
+            <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-2">
+              <LiteModeToggleButton compact />
+              <PWAInstallButton compact alwaysShowLabel />
+            </div>
             <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 flex flex-wrap gap-2">
               {citizenAccount ? (
                 <button
@@ -470,6 +485,7 @@ export function PublicPortal({
           canInteract={canInteract}
           onOpenCitizenAuth={(mode) => setCitizenAuthMode(mode)}
           onOpenAuth={onOpenAuth}
+          onContactCouncilor={handleContactCouncilor}
           isAuthenticated={isAuthenticated}
           onEnterPrivatePortal={onEnterPrivatePortal}
         />
@@ -493,6 +509,9 @@ export function PublicPortal({
           actaEngagementMap={actaEngagementMap}
           publicDepartamental={publicDepartamental}
           publicIdeas={publicIdeas}
+          publicCalendarEvents={publicCalendarEvents}
+          preselectedCouncilor={contactCouncilor}
+          onClearPreselectedCouncilor={() => setContactCouncilor(null)}
           callsSurveys={callsSurveys}
           initialVerifyActaCode={initialVerifyActaCode}
           isAuthenticated={isAuthenticated}
@@ -579,11 +598,13 @@ export function PublicPortal({
               ))}
             </div>
 
-            <div className="md:col-span-3 md:text-right space-y-2">
+            <div className="md:col-span-3 md:text-right space-y-2.5">
               <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                Acceso Institucional
+                Acceso y App Móvil
               </p>
-              <div>
+              <div className="flex flex-wrap md:justify-end gap-2">
+                <LiteModeToggleButton compact />
+                <PWAInstallButton compact alwaysShowLabel />
                 <button
                   type="button"
                   onClick={isAuthenticated ? onEnterPrivatePortal : onOpenAuth}
@@ -627,7 +648,7 @@ export function PublicPortal({
               { id: 'consejeros', label: 'Consejo', Icon: Users },
               { id: 'transparencia', label: 'Votos', Icon: Vote },
               { id: 'documentos', label: 'Actas', Icon: BookOpenCheck },
-              { id: 'convocatorias', label: 'Participa', Icon: MessageSquareText },
+              { id: 'calendario', label: 'Agenda', Icon: Calendar },
             ] as const
           ).map(({ id, label, Icon }) => (
             <button

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   BarChart3,
+  CalendarPlus,
   Compass,
   Contact,
   FileText,
@@ -630,6 +631,200 @@ export function ComposerMediaPreviewModal({
           </button>
         </div>
       </div>
+    </ResponsiveModal>
+  );
+}
+
+export function MeetingComposerModal({
+  open,
+  onSubmit,
+  onClose,
+}: {
+  open: boolean;
+  onSubmit: (payload: {
+    title: string;
+    dateIso: string;
+    startTime: string;
+    endTime?: string;
+    location: string;
+    description?: string;
+  }) => Promise<void>;
+  onClose: () => void;
+}) {
+  const defaultDate = useMemo(
+    () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Bogota' }),
+    []
+  );
+  const [title, setTitle] = useState('');
+  const [dateIso, setDateIso] = useState(defaultDate);
+  const [startTime, setStartTime] = useState('16:00');
+  const [endTime, setEndTime] = useState('18:00');
+  const [location, setLocation] = useState('Casa de la Juventud · Flandes, Tolima');
+  const [description, setDescription] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [err, setErr] = useState('');
+
+  useEffect(() => {
+    if (!open) return;
+    setTitle('');
+    setDateIso(new Date().toLocaleDateString('en-CA', { timeZone: 'America/Bogota' }));
+    setStartTime('16:00');
+    setEndTime('18:00');
+    setLocation('Casa de la Juventud · Flandes, Tolima');
+    setDescription('');
+    setErr('');
+  }, [open]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanTitle = title.trim();
+    const cleanLocation = location.trim();
+    if (!cleanTitle) {
+      setErr('Escribe el título de la reunión o sesión.');
+      return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso)) {
+      setErr('Selecciona una fecha válida.');
+      return;
+    }
+    if (!startTime) {
+      setErr('Indica la hora de inicio.');
+      return;
+    }
+    if (!cleanLocation) {
+      setErr('Indica el lugar o enlace de la reunión.');
+      return;
+    }
+    setErr('');
+    setSubmitting(true);
+    try {
+      await onSubmit({
+        title: cleanTitle,
+        dateIso,
+        startTime,
+        endTime: endTime.trim() || undefined,
+        location: cleanLocation,
+        description: description.trim() || undefined,
+      });
+      onClose();
+    } catch (error) {
+      setErr(
+        error instanceof Error ? error.message : 'No fue posible enviar la convocatoria.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <ResponsiveModal
+      open={open}
+      onClose={onClose}
+      title="Convocar reunión o sesión"
+      subtitle="Los consejeros podrán confirmar asistencia y guardarla en su calendario (.ics)"
+      maxWidthClass="sm:max-w-lg"
+    >
+      <form onSubmit={handleSubmit} className="space-y-3.5">
+        {err && (
+          <div className="rounded-xl border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs font-semibold text-rose-700 dark:text-rose-300">
+            {err}
+          </div>
+        )}
+
+        <div>
+          <label className="cmj-label flex items-center gap-1.5">
+            <CalendarPlus className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />
+            Título de la reunión o sesión *
+          </label>
+          <input
+            type="text"
+            required
+            maxLength={160}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="Ej: Mesa de trabajo · Festival Juvenil Puerta de Oro"
+            className="cmj-input text-xs"
+          />
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label className="cmj-label">Fecha *</label>
+            <input
+              type="date"
+              required
+              value={dateIso}
+              onChange={(e) => setDateIso(e.target.value)}
+              className="cmj-input text-xs font-mono-num"
+            />
+          </div>
+          <div>
+            <label className="cmj-label">Hora inicio *</label>
+            <input
+              type="time"
+              required
+              value={startTime}
+              onChange={(e) => setStartTime(e.target.value)}
+              className="cmj-input text-xs font-mono-num"
+            />
+          </div>
+          <div>
+            <label className="cmj-label">Hora cierre</label>
+            <input
+              type="time"
+              value={endTime}
+              onChange={(e) => setEndTime(e.target.value)}
+              className="cmj-input text-xs font-mono-num"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className="cmj-label flex items-center gap-1.5">
+            <MapPin className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />
+            Lugar o enlace de conexión *
+          </label>
+          <input
+            type="text"
+            required
+            maxLength={180}
+            value={location}
+            onChange={(e) => setLocation(e.target.value)}
+            placeholder="Ej: Casa de la Juventud / Enlace Meet"
+            className="cmj-input text-xs"
+          />
+        </div>
+
+        <div>
+          <label className="cmj-label">Orden del día o descripción (opcional)</label>
+          <textarea
+            rows={3}
+            maxLength={600}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="Temas principales a tratar, documentos sugeridos o notas..."
+            className="cmj-textarea min-h-[92px] text-xs"
+          />
+        </div>
+
+        <div className="flex justify-end gap-2.5 pt-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="cmj-btn-secondary"
+          >
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            disabled={submitting}
+            className="cmj-btn-primary"
+          >
+            {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+            Publicar convocatoria
+          </button>
+        </div>
+      </form>
     </ResponsiveModal>
   );
 }

@@ -38,6 +38,8 @@ import type {
   ChatForwardedMeta,
   ChatLinkPreview,
   ChatLocationData,
+  ChatMeetingData,
+  ChatMeetingRsvpStatus,
   ChatMessage,
   ChatMessageKind,
   ChatPinItem,
@@ -345,9 +347,12 @@ export function registerChatMessagesRoutes(app: express.Express) {
       ]);
 
       const pollUpdates: Record<string, ChatPollData | null> = {};
+      const meetingUpdates: Record<string, ChatMeetingData | null> = {};
       for (const r of recentWindowRows) {
         if (r.kind === 'poll' && !r.deletedAt) {
           pollUpdates[r.id] = r.pollData || null;
+        } else if (r.kind === 'meeting' && !r.deletedAt) {
+          meetingUpdates[r.id] = r.meetingData || null;
         }
       }
 
@@ -416,6 +421,7 @@ export function registerChatMessagesRoutes(app: express.Express) {
         receiptUpdates,
         viewOnceUpdates,
         pollUpdates,
+        meetingUpdates,
         pins,
         typingUsers,
         otherLastReadAt,
@@ -536,6 +542,7 @@ export function registerChatMessagesRoutes(app: express.Express) {
         'poll',
         'location',
         'contact',
+        'meeting',
       ].includes(raw.kind)
         ? raw.kind
         : 'text';
@@ -545,6 +552,7 @@ export function registerChatMessagesRoutes(app: express.Express) {
       let pollData: ChatPollData | null = null;
       let locationData: ChatLocationData | null = null;
       let contactData: ChatContactData | null = null;
+      let meetingData: ChatMeetingData | null = null;
       let linkPreview: ChatLinkPreview | null = null;
 
       if (typeof raw.forwardFromMessageId === 'string' && raw.forwardFromMessageId.trim()) {
@@ -583,6 +591,7 @@ export function registerChatMessagesRoutes(app: express.Express) {
         sanitizedAttachments = Array.isArray(srcMsg.attachments) ? srcMsg.attachments : [];
         locationData = srcMsg.locationData || null;
         contactData = srcMsg.contactData || null;
+        meetingData = srcMsg.meetingData || null;
         linkPreview = srcMsg.linkPreview || null;
         forwardedFrom = {
           fromRoomName: srcRoom?.name || 'Chat CMJ',
@@ -656,6 +665,39 @@ export function registerChatMessagesRoutes(app: express.Express) {
             photoUrl: target.thumbUrl || target.photoUrl || undefined,
           };
           if (!bodyText) bodyText = target.fullName;
+        } else if (kind === 'meeting') {
+          if (roomRow.type === 'citizen') {
+            res.status(400).json({ error: 'Las convocatorias de reunión son exclusivas de salas internas del CMJ.' });
+            return;
+          }
+          const mRaw = raw.meetingData || {};
+          const title = sanitizeMessageBody(mRaw.title).slice(0, 160);
+          const dateIso = String(mRaw.dateIso || '').trim().slice(0, 16);
+          const startTime = String(mRaw.startTime || '').trim().slice(0, 10);
+          const endTime = String(mRaw.endTime || '').trim().slice(0, 10) || undefined;
+          const location = sanitizeMessageBody(mRaw.location || 'Por definir').slice(0, 180);
+          const description = sanitizeMessageBody(mRaw.description).slice(0, 600) || undefined;
+          if (!title || !/^\d{4}-\d{2}-\d{2}$/.test(dateIso) || !startTime) {
+            res.status(400).json({ error: 'La convocatoria requiere título, fecha (AAAA-MM-DD) y hora de inicio.' });
+            return;
+          }
+          meetingData = {
+            title,
+            dateIso,
+            startTime,
+            endTime,
+            location,
+            description,
+            rsvps: {
+              [me.uid]: {
+                fullName: me.fullName,
+                roleLabel: me.roleLabel,
+                status: 'asistire',
+                updatedAt: new Date().toISOString(),
+              },
+            },
+          };
+          if (!bodyText) bodyText = title;
         }
 
         if (raw.linkPreview) {
@@ -711,7 +753,8 @@ export function registerChatMessagesRoutes(app: express.Express) {
         sanitizedAttachments.length === 0 &&
         !pollData &&
         !locationData &&
-        !contactData
+        !contactData &&
+        !meetingData
       ) {
         res.status(400).json({ error: 'Escribe un mensaje o adjunta un archivo.' });
         return;
@@ -765,6 +808,7 @@ export function registerChatMessagesRoutes(app: express.Express) {
         pollData,
         locationData,
         contactData,
+        meetingData,
         linkPreview,
         hiddenForUids: [],
         sentAt: nowIso,
@@ -812,6 +856,7 @@ export function registerChatMessagesRoutes(app: express.Express) {
         pollQuestion: pollData?.question,
         locationLabel: locationData?.label,
         contactName: contactData?.fullName,
+        meetingTitle: meetingData?.title,
       });
       await Promise.all([
         db
@@ -1057,6 +1102,55 @@ export function registerChatMessagesRoutes(app: express.Express) {
     } catch (error) {
       console.error('POST /api/chat/messages/:id/poll/close error:', error);
       res.status(500).json({ error: 'No fue posible cerrar la encuesta.' });
+    }
+  });
+
+  // Confirmar asistencia (RSVP) a convocatoria de reunión en el chat
+  app.post('/api/chat/messages/:id/meeting/rsvp', requireAuth, requirePermission('chat.usar'), async (req: AuthedRequest, res) => {
+    try {
+      const me = req.authUser!;
+      const id = String(req.params.id || '').trim();
+      const rawStatus = String(req.body?.status || '').trim() as ChatMeetingRsvpStatus;
+      if (!['asistire', 'no_puedo', 'pendiente'].includes(rawStatus)) {
+        res.status(400).json({ error: 'Estado de asistencia inválido.' });
+        return;
+      }
+
+      const [msg] = await db.select().from(chatMessages).where(eq(chatMessages.id, id)).limit(1);
+      if (!msg || msg.deletedAt || msg.kind !== 'meeting' || !msg.meetingData) {
+        res.status(404).json({ error: 'Convocatoria no encontrada.' });
+        return;
+      }
+      const member = await getMemberOrNull(msg.roomId, me.uid);
+      if (!member || member.leftAt) {
+        res.status(403).json({ error: 'No perteneces a esta conversación.' });
+        return;
+      }
+
+      const nextRsvps = {
+        ...(msg.meetingData.rsvps || {}),
+        [me.uid]: {
+          fullName: me.fullName,
+          roleLabel: me.roleLabel,
+          status: rawStatus,
+          updatedAt: new Date().toISOString(),
+        },
+      };
+
+      const nextMeetingData: ChatMeetingData = {
+        ...msg.meetingData,
+        rsvps: nextRsvps,
+      };
+
+      await db
+        .update(chatMessages)
+        .set({ meetingData: nextMeetingData })
+        .where(eq(chatMessages.id, id));
+
+      res.json({ ok: true, meetingData: nextMeetingData });
+    } catch (error) {
+      console.error('POST /api/chat/messages/:id/meeting/rsvp error:', error);
+      res.status(500).json({ error: 'No fue posible registrar tu asistencia.' });
     }
   });
 

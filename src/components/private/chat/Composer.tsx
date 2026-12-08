@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Ban,
   BarChart3,
+  CalendarPlus,
   Camera,
   Clock,
   Contact,
@@ -32,9 +33,9 @@ import type {
   ChatContactData,
   ChatLinkPreview,
   ChatLocationData,
+  ChatMeetingData,
   ChatMessage,
   ChatMessageKind,
-  ChatPollData,
   ChatQuickReply,
   ChatRoomMemberSummary,
   ChatRoomType,
@@ -46,6 +47,7 @@ import {
   ComposerMediaPreviewModal,
   ContactComposerModal,
   LocationComposerModal,
+  MeetingComposerModal,
   PollComposerModal,
 } from './RichComposerModals';
 import { VoiceRecorder } from './VoiceRecorder';
@@ -127,6 +129,7 @@ export function Composer({
     pollData?: { question: string; options: string[]; allowMultiple: boolean };
     locationData?: ChatLocationData;
     contactData?: Partial<ChatContactData> & { councilorUid: string };
+    meetingData?: Omit<ChatMeetingData, 'rsvps'>;
     linkPreview?: ChatLinkPreview | null;
   }) => Promise<void>;
   onSaveEdit: (messageId: string, nextBody: string) => Promise<void>;
@@ -160,6 +163,7 @@ export function Composer({
   // Modales enriquecidos + vista previa pre-envío
   const [stagedFiles, setStagedFiles] = useState<File[] | null>(null);
   const [pollOpen, setPollOpen] = useState(false);
+  const [meetingOpen, setMeetingOpen] = useState(false);
   const [locationOpen, setLocationOpen] = useState(false);
   const [contactOpen, setContactOpen] = useState(false);
 
@@ -1061,17 +1065,30 @@ export function Composer({
                     <div className="my-1 border-t border-[var(--cmj-border)]" />
 
                     {roomType !== 'citizen' && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setAttachMenuOpen(false);
-                          setPollOpen(true);
-                        }}
-                        className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold hover:bg-[var(--cmj-surface-muted)] cursor-pointer text-left"
-                      >
-                        <BarChart3 className="h-4 w-4 text-teal-600" />
-                        Crear encuesta
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAttachMenuOpen(false);
+                            setMeetingOpen(true);
+                          }}
+                          className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold hover:bg-[var(--cmj-surface-muted)] cursor-pointer text-left"
+                        >
+                          <CalendarPlus className="h-4 w-4 text-emerald-600" />
+                          Convocar reunión / sesión
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAttachMenuOpen(false);
+                            setPollOpen(true);
+                          }}
+                          className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold hover:bg-[var(--cmj-surface-muted)] cursor-pointer text-left"
+                        >
+                          <BarChart3 className="h-4 w-4 text-teal-600" />
+                          Crear encuesta
+                        </button>
+                      </>
                     )}
                     <button
                       type="button"
@@ -1331,6 +1348,20 @@ export function Composer({
           });
         }}
         onClose={() => setContactOpen(false)}
+      />
+
+      <MeetingComposerModal
+        open={meetingOpen}
+        onSubmit={async (meeting) => {
+          await onSendMessage({
+            body: meeting.title,
+            kind: 'meeting',
+            attachments: [],
+            mentions: [],
+            meetingData: meeting,
+          });
+        }}
+        onClose={() => setMeetingOpen(false)}
       />
     </div>
   );

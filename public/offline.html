@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="es-CO">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#047857" />
+    <title>Sin conexión — CMJ Flandes</title>
+    <style>
+      :root {
+        --bg: #f8fafc;
+        --surface: #ffffff;
+        --border: #e2e8f0;
+        --text: #0f172a;
+        --muted: #475569;
+        --accent: #047857;
+        --accent-hover: #065f46;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0b1120;
+          --surface: #111827;
+          --border: #1e293b;
+          --text: #f8fafc;
+          --muted: #94a3b8;
+          --accent: #10b981;
+          --accent-hover: #059669;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+        background: var(--bg);
+        color: var(--text);
+      }
+      .card {
+        width: 100%;
+        max-width: 440px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 24px;
+        padding: 32px 28px;
+        box-shadow: 0 20px 45px rgba(15, 23, 42, 0.08);
+      }
+      .kicker {
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--accent);
+        margin: 0 0 10px 0;
+      }
+      h1 {
+        font-size: 24px;
+        line-height: 1.25;
+        margin: 0 0 12px 0;
+      }
+      p {
+        font-size: 15px;
+        line-height: 1.6;
+        color: var(--muted);
+        margin: 0 0 22px 0;
+      }
+      .actions {
+        display: flex;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      button {
+        min-height: 44px;
+        padding: 10px 18px;
+        border-radius: 12px;
+        border: 0;
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .primary {
+        background: var(--accent);
+        color: #ffffff;
+        flex: 1 1 auto;
+      }
+      .primary:hover {
+        background: var(--accent-hover);
+      }
+      .secondary {
+        background: transparent;
+        color: var(--text);
+        border: 1px solid var(--border);
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <p class="kicker">Consejo Municipal de Juventudes · Flandes, Tolima</p>
+      <h1>Estás sin conexión a internet</h1>
+      <p>
+        No pudimos conectar con el servidor en este momento. Si ya visitaste el portal antes,
+        puedes reintentar para abrir la versión guardada en tu dispositivo o continuar apenas regrese
+        la señal.
+      </p>
+      <div class="actions">
+        <button class="primary" type="button" onclick="window.location.href='/'">
+          Abrir portal guardado
+        </button>
+        <button class="secondary" type="button" onclick="window.location.reload()">
+          Reintentar
+        </button>
+      </div>
+    </main>
+    <script>
+      window.addEventListener('online', function () {
+        window.location.reload();
+      });
+    </script>
+  </body>
+</html>

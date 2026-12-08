@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import {
   AlertCircle,
   BarChart3,
+  Calendar,
+  CalendarPlus,
   Check,
   Clock,
   Copy,
@@ -21,9 +23,11 @@ import {
   SmilePlus,
   Star,
   Trash2,
+  WifiOff,
 } from 'lucide-react';
 import { formatMessageTime } from '../../../lib/formatters';
-import type { ChatAttachment, ChatMessage } from '../../../types/cmj';
+import { downloadIcsFile } from '../../../lib/offlineLiteStore';
+import type { ChatAttachment, ChatMeetingRsvpStatus, ChatMessage } from '../../../types/cmj';
 import { VerifiedBadge } from '../../VerifiedBadge';
 import { AvatarBadge } from '../../public/AvatarBadge';
 import { AttachmentCard } from './AttachmentCard';
@@ -198,6 +202,7 @@ export function MessageBubble({
   onToggleStar,
   onVotePoll,
   onClosePoll,
+  onRsvpMeeting,
   onOpenDirectChat,
   onReportMessage,
   onRetryOffline,
@@ -226,6 +231,7 @@ export function MessageBubble({
   onToggleStar?: (msg: ChatMessage) => void;
   onVotePoll?: (messageId: string, optionId: string) => void;
   onClosePoll?: (messageId: string) => Promise<void>;
+  onRsvpMeeting?: (messageId: string, status: ChatMeetingRsvpStatus) => void;
   onOpenDirectChat?: (targetUid: string) => void;
   onReportMessage?: (msg: ChatMessage) => void;
   onRetryOffline?: (msg: ChatMessage) => void;
@@ -252,7 +258,9 @@ export function MessageBubble({
   const isDeleted = Boolean(message.deletedAt);
   const isViewOnce = Boolean(message.viewOnce) && !isDeleted;
   const isOfflinePending =
-    message.clientStatus === 'sending' || message.clientStatus === 'failed';
+    message.clientStatus === 'sending' ||
+    message.clientStatus === 'queued' ||
+    message.clientStatus === 'failed';
   const isCitizenSender =
     message.senderType === 'citizen' || message.senderRoleLabel === 'Ciudadano';
   const emojiOnly =
@@ -262,6 +270,7 @@ export function MessageBubble({
     !message.pollData &&
     !message.locationData &&
     !message.contactData &&
+    !message.meetingData &&
     !message.linkPreview &&
     isOnlyCmjEmojis(message.body);
   const imageAtts = message.attachments.filter((a) => a.kind === 'image');
@@ -516,6 +525,8 @@ export function MessageBubble({
               : isOwn
               ? message.clientStatus === 'failed'
                 ? 'bg-emerald-800/90 border border-rose-400 text-white shadow-xs'
+                : message.clientStatus === 'queued'
+                ? 'bg-emerald-800/85 border border-amber-300/75 text-white shadow-xs'
                 : 'bg-gradient-to-br from-emerald-700 to-teal-700 text-white shadow-xs'
               : 'bg-[var(--cmj-surface)] border border-[var(--cmj-border)] text-[var(--cmj-text)] shadow-2xs'
           }`}
@@ -885,6 +896,139 @@ export function MessageBubble({
                 </div>
               )}
 
+              {/* Tarjeta de Convocatoria a Reunión / Sesión */}
+              {message.kind === 'meeting' && message.meetingData && (() => {
+                const md = message.meetingData;
+                const rsvpEntries = Object.values(md.rsvps || {});
+                const confirmedNames = rsvpEntries
+                  .filter((r) => r.status === 'asistire')
+                  .map((r) => r.fullName);
+                const yesCount = confirmedNames.length;
+                const noCount = rsvpEntries.filter((r) => r.status === 'no_puedo').length;
+                const pendingCount = rsvpEntries.filter((r) => r.status === 'pendiente').length;
+                const myRsvp = myUid ? md.rsvps?.[myUid]?.status : undefined;
+
+                return (
+                  <div
+                    className={`rounded-xl border p-3.5 space-y-2.5 min-w-[250px] sm:min-w-[290px] ${
+                      isOwn
+                        ? 'border-white/25 bg-black/15 text-white'
+                        : 'border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] text-[var(--cmj-text)]'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 space-y-1">
+                        <p
+                          className={`text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5 ${
+                            isOwn ? 'text-emerald-200' : 'text-emerald-700 dark:text-emerald-400'
+                          }`}
+                        >
+                          <Calendar className="h-3.5 w-3.5 shrink-0" />
+                          <span>Convocatoria · {md.dateIso}</span>
+                        </p>
+                        <h4 className="text-sm font-extrabold leading-snug">{md.title}</h4>
+                      </div>
+                    </div>
+
+                    <div
+                      className={`text-xs space-y-1 ${
+                        isOwn ? 'text-emerald-100' : 'text-[var(--cmj-text-muted)]'
+                      }`}
+                    >
+                      <p className="inline-flex items-center gap-1.5 font-mono-num">
+                        <Clock className="h-3.5 w-3.5 shrink-0" />
+                        <span>
+                          {md.startTime}
+                          {md.endTime ? ` – ${md.endTime}` : ''}
+                        </span>
+                      </p>
+                      <p className="flex items-start gap-1.5">
+                        <MapPin className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                        <span>{md.location}</span>
+                      </p>
+                      {md.description && (
+                        <p className="pt-1 text-xs opacity-90 whitespace-pre-line leading-relaxed">
+                          {md.description}
+                        </p>
+                      )}
+                    </div>
+
+                    <div
+                      className={`text-[11px] pt-1 border-t ${
+                        isOwn
+                          ? 'border-white/15 text-emerald-100'
+                          : 'border-[var(--cmj-border)] text-[var(--cmj-text-muted)]'
+                      }`}
+                    >
+                      <p className="font-semibold">
+                        Asistirán: {yesCount} · No pueden: {noCount} · Pendientes: {pendingCount}
+                      </p>
+                      {confirmedNames.length > 0 && (
+                        <p className="text-[10px] opacity-85 truncate mt-0.5">
+                          Confirmados: {confirmedNames.slice(0, 4).join(', ')}
+                          {confirmedNames.length > 4 ? ` +${confirmedNames.length - 4}` : ''}
+                        </p>
+                      )}
+                    </div>
+
+                    {!isOfflinePending && onRsvpMeeting && (
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {(
+                          [
+                            { id: 'asistire', label: 'Asistiré' },
+                            { id: 'no_puedo', label: 'No puedo' },
+                            { id: 'pendiente', label: 'Pendiente' },
+                          ] as const
+                        ).map((opt) => {
+                          const selected = myRsvp === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => onRsvpMeeting(message.id, opt.id)}
+                              className={`min-h-[36px] rounded-lg px-2 py-1 text-[11px] font-bold transition-colors cursor-pointer ${
+                                selected
+                                  ? isOwn
+                                    ? 'bg-white text-emerald-800 shadow-xs'
+                                    : 'bg-emerald-700 text-white shadow-xs'
+                                  : isOwn
+                                  ? 'bg-white/15 hover:bg-white/25 text-white'
+                                  : 'bg-[var(--cmj-surface)] border border-[var(--cmj-border)] hover:bg-slate-200/70 dark:hover:bg-slate-800 text-[var(--cmj-text)]'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        downloadIcsFile({
+                          id: message.id,
+                          title: md.title,
+                          dateIso: md.dateIso,
+                          startTime: md.startTime,
+                          endTime: md.endTime,
+                          location: md.location,
+                          description: md.description,
+                        })
+                      }
+                      className={`w-full min-h-[36px] rounded-lg px-3 py-1.5 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                        isOwn
+                          ? 'bg-white/20 hover:bg-white/30 text-white'
+                          : 'bg-[var(--cmj-surface)] hover:bg-slate-200/70 dark:hover:bg-slate-700 border border-[var(--cmj-border)] text-emerald-700 dark:text-emerald-400'
+                      }`}
+                    >
+                      <CalendarPlus className="h-3.5 w-3.5" />
+                      Agregar al calendario (.ics)
+                    </button>
+                  </div>
+                );
+              })()}
+
               {/* Galería de imágenes */}
               {imageAtts.length > 0 && (
                 <div
@@ -925,7 +1069,8 @@ export function MessageBubble({
               {message.body &&
                 message.kind !== 'poll' &&
                 !(message.kind === 'location' && message.locationData?.label === message.body) &&
-                !(message.kind === 'contact' && message.contactData?.fullName === message.body) && (
+                !(message.kind === 'contact' && message.contactData?.fullName === message.body) &&
+                !(message.kind === 'meeting' && message.meetingData?.title === message.body) && (
                   <p className="text-sm leading-relaxed whitespace-pre-wrap break-words">
                     {renderMessageBodyWithEmojis(message.body, {
                       largeEmojiMode: emojiOnly,
@@ -1004,6 +1149,16 @@ export function MessageBubble({
 
             {message.clientStatus === 'sending' ? (
               <Loader2 className="h-3 w-3 animate-spin" />
+            ) : message.clientStatus === 'queued' ? (
+              <button
+                type="button"
+                onClick={() => onRetryOffline?.(message)}
+                className="inline-flex items-center gap-1 rounded bg-amber-600/90 hover:bg-amber-600 text-white px-1.5 py-0.5 text-[10px] font-sans font-bold cursor-pointer"
+                title="Guardado en cola sin conexión. Se enviará automáticamente al volver internet."
+              >
+                <WifiOff className="h-2.5 w-2.5" />
+                <span>En cola · Se enviará al conectar</span>
+              </button>
             ) : message.clientStatus === 'failed' ? (
               <button
                 type="button"

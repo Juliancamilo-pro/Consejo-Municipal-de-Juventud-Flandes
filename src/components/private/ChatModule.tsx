@@ -287,6 +287,7 @@ export function ChatModule({
               onToggleStar={chat.handleToggleStar}
               onVotePoll={chat.handleVotePoll}
               onClosePoll={chat.handleClosePoll}
+              onRsvpMeeting={chat.handleRsvpMeeting}
               onOpenDirectChat={chat.handleCreateDirectChat}
               onReportChat={chat.handleReportChat}
               onRetryOffline={chat.handleRetryOffline}
@@ -311,6 +312,8 @@ export function ChatModule({
               legalNoticeChat={chat.legalNoticeChat}
               councilors={publicCouncilors}
               commissions={commissions}
+              isOfflineMode={chat.isOfflineMode}
+              cachedSavedAt={chat.roomCacheSavedAt}
               onMarkMessagesSeen={chat.handleMarkMessagesSeen}
               onUpdateCaseStatus={chat.handleUpdateCaseStatus}
               onReassignCase={chat.handleReassignCase}

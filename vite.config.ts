@@ -62,7 +62,13 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'prompt',
-        includeAssets: ['apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
+        includeAssets: [
+          'offline.html',
+          'apple-touch-icon.png',
+          'pwa-192x192.png',
+          'pwa-512x512.png',
+          'pwa-maskable-512x512.png',
+        ],
         manifest: {
           id: '/',
           name: 'CMJ Flandes — Consejo Municipal de Juventudes',
@@ -100,6 +106,7 @@ export default defineConfig(() => {
           cleanupOutdatedCaches: true,
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,woff,woff2}'],
+          navigateFallback: '/index.html',
           navigateFallbackDenylist: [/^\/api\//, /^\/assets\//, /\/[^/?]+\.[^/]+$/],
           runtimeCaching: [
             {
@@ -108,12 +115,12 @@ export default defineConfig(() => {
             },
             {
               urlPattern: /^\/api\/themes$/,
-              handler: 'NetworkFirst',
+              handler: 'StaleWhileRevalidate',
               options: {
                 cacheName: 'cmj-themes-cache',
                 expiration: {
-                  maxEntries: 3,
-                  maxAgeSeconds: 60 * 60 * 24,
+                  maxEntries: 4,
+                  maxAgeSeconds: 60 * 60 * 24 * 7,
                 },
                 cacheableResponse: {
                   statuses: [0, 200],
@@ -122,12 +129,54 @@ export default defineConfig(() => {
             },
             {
               urlPattern: /^\/api\/public\/state$/,
-              handler: 'NetworkFirst',
+              handler: 'StaleWhileRevalidate',
               options: {
                 cacheName: 'cmj-public-state-cache',
                 expiration: {
-                  maxEntries: 5,
-                  maxAgeSeconds: 60 * 60 * 24,
+                  maxEntries: 6,
+                  maxAgeSeconds: 60 * 60 * 24 * 7,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /^\/api\/public\/citizen-config$/,
+              handler: 'StaleWhileRevalidate',
+              options: {
+                cacheName: 'cmj-citizen-config-cache',
+                expiration: {
+                  maxEntries: 4,
+                  maxAgeSeconds: 60 * 60 * 24 * 7,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /^\/api\/public\/councilors\/.*/,
+              handler: 'StaleWhileRevalidate',
+              options: {
+                cacheName: 'cmj-public-profiles-cache',
+                expiration: {
+                  maxEntries: 40,
+                  maxAgeSeconds: 60 * 60 * 24 * 7,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /\.(?:png|jpg|jpeg|webp|svg|ico)$/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'cmj-images-cache',
+                expiration: {
+                  maxEntries: 80,
+                  maxAgeSeconds: 60 * 60 * 24 * 30,
                 },
                 cacheableResponse: {
                   statuses: [0, 200],

@@ -4,6 +4,7 @@ import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { db, hasDatabaseConfig } from '../../db/index.ts';
 import {
   actas,
+  agendaEvents,
   allowedAccounts,
   authRateLimits,
   callsSurveys,
@@ -25,6 +26,7 @@ import {
   portalSettings,
   publicCouncilors,
   roleTerms,
+  sessions,
   surveyResponses,
   themeSchedules,
   users,
@@ -43,7 +45,7 @@ import {
   getUpcomingFestiveEvents,
   resolveActiveThemeForDate,
 } from '../../lib/festiveThemes.ts';
-import type { Commission, PublicCouncilor, RoleTerm } from '../../types/cmj.ts';
+import type { Commission, PublicCalendarEvent, PublicCouncilor, RoleTerm } from '../../types/cmj.ts';
 import { resolveHeartContext } from './councilorPublicProfiles.ts';
 import { computeActaVerificationHash } from './sessionsAndActas.ts';
 import {
@@ -1283,6 +1285,8 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
         customThemeRows,
         voteRows,
         publicIdeaRows,
+        agendaRows,
+        publicSessionRows,
       ] = await Promise.all([
         db.select().from(portalSettings).where(eq(portalSettings.id, 'site_content')).limit(1),
         db.select().from(commissions),
@@ -1369,6 +1373,8 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
           )
           .orderBy(desc(ideasInbox.createdAt))
           .limit(24),
+        db.select().from(agendaEvents).orderBy(desc(agendaEvents.dateIso)).limit(40),
+        db.select().from(sessions).orderBy(desc(sessions.dateIso)).limit(24),
       ]);
 
       const heartCounts: Record<string, number> = {};
@@ -1426,6 +1432,55 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
         customThemes: typedCustom,
       });
 
+      const commMap = new Map(commRows.map((c) => [c.id, c.name]));
+      const linkedSessionIds = new Set(
+        agendaRows.map((ev) => ev.linkedSessionId).filter(Boolean)
+      );
+      const parseSessionTimeRange = (range: string): { start: string; end: string } => {
+        const cleaned = (range || '').trim();
+        const m = cleaned.match(/(\d{1,2}:\d{2})\s*[-–a]\s*(\d{1,2}:\d{2})/i);
+        if (m) return { start: m[1], end: m[2] };
+        const single = cleaned.match(/(\d{1,2}:\d{2})/);
+        if (single) return { start: single[1], end: '' };
+        return { start: '09:00', end: '11:00' };
+      };
+
+      const publicCalendarEvents: PublicCalendarEvent[] = [
+        ...agendaRows.map((ev) => ({
+          id: ev.id,
+          title: ev.title,
+          description: ev.description,
+          eventType: (ev.eventType as PublicCalendarEvent['eventType']) || 'actividad',
+          dateIso: ev.dateIso,
+          startTime: ev.startTime || '09:00',
+          endTime: ev.endTime || '11:00',
+          location: ev.location || 'Flandes, Tolima',
+          commissionId: ev.commissionId || '',
+          commissionName: ev.commissionId ? commMap.get(ev.commissionId) || '' : '',
+          source: 'agenda' as const,
+        })),
+        ...publicSessionRows
+          .filter((s) => !linkedSessionIds.has(s.id))
+          .map((s) => {
+            const parsedTime = parseSessionTimeRange(s.timeRange);
+            return {
+              id: `sess-${s.id}`,
+              title: s.title,
+              description: s.agenda ? s.agenda.slice(0, 260) : `Sesión ${s.sessionType}`,
+              eventType: 'sesion' as const,
+              dateIso: s.dateIso,
+              startTime: parsedTime.start,
+              endTime: parsedTime.end,
+              location: s.location || 'Recinto CMJ Flandes',
+              commissionId: s.commissionId || '',
+              commissionName: s.commissionId ? commMap.get(s.commissionId) || '' : '',
+              source: 'sesion' as const,
+            };
+          }),
+      ]
+        .filter((ev) => Boolean(ev.dateIso))
+        .sort((a, b) => `${a.dateIso} ${a.startTime}`.localeCompare(`${b.dateIso} ${b.startTime}`));
+
       res.json({
         settings: rawSettings
           ? {
@@ -1466,6 +1521,7 @@ export function registerAuthAndPublicRoutes(app: express.Express) {
           upvotesCount: Array.isArray(i.upvoterUids) ? i.upvoterUids.length : 0,
           createdAt: i.createdAt,
         })),
+        publicCalendarEvents,
         heartCounts,
         myHeartedUids,
         publicDepartamental: {

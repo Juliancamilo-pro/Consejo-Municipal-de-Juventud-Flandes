@@ -1,12 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiRequestError, apiRequest } from '../../../lib/apiClient';
 import { processImageWithPreset } from '../../../lib/mediaProcessor';
+import {
+  loadChatRoomMessagesCache,
+  loadChatRoomsCache,
+  saveChatRoomMessagesCache,
+  saveChatRoomsCache,
+} from '../../../lib/offlineLiteStore';
 import type {
   ChatAttachment,
   ChatContactData,
   ChatGroupCategory,
   ChatLinkPreview,
   ChatLocationData,
+  ChatMeetingData,
+  ChatMeetingRsvpStatus,
   ChatMessage,
   ChatMessageKind,
   ChatPinItem,
@@ -37,6 +45,7 @@ export interface OutboxPayload {
   pollData?: { question: string; options: string[]; allowMultiple: boolean };
   locationData?: ChatLocationData;
   contactData?: Partial<ChatContactData> & { councilorUid: string };
+  meetingData?: Omit<ChatMeetingData, 'rsvps'>;
   linkPreview?: ChatLinkPreview | null;
 }
 
@@ -45,7 +54,7 @@ interface OutboxItem {
   roomId: string;
   payload: OutboxPayload;
   createdAt: string;
-  status: 'sending' | 'failed';
+  status: 'sending' | 'queued' | 'failed';
 }
 
 function getOutboxStorageKey(uid: string): string {
@@ -118,8 +127,8 @@ export function useChatController({
 }) {
   const { showToast } = useToast();
 
-  const [rooms, setRooms] = useState<ChatRoom[]>([]);
-  const [loadingRooms, setLoadingRooms] = useState(true);
+  const [rooms, setRooms] = useState<ChatRoom[]>(() => loadChatRoomsCache(uid)?.data || []);
+  const [loadingRooms, setLoadingRooms] = useState(() => !(loadChatRoomsCache(uid)?.data?.length));
   const [selectedRoomId, setSelectedRoomId] = useState<string | null>(initialRoomId || null);
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -159,6 +168,10 @@ export function useChatController({
   const [outbox, setOutbox] = useState<OutboxItem[]>(() => loadOutbox(uid));
   const [draftsByRoom, setDraftsByRoom] = useState<Record<string, string>>({});
   const [pendingJumpMsgId, setPendingJumpMsgId] = useState<string | null>(null);
+  const [isOfflineMode, setIsOfflineMode] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? !navigator.onLine : false
+  );
+  const [roomCacheSavedAt, setRoomCacheSavedAt] = useState<string | null>(null);
 
   const lastPollIsoRef = useRef<string>('');
   const seenSentIdsRef = useRef<Set<string>>(new Set());
@@ -262,6 +275,9 @@ export function useChatController({
       isPinned: false,
       viewOnce: Boolean(item.payload.viewOnce),
       locationData: item.payload.locationData || null,
+      meetingData: item.payload.meetingData
+        ? { ...item.payload.meetingData, rsvps: {} }
+        : null,
       linkPreview: item.payload.linkPreview || null,
       sentAt: item.createdAt,
       createdAt: item.createdAt,
@@ -318,6 +334,8 @@ export function useChatController({
       );
       const nextRooms = data.rooms || [];
       setRooms(nextRooms);
+      saveChatRoomsCache(uid, nextRooms);
+      setIsOfflineMode(false);
       emitUnreadTotal(data.unreadTotal || 0);
 
       if (!selectedRoomRef.current && nextRooms.length > 0 && window.innerWidth >= 1024) {
@@ -325,11 +343,15 @@ export function useChatController({
         setSelectedRoomId(firstVisible.id);
       }
     } catch {
-      // silent during poll
+      const cached = loadChatRoomsCache(uid);
+      if (cached?.data && roomsRef.current.length === 0) {
+        setRooms(cached.data);
+      }
+      if (!navigator.onLine) setIsOfflineMode(true);
     } finally {
       setLoadingRooms(false);
     }
-  }, [emitUnreadTotal]);
+  }, [emitUnreadTotal, uid]);
 
   useEffect(() => {
     void fetchRooms();
@@ -400,7 +422,18 @@ export function useChatController({
 
   const loadActiveRoomData = useCallback(
     async (roomId: string) => {
-      setLoadingMessages(true);
+      const cached = loadChatRoomMessagesCache(uid, roomId);
+      if (cached?.data) {
+        setMessages(cached.data.messages || []);
+        setMembers(cached.data.members || []);
+        setPins(cached.data.pins || []);
+        setRoomCacheSavedAt(cached.savedAt);
+        setLoadingMessages(false);
+      } else {
+        setLoadingMessages(true);
+        setRoomCacheSavedAt(null);
+      }
+
       setTypingUsers([]);
       setFirstUnreadMessageId(null);
       setInfoOpen(false);
@@ -423,22 +456,40 @@ export function useChatController({
         ]);
         if (selectedRoomRef.current !== roomId) return;
         const loaded = msgRes.messages || [];
+        const loadedMembers = memRes.members || [];
+        const loadedPins = msgRes.pins || [];
+
         setMessages(loaded);
         setHasMore(Boolean(msgRes.hasMore));
         setFirstUnreadMessageId(msgRes.firstUnreadMessageId || null);
-        setPins(msgRes.pins || []);
+        setPins(loadedPins);
         setOtherLastReadAt(msgRes.otherLastReadAt || '');
         lastPollIsoRef.current = msgRes.serverTime || new Date().toISOString();
-        setMembers(memRes.members || []);
+        setMembers(loadedMembers);
+        setIsOfflineMode(false);
+        setRoomCacheSavedAt(new Date().toISOString());
+
+        saveChatRoomMessagesCache(uid, roomId, {
+          messages: loaded,
+          members: loadedMembers,
+          pins: loadedPins,
+        });
 
         const latestId = loaded.length > 0 ? loaded[loaded.length - 1].id : undefined;
         void markRoomAsRead(roomId, latestId);
       } catch (err) {
         if (selectedRoomRef.current === roomId) {
-          showToast(
-            err instanceof Error ? err.message : 'No fue posible cargar la conversación.',
-            'error'
-          );
+          if (!navigator.onLine || cached?.data) {
+            setIsOfflineMode(true);
+            if (!cached?.data) {
+              showToast('Sin conexión y sin historial guardado para esta sala.', 'info');
+            }
+          } else {
+            showToast(
+              err instanceof Error ? err.message : 'No fue posible cargar la conversación.',
+              'error'
+            );
+          }
         }
       } finally {
         if (selectedRoomRef.current === roomId) {
@@ -446,13 +497,20 @@ export function useChatController({
         }
       }
     },
-    [markRoomAsRead, showToast]
+    [markRoomAsRead, showToast, uid]
   );
 
   useEffect(() => {
     if (!selectedRoomId) return;
     void loadActiveRoomData(selectedRoomId);
   }, [selectedRoomId, loadActiveRoomData]);
+
+  // Mantener copia local actualizada de la sala activa para consulta offline instantánea
+  useEffect(() => {
+    if (!selectedRoomId || loadingMessages || isOfflineMode) return;
+    if (messages.length === 0 && members.length === 0) return;
+    saveChatRoomMessagesCache(uid, selectedRoomId, { messages, members, pins });
+  }, [selectedRoomId, messages, members, pins, loadingMessages, isOfflineMode, uid]);
 
   useEffect(() => {
     if (!pendingJumpMsgId || loadingMessages) return;
@@ -465,10 +523,13 @@ export function useChatController({
   }, [pendingJumpMsgId, loadingMessages, messages]);
 
   const flushOutbox = useCallback(async () => {
-    const failedOrSending = loadOutbox(uid).filter((item) => item.status === 'failed');
-    if (failedOrSending.length === 0 || !navigator.onLine) return;
+    const pendingItems = loadOutbox(uid).filter(
+      (item) => item.status === 'queued' || item.status === 'failed'
+    );
+    if (pendingItems.length === 0 || !navigator.onLine) return;
 
-    for (const item of failedOrSending) {
+    let sentCount = 0;
+    for (const item of pendingItems) {
       setOutbox((prev) =>
         prev.map((x) => (x.localId === item.localId ? { ...x, status: 'sending' } : x))
       );
@@ -477,6 +538,7 @@ export function useChatController({
           `/api/chat/rooms/${item.roomId}/messages`,
           { method: 'POST', body: item.payload, skipRefresh: true }
         );
+        sentCount += 1;
         setOutbox((prev) => prev.filter((x) => x.localId !== item.localId));
         if (res.message && selectedRoomRef.current === item.roomId) {
           setMessages((prev) =>
@@ -485,20 +547,41 @@ export function useChatController({
         }
         void fetchRooms();
       } catch {
+        const nextStatus: OutboxItem['status'] = !navigator.onLine ? 'queued' : 'failed';
         setOutbox((prev) =>
-          prev.map((x) => (x.localId === item.localId ? { ...x, status: 'failed' } : x))
+          prev.map((x) => (x.localId === item.localId ? { ...x, status: nextStatus } : x))
         );
       }
     }
-  }, [uid, fetchRooms]);
+    if (sentCount > 0) {
+      showToast(
+        sentCount === 1
+          ? 'Mensaje en cola enviado al restablecer la conexión.'
+          : `${sentCount} mensajes en cola enviados al restablecer la conexión.`,
+        'success'
+      );
+    }
+  }, [uid, fetchRooms, showToast]);
 
   useEffect(() => {
     const onOnline = () => {
+      setIsOfflineMode(false);
       void flushOutbox();
+      void fetchRooms();
+    };
+    const onOffline = () => {
+      setIsOfflineMode(true);
     };
     window.addEventListener('online', onOnline);
-    return () => window.removeEventListener('online', onOnline);
-  }, [flushOutbox]);
+    window.addEventListener('offline', onOffline);
+    if (navigator.onLine) {
+      void flushOutbox();
+    }
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, [flushOutbox, fetchRooms]);
 
   // Poll loop stabilized via refs — never triggers effect teardown on rooms/messages state changes
   const runPoll = useCallback(async () => {
@@ -519,6 +602,7 @@ export function useChatController({
       if (selectedRoomRef.current !== activeRoomId) return;
 
       lastPollIsoRef.current = poll.serverTime || new Date().toISOString();
+      setIsOfflineMode(false);
       setTypingUsers(poll.typingUsers || []);
       setPins(poll.pins || []);
       setOtherLastReadAt(poll.otherLastReadAt || '');
@@ -568,6 +652,7 @@ export function useChatController({
           Object.keys(poll.reactionsByMessage || {}).length > 0 ||
           Object.keys(poll.receiptUpdates || {}).length > 0 ||
           Object.keys(poll.pollUpdates || {}).length > 0 ||
+          Object.keys(poll.meetingUpdates || {}).length > 0 ||
           Object.keys(poll.viewOnceUpdates || {}).length > 0;
 
         if (!hasNewMsgs && !hasReactionOrReceiptUpdates) return prev;
@@ -584,11 +669,13 @@ export function useChatController({
         const merged = Array.from(byId.values()).map((m) => {
           const voUpdate = poll.viewOnceUpdates?.[m.id];
           const pollUpd = poll.pollUpdates?.[m.id];
+          const meetingUpd = poll.meetingUpdates?.[m.id];
           return {
             ...m,
             reactions: poll.reactionsByMessage[m.id] ?? m.reactions,
             receiptSummary: poll.receiptUpdates?.[m.id] ?? m.receiptSummary,
             pollData: pollUpd !== undefined ? pollUpd : m.pollData,
+            meetingData: meetingUpd !== undefined ? meetingUpd : m.meetingData,
             viewOnceOpenedByMe: voUpdate ? voUpdate.openedByMe : m.viewOnceOpenedByMe,
             viewOnceOpenedAt: voUpdate ? voUpdate.openedAt : m.viewOnceOpenedAt,
             viewOnceOpenedCount: voUpdate ? voUpdate.openedCount : m.viewOnceOpenedCount,
@@ -684,11 +771,12 @@ export function useChatController({
       const nowIso = new Date().toISOString();
 
       if (!navigator.onLine) {
+        setIsOfflineMode(true);
         setOutbox((prev) => [
           ...prev,
-          { localId, roomId, payload, createdAt: nowIso, status: 'failed' },
+          { localId, roomId, payload, createdAt: nowIso, status: 'queued' },
         ]);
-        showToast('Sin conexión: el mensaje se guardó en la cola para reenviar.', 'info');
+        showToast('Sin conexión: tu mensaje quedó en cola y se enviará al conectar.', 'info');
         return;
       }
 
@@ -707,11 +795,24 @@ export function useChatController({
         if (err instanceof ApiRequestError && err.status >= 400 && err.status < 500) {
           throw err;
         }
+        const queuedOffline = !navigator.onLine || (err instanceof ApiRequestError && err.status === 0);
+        if (queuedOffline) setIsOfflineMode(true);
         setOutbox((prev) => [
           ...prev,
-          { localId, roomId, payload, createdAt: nowIso, status: 'failed' },
+          {
+            localId,
+            roomId,
+            payload,
+            createdAt: nowIso,
+            status: queuedOffline ? 'queued' : 'failed',
+          },
         ]);
-        showToast('Error de red al enviar. Puedes reintentar desde la burbuja.', 'error');
+        showToast(
+          queuedOffline
+            ? 'Sin conexión: tu mensaje quedó en cola y se enviará al conectar.'
+            : 'Error de red al enviar. Puedes reintentar desde la burbuja.',
+          queuedOffline ? 'info' : 'error'
+        );
       }
     },
     [fetchRooms, showToast]
@@ -722,6 +823,10 @@ export function useChatController({
       const targetId = msg.clientLocalId || msg.id;
       const item = outbox.find((x) => x.localId === targetId);
       if (!item) return;
+      if (!navigator.onLine) {
+        showToast('Aún no hay conexión. Se enviará automáticamente al volver internet.', 'info');
+        return;
+      }
       setOutbox((prev) =>
         prev.map((x) => (x.localId === targetId ? { ...x, status: 'sending' } : x))
       );
@@ -731,6 +836,7 @@ export function useChatController({
           { method: 'POST', body: item.payload, skipRefresh: true }
         );
         setOutbox((prev) => prev.filter((x) => x.localId !== targetId));
+        setIsOfflineMode(false);
         if (res.message && selectedRoomRef.current === item.roomId) {
           setMessages((prev) =>
             prev.some((m) => m.id === res.message.id) ? prev : [...prev, res.message]
@@ -739,7 +845,9 @@ export function useChatController({
         void fetchRooms();
       } catch (err) {
         setOutbox((prev) =>
-          prev.map((x) => (x.localId === targetId ? { ...x, status: 'failed' } : x))
+          prev.map((x) =>
+            x.localId === targetId ? { ...x, status: !navigator.onLine ? 'queued' : 'failed' } : x
+          )
         );
         showToast(err instanceof Error ? err.message : 'No se pudo reenviar.', 'error');
       }
@@ -977,6 +1085,36 @@ export function useChatController({
         }
       } catch (err) {
         showToast(err instanceof Error ? err.message : 'No fue posible cerrar la encuesta.', 'error');
+      }
+    },
+    [showToast]
+  );
+
+  const handleRsvpMeeting = useCallback(
+    async (messageId: string, status: ChatMeetingRsvpStatus) => {
+      try {
+        const res = await apiRequest<{ meetingData: ChatMeetingData }>(
+          `/api/chat/messages/${messageId}/meeting/rsvp`,
+          { method: 'POST', body: { status }, skipRefresh: true }
+        );
+        if (res.meetingData) {
+          setMessages((prev) =>
+            prev.map((m) => (m.id === messageId ? { ...m, meetingData: res.meetingData } : m))
+          );
+          showToast(
+            status === 'asistire'
+              ? 'Asistencia confirmada a la convocatoria'
+              : status === 'no_puedo'
+              ? 'Registraste que no podrás asistir'
+              : 'Asistencia marcada como pendiente',
+            'success'
+          );
+        }
+      } catch (err) {
+        showToast(
+          err instanceof Error ? err.message : 'No fue posible registrar tu asistencia.',
+          'error'
+        );
       }
     },
     [showToast]
@@ -1519,6 +1657,9 @@ export function useChatController({
     handleToggleStar,
     handleVotePoll,
     handleClosePoll,
+    handleRsvpMeeting,
+    isOfflineMode,
+    roomCacheSavedAt,
     handleMuteDuration,
     handleTogglePinRoom,
     handleToggleArchiveRoom,

@@ -12,9 +12,12 @@ import {
   GraduationCap,
   HeartPulse,
   Layers,
+  LayoutGrid,
   Leaf,
+  List,
   MapPin,
   Megaphone,
+  MessageSquareText,
   Mountain,
   Music,
   Scale,
@@ -423,6 +426,7 @@ export function IdentityAndDirectorySection({
   canInteract = true,
   onOpenCitizenAuth,
   onOpenAuth,
+  onContactCouncilor,
   isAuthenticated,
   onEnterPrivatePortal,
 }: {
@@ -438,6 +442,7 @@ export function IdentityAndDirectorySection({
   canInteract?: boolean;
   onOpenCitizenAuth?: (mode: 'login' | 'register') => void;
   onOpenAuth?: () => void;
+  onContactCouncilor?: (councilor: PublicCouncilor) => void;
   isAuthenticated: boolean;
   onEnterPrivatePortal: () => void;
 }) {
@@ -446,6 +451,7 @@ export function IdentityAndDirectorySection({
   const [commissionFilter, setCommissionFilter] = useState('todas');
   const [affiliationFilter, setAffiliationFilter] = useState('todas');
   const [sortBy, setSortBy] = useState<'orden' | 'mas_apoyados' | 'nombre'>('orden');
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [selectedCouncilor, setSelectedCouncilor] = useState<PublicCouncilor | null>(null);
   const [selectedCommission, setSelectedCommission] = useState<Commission | null>(null);
 
@@ -739,6 +745,39 @@ export function IdentityAndDirectorySection({
                 <option value="mas_apoyados">Más apoyados</option>
                 <option value="nombre">Nombre (A–Z)</option>
               </select>
+
+              <div
+                role="group"
+                aria-label="Cambiar vista del directorio"
+                className="inline-flex items-center gap-1 p-1 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0"
+              >
+                <button
+                  type="button"
+                  onClick={() => setViewMode('grid')}
+                  aria-pressed={viewMode === 'grid'}
+                  className={`min-h-[38px] inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                    viewMode === 'grid'
+                      ? 'bg-[var(--cmj-accent)] text-[var(--cmj-accent-contrast)] shadow-xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <LayoutGrid className="h-3.5 w-3.5 shrink-0" />
+                  <span>Tarjetas</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('list')}
+                  aria-pressed={viewMode === 'list'}
+                  className={`min-h-[38px] inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                    viewMode === 'list'
+                      ? 'bg-[var(--cmj-accent)] text-[var(--cmj-accent-contrast)] shadow-xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <List className="h-3.5 w-3.5 shrink-0" />
+                  <span>Lista</span>
+                </button>
+              </div>
             </div>
           </div>
 
@@ -749,6 +788,144 @@ export function IdentityAndDirectorySection({
               actionLabel={isAuthenticated ? 'Gestionar consejeros' : undefined}
               onAction={isAuthenticated ? onEnterPrivatePortal : undefined}
             />
+          ) : viewMode === 'list' ? (
+            <div className="space-y-3">
+              {filteredCouncilors.map((c) => {
+                const affLabel = formatAffiliationLabel(c.affiliationType);
+                const igHref = buildSocialHref(c.instagram, 'instagram');
+                const fbHref = buildSocialHref(c.facebook, 'facebook');
+                const isBoard = ['Presidente', 'Vicepresidente', 'Secretario'].includes(c.roleLabel);
+                const commAccent =
+                  commissions.find((cm) => cm.id === c.commissionId)?.accentColor || '#047857';
+                const cardHearts = getHeartCount(c);
+                const cardHearted = isHeartedByMe(c);
+                const isSelfCard = Boolean(viewerUid && viewerUid === c.uid);
+
+                return (
+                  <div
+                    key={c.id}
+                    className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:border-emerald-400 dark:hover:border-emerald-700 transition-colors"
+                  >
+                    <div className="flex items-start sm:items-center gap-4 min-w-0 flex-1">
+                      <div className="shrink-0">
+                        <AvatarBadge
+                          name={c.fullName}
+                          photoUrl={c.photoUrl}
+                          thumbUrl={c.photoThumbUrl}
+                          mediumUrl={c.photoMediumUrl}
+                          accentColor={commAccent}
+                          statusIndicator={c.active ? 'active' : 'inactive'}
+                          size="lg"
+                        />
+                      </div>
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+                          <span
+                            className={`font-bold uppercase tracking-wider ${
+                              c.roleLabel === 'Consejero Departamental'
+                                ? 'text-amber-700 dark:text-amber-400'
+                                : isBoard
+                                  ? 'text-emerald-700 dark:text-emerald-400'
+                                  : 'text-blue-600 dark:text-cyan-400'
+                            }`}
+                          >
+                            {c.roleLabel}
+                          </span>
+                          <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+                          <span className="font-medium text-slate-600 dark:text-slate-300 truncate">
+                            {c.commissionName || 'Sin comisión asignada'}
+                          </span>
+                          {(affLabel || c.affiliationName) && (
+                            <>
+                              <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+                              <span className="text-slate-500 dark:text-slate-400 truncate">
+                                {affLabel || 'Representación'}
+                                {c.affiliationName ? ` (${c.affiliationName})` : ''}
+                              </span>
+                            </>
+                          )}
+                        </div>
+
+                        <h3 className="text-base font-extrabold text-slate-900 dark:text-white flex flex-wrap items-center gap-1.5">
+                          <span className="break-words">{c.fullName}</span>
+                          {c.verificado && <VerifiedBadge size="sm" />}
+                        </h3>
+
+                        {c.bio && (
+                          <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2 max-w-2xl">
+                            {c.bio}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2.5 lg:justify-end shrink-0 pt-2 lg:pt-0 border-t lg:border-t-0 border-slate-100 dark:border-slate-800">
+                      <HeartSupportButton
+                        councilorUid={c.uid || c.id}
+                        councilorName={c.fullName}
+                        count={cardHearts}
+                        hearted={cardHearted}
+                        isSelf={isSelfCard}
+                        canInteract={canInteract}
+                        variant="compact"
+                        onOpenCitizenAuth={onOpenCitizenAuth}
+                        onOpenAuth={onOpenAuth}
+                        onToggleResult={(res) => onHeartChange?.(res)}
+                      />
+
+                      {(igHref || fbHref) && (
+                        <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 px-1">
+                          {igHref && (
+                            <a
+                              href={igHref}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              aria-label={`Instagram de ${c.fullName}`}
+                              className="inline-flex items-center gap-1 hover:text-slate-900 dark:hover:text-white"
+                            >
+                              <ExternalLink className="h-3 w-3 shrink-0" />
+                              <span>IG</span>
+                            </a>
+                          )}
+                          {fbHref && (
+                            <a
+                              href={fbHref}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              aria-label={`Facebook de ${c.fullName}`}
+                              className="inline-flex items-center gap-1 hover:text-slate-900 dark:hover:text-white"
+                            >
+                              <ExternalLink className="h-3 w-3 shrink-0" />
+                              <span>FB</span>
+                            </a>
+                          )}
+                        </div>
+                      )}
+
+                      {onContactCouncilor && (
+                        <button
+                          type="button"
+                          onClick={() => onContactCouncilor(c)}
+                          className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-emerald-500 hover:text-emerald-700 dark:hover:text-emerald-300 cursor-pointer transition-colors whitespace-nowrap"
+                        >
+                          <MessageSquareText className="h-3.5 w-3.5 shrink-0" />
+                          <span>Contactar</span>
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => openCouncilorProfile(c)}
+                        className="min-h-[40px] inline-flex items-center gap-1 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 px-3.5 py-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 shrink-0 cursor-pointer transition-colors whitespace-nowrap"
+                      >
+                        <span>Ver ficha</span>
+                        <ArrowUpRight className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
               {filteredCouncilors.map((c) => {
@@ -767,7 +944,7 @@ export function IdentityAndDirectorySection({
                     key={c.id}
                     className="group relative rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden flex flex-col hover:border-emerald-400 dark:hover:border-emerald-700 hover:shadow-xl transition-all"
                   >
-                    {/* Borde superior degradado sutil con color de comisión */}
+                    {/* Franja superior institucional por comisión */}
                     <div
                       aria-hidden="true"
                       className="h-1.5 w-full"
@@ -778,7 +955,7 @@ export function IdentityAndDirectorySection({
 
                     <div className="p-6 flex-1 flex flex-col gap-4">
                       <div className="flex items-start gap-4">
-                        <div className="shrink-0">
+                        <div className="shrink-0 ring-2 ring-emerald-500/15 dark:ring-emerald-400/20 rounded-full p-0.5">
                           <AvatarBadge
                             name={c.fullName}
                             photoUrl={c.photoUrl}
@@ -801,7 +978,7 @@ export function IdentityAndDirectorySection({
                           >
                             {c.roleLabel}
                           </p>
-                          <h3 className="mt-0.5 text-base font-extrabold text-slate-900 dark:text-white leading-snug text-balance flex flex-wrap items-center gap-1.5">
+                          <h3 className="font-display mt-0.5 text-base font-extrabold text-slate-900 dark:text-white leading-snug text-balance flex flex-wrap items-center gap-1.5">
                             <span className="break-words">{c.fullName}</span>
                             {c.verificado && <VerifiedBadge size="sm" />}
                           </h3>
@@ -812,9 +989,9 @@ export function IdentityAndDirectorySection({
                       </div>
 
                       {(affLabel || c.affiliationName) && (
-                        <div className="text-xs text-slate-600 dark:text-slate-300">
+                        <div className="text-xs text-slate-600 dark:text-slate-300 border-t border-slate-100 dark:border-slate-800/80 pt-3">
                           <span className="font-semibold text-slate-900 dark:text-white">
-                            {affLabel || 'Filiación'}
+                            {affLabel || 'Curul / Filiación'}
                           </span>
                           {c.affiliationName ? ` · ${c.affiliationName}` : ''}
                         </div>
@@ -826,9 +1003,9 @@ export function IdentityAndDirectorySection({
                         </p>
                       )}
 
-                      {/* Footer tarjeta: corazón ciudadano + redes + ver ficha completa */}
-                      <div className="mt-auto pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
-                        <div className="flex items-center gap-2.5 min-w-0">
+                      {/* Footer tarjeta: corazón, redes, contactar y ver ficha */}
+                      <div className="mt-auto pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-col gap-3 text-xs">
+                        <div className="flex items-center justify-between gap-2">
                           <HeartSupportButton
                             councilorUid={c.uid || c.id}
                             councilorName={c.fullName}
@@ -842,7 +1019,7 @@ export function IdentityAndDirectorySection({
                             onToggleResult={(res) => onHeartChange?.(res)}
                           />
                           {(igHref || fbHref) && (
-                            <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
+                            <div className="flex items-center gap-2.5 text-slate-500 dark:text-slate-400">
                               {igHref && (
                                 <a
                                   href={igHref}
@@ -853,7 +1030,7 @@ export function IdentityAndDirectorySection({
                                   className="inline-flex items-center gap-1 hover:text-slate-900 dark:hover:text-white"
                                 >
                                   <ExternalLink className="h-3 w-3 shrink-0" />
-                                  <span>IG</span>
+                                  <span>Instagram</span>
                                 </a>
                               )}
                               {fbHref && (
@@ -866,21 +1043,36 @@ export function IdentityAndDirectorySection({
                                   className="inline-flex items-center gap-1 hover:text-slate-900 dark:hover:text-white"
                                 >
                                   <ExternalLink className="h-3 w-3 shrink-0" />
-                                  <span>FB</span>
+                                  <span>Facebook</span>
                                 </a>
                               )}
                             </div>
                           )}
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={() => openCouncilorProfile(c)}
-                          className="inline-flex items-center gap-1 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 px-3 py-1.5 font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 shrink-0 cursor-pointer transition-colors"
-                        >
-                          Ver ficha completa
-                          <ArrowUpRight className="h-3.5 w-3.5" />
-                        </button>
+                        <div className="grid grid-cols-2 gap-2">
+                          {onContactCouncilor ? (
+                            <button
+                              type="button"
+                              onClick={() => onContactCouncilor(c)}
+                              className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/70 px-3 py-1.5 font-semibold text-slate-700 dark:text-slate-200 hover:border-emerald-500 hover:text-emerald-700 dark:hover:text-emerald-300 cursor-pointer transition-colors whitespace-nowrap"
+                            >
+                              <MessageSquareText className="h-3.5 w-3.5 shrink-0" />
+                              <span>Contactar</span>
+                            </button>
+                          ) : (
+                            <div />
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => openCouncilorProfile(c)}
+                            className="min-h-[40px] inline-flex items-center justify-center gap-1 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 px-3 py-1.5 font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 cursor-pointer transition-colors whitespace-nowrap"
+                          >
+                            <span>Ver ficha</span>
+                            <ArrowUpRight className="h-3.5 w-3.5 shrink-0" />
+                          </button>
+                        </div>
                       </div>
                     </div>
                   </TiltCard>
@@ -985,6 +1177,7 @@ export function IdentityAndDirectorySection({
           onOpenAuth={onOpenAuth}
           onClose={closeCouncilorProfile}
           onHeartChange={(res) => onHeartChange?.(res)}
+          onContactCouncilor={onContactCouncilor}
         />
       )}
 

@@ -570,10 +570,34 @@
 
 .cmj-no-motion *,
 .cmj-no-motion *::before,
-.cmj-no-motion *::after {
+.cmj-no-motion *::after,
+html.cmj-lite-mode *,
+html.cmj-lite-mode *::before,
+html.cmj-lite-mode *::after {
   animation-duration: 0.01ms !important;
   animation-iteration-count: 1 !important;
   transition-duration: 0.01ms !important;
+}
+
+html.cmj-lite-mode {
+  scroll-behavior: auto;
+}
+
+html.cmj-lite-mode .cmj-glass,
+html.cmj-lite-mode .cmj-glass-card {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: var(--cmj-surface) !important;
+}
+
+html.cmj-lite-mode .cmj-card,
+html.cmj-lite-mode .cmj-section-card {
+  box-shadow: none !important;
+}
+
+html.cmj-lite-mode .blur-3xl,
+html.cmj-lite-mode .blur-2xl {
+  display: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {

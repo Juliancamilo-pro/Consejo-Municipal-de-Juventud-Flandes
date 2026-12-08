@@ -76,7 +76,7 @@ export function buildMessagePreviewText(
   body: string,
   attachments: ChatAttachment[],
   viewOnce = false,
-  extra?: { pollQuestion?: string; locationLabel?: string; contactName?: string }
+  extra?: { pollQuestion?: string; locationLabel?: string; contactName?: string; meetingTitle?: string }
 ): string {
   if (viewOnce) {
     if (attachments.length > 0) {
@@ -92,6 +92,9 @@ export function buildMessagePreviewText(
   }
   if (kind === 'poll') {
     return `📊 Encuesta: ${extra?.pollQuestion || body || 'Votación en sala'}`.slice(0, 110);
+  }
+  if (kind === 'meeting') {
+    return `📅 Reunión: ${extra?.meetingTitle || body || 'Convocatoria CMJ'}`.slice(0, 110);
   }
   if (kind === 'location') {
     return `📍 Ubicación: ${extra?.locationLabel || body || 'Punto compartido'}`.slice(0, 110);
@@ -542,6 +545,7 @@ export async function hydrateMessages(
                 pollQuestion: replySrc.pollData?.question,
                 locationLabel: replySrc.locationData?.label,
                 contactName: replySrc.contactData?.fullName,
+                meetingTitle: replySrc.meetingData?.title,
               }
             ),
       };
@@ -598,6 +602,7 @@ export async function hydrateMessages(
       pollData: isDeleted ? null : row.pollData || null,
       locationData: isDeleted ? null : row.locationData || null,
       contactData: isDeleted ? null : row.contactData || null,
+      meetingData: isDeleted ? null : row.meetingData || null,
       linkPreview: isDeleted || maskForRecipient ? null : row.linkPreview || null,
       viewOnce: isViewOnce || undefined,
       viewOnceOpenedByMe: voInfo?.openedByMe,

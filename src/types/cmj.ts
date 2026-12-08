@@ -1308,6 +1308,7 @@ export type PublicSection =
   | 'galeria'
   | 'documentos'
   | 'convocatorias'
+  | 'calendario'
   | 'contacto';
 
 export type PrivateModule =
@@ -1817,7 +1818,27 @@ export type ChatMessageKind =
   | 'poll'
   | 'location'
   | 'contact'
+  | 'meeting'
   | 'system';
+
+export type ChatMeetingRsvpStatus = 'asistire' | 'no_puedo' | 'pendiente';
+
+export interface ChatMeetingRsvpEntry {
+  fullName: string;
+  roleLabel?: string;
+  status: ChatMeetingRsvpStatus;
+  updatedAt: string;
+}
+
+export interface ChatMeetingData {
+  title: string;
+  dateIso: string;
+  startTime: string;
+  endTime?: string;
+  location: string;
+  description?: string;
+  rsvps: Record<string, ChatMeetingRsvpEntry>;
+}
 
 export interface ChatPollOption {
   id: string;
@@ -1946,6 +1967,7 @@ export interface ChatMessage {
   pollData?: ChatPollData | null;
   locationData?: ChatLocationData | null;
   contactData?: ChatContactData | null;
+  meetingData?: ChatMeetingData | null;
   linkPreview?: ChatLinkPreview | null;
   viewOnce?: boolean;
   viewOnceOpenedByMe?: boolean;
@@ -1954,7 +1976,7 @@ export interface ChatMessage {
   editedAt?: string;
   deletedAt?: string;
   createdAt: string;
-  clientStatus?: 'sending' | 'failed';
+  clientStatus?: 'sending' | 'queued' | 'failed';
   clientLocalId?: string;
 }
 
@@ -2082,6 +2104,7 @@ export interface ChatPollResponse {
   receiptUpdates?: Record<string, ChatMessageReceiptSummary>;
   viewOnceUpdates?: Record<string, { openedByMe: boolean; openedAt?: string; openedCount: number }>;
   pollUpdates?: Record<string, ChatPollData | null>;
+  meetingUpdates?: Record<string, ChatMeetingData | null>;
   pins: ChatPinItem[];
   typingUsers: Array<{ uid: string; fullName: string }>;
   otherLastReadAt: string;
@@ -2254,6 +2277,20 @@ export interface AgendaRsvpEntry {
   status: AgendaRsvpStatus;
   note?: string;
   updatedAt?: unknown;
+}
+
+export interface PublicCalendarEvent {
+  id: string;
+  title: string;
+  description: string;
+  eventType: AgendaEventType | 'sesion';
+  dateIso: string;
+  startTime: string;
+  endTime: string;
+  location: string;
+  commissionId: string;
+  commissionName?: string;
+  source: 'agenda' | 'sesion';
 }
 
 export type ActaCommentActorType = 'councilor' | 'citizen';

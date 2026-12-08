@@ -1,10 +1,23 @@
 import type { ChangelogRelease, UpdateUrgency } from '../types/cmj.ts';
 
-export const APP_VERSION = '1.7.5';
-export const APP_RELEASE_DATE = '2026-12-07';
+export const APP_VERSION = '1.8.0';
+export const APP_RELEASE_DATE = '2026-12-08';
 export const APP_DEFAULT_URGENCY: UpdateUrgency = 'normal';
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version: '1.8.0',
+    date: '2026-12-08',
+    urgency: 'normal',
+    title: 'Identidad renovada, nuevo directorio de Consejeros, Calendario público, Chat con convocatorias y Modo Offline Lite',
+    highlights: [
+      'Identidad visual modernizada con tokens de color, modo claro y oscuro pulido, ergonomía táctil móvil (hitboxes ≥ 44 px) y nuevo Modo Lite para ahorrar datos y reducir animaciones en conexiones lentas.',
+      'Rediseño integral de la sección de Consejeros con retrato enmarcado, curul o representación, biografía, redes sociales, apoyos con corazón, cambio de vista Tarjetas / Lista, ficha modal y contacto directo sin exponer datos privados.',
+      'Nuevo Calendario Público de actividades y sesiones del CMJ con filtros por tipo y descarga directa de recordatorios (.ics) compatible con Google Calendar y Apple Calendar.',
+      'Chat CMJ mejorado con convocatorias interactivas a reuniones y sesiones (confirmación de asistencia Asistiré / No puedo / Pendiente y descarga .ics), anuncios destacados de Mesa Directiva y cola de envío sin conexión.',
+      'Soporte PWA offline avanzado tipo Lite: caché local instantánea de portal, fichas y conversaciones, página dedicada offline en español y sincronización automática al recuperar internet.',
+    ],
+  },
   {
     version: '1.7.5',
     date: '2026-12-07',

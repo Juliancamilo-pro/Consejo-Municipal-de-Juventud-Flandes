@@ -13,6 +13,13 @@ import {
 import { publicActorRequest } from './lib/publicActorApi';
 import { EMPTY_PORTAL_SETTINGS, STRUCTURAL_COMMISSIONS } from './lib/seedData';
 import { UpdateProvider } from './lib/updateManager';
+import {
+  applyLiteModeClass,
+  getLiteModePreference,
+  loadPublicStateSnapshot,
+  savePublicStateSnapshot,
+  subscribeLiteMode,
+} from './lib/offlineLiteStore';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PWAUpdatePrompt } from './components/PWAUpdatePrompt';
 import { ThemeProvider } from './components/theme/ThemeProvider';
@@ -55,6 +62,7 @@ import type {
   PortalDocument,
   PortalNotification,
   PortalSettings,
+  PublicCalendarEvent,
   PublicCouncilor,
   PublicDepartamentalBundle,
   PublicIdeaItem,
@@ -89,6 +97,7 @@ interface PublicStateResponse {
   callsSurveys: CallOrSurvey[];
   publicVotes?: PublicVoteSummary[];
   publicIdeas?: PublicIdeaItem[];
+  publicCalendarEvents?: PublicCalendarEvent[];
   customThemes?: CustomFestiveTheme[];
   themeSchedules?: ThemeScheduleEntry[];
 }
@@ -238,8 +247,45 @@ function PortalOrchestrator() {
   const [actaEngagementMap, setActaEngagementMap] = useState<Record<string, ActaEngagementSummary>>({});
   const [agendaEvents, setAgendaEvents] = useState<AgendaEventItem[]>([]);
   const [agendaRsvps, setAgendaRsvps] = useState<AgendaRsvpEntry[]>([]);
+  const [publicCalendarEvents, setPublicCalendarEvents] = useState<PublicCalendarEvent[]>([]);
   const [customThemes, setCustomThemes] = useState<CustomFestiveTheme[]>([]);
   const [themeSchedules, setThemeSchedules] = useState<ThemeScheduleEntry[]>([]);
+
+  const applyPublicSnapshot = useCallback((data: PublicStateResponse) => {
+    if (data.settings) setSettings(data.settings);
+    if (Array.isArray(data.commissions) && data.commissions.length > 0) {
+      setCommissions(data.commissions);
+    } else {
+      setCommissions(STRUCTURAL_COMMISSIONS);
+    }
+    setPublicCouncilors(data.publicCouncilors || []);
+    setNewsEvents(data.newsEvents || []);
+    setGalleryItems(data.galleryItems || []);
+    setGalleryAlbums(data.galleryAlbums || []);
+    setDocuments(data.documents || []);
+    setActas(data.actas || []);
+    setPublicDepartamental(
+      data.publicDepartamental || { proposals: [], oversight: [], reports: [] }
+    );
+    setCallsSurveys(data.callsSurveys || []);
+    if (Array.isArray(data.publicVotes)) setPublicVotes(data.publicVotes);
+    if (Array.isArray(data.publicIdeas)) setPublicIdeas(data.publicIdeas);
+    if (Array.isArray(data.publicCalendarEvents)) {
+      setPublicCalendarEvents(data.publicCalendarEvents);
+    }
+    if (Array.isArray(data.customThemes)) setCustomThemes(data.customThemes);
+    if (Array.isArray(data.themeSchedules)) setThemeSchedules(data.themeSchedules);
+    if (data.heartCounts) setHeartCounts(data.heartCounts);
+    if (Array.isArray(data.myHeartedUids)) setMyHeartedUids(data.myHeartedUids);
+    if (data.actaEngagementMap) setActaEngagementMap(data.actaEngagementMap);
+  }, []);
+
+  useEffect(() => {
+    const cached = loadPublicStateSnapshot<PublicStateResponse>();
+    if (cached?.data) {
+      applyPublicSnapshot(cached.data);
+    }
+  }, [applyPublicSnapshot]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', darkMode);
@@ -253,33 +299,15 @@ function PortalOrchestrator() {
   const loadPublicState = useCallback(async () => {
     try {
       const data = await publicActorRequest<PublicStateResponse>('/api/public/state');
-      if (data.settings) setSettings(data.settings);
-      if (Array.isArray(data.commissions) && data.commissions.length > 0) {
-        setCommissions(data.commissions);
-      } else {
-        setCommissions(STRUCTURAL_COMMISSIONS);
-      }
-      setPublicCouncilors(data.publicCouncilors || []);
-      setNewsEvents(data.newsEvents || []);
-      setGalleryItems(data.galleryItems || []);
-      setGalleryAlbums(data.galleryAlbums || []);
-      setDocuments(data.documents || []);
-      setActas(data.actas || []);
-      setPublicDepartamental(
-        data.publicDepartamental || { proposals: [], oversight: [], reports: [] }
-      );
-      setCallsSurveys(data.callsSurveys || []);
-      if (Array.isArray(data.publicVotes)) setPublicVotes(data.publicVotes);
-      if (Array.isArray(data.publicIdeas)) setPublicIdeas(data.publicIdeas);
-      if (Array.isArray(data.customThemes)) setCustomThemes(data.customThemes);
-      if (Array.isArray(data.themeSchedules)) setThemeSchedules(data.themeSchedules);
-      if (data.heartCounts) setHeartCounts(data.heartCounts);
-      if (Array.isArray(data.myHeartedUids)) setMyHeartedUids(data.myHeartedUids);
-      if (data.actaEngagementMap) setActaEngagementMap(data.actaEngagementMap);
+      applyPublicSnapshot(data);
+      savePublicStateSnapshot(data);
     } catch {
-      // Silencioso en carga inicial pública
+      const cached = loadPublicStateSnapshot<PublicStateResponse>();
+      if (cached?.data) {
+        applyPublicSnapshot(cached.data);
+      }
     }
-  }, []);
+  }, [applyPublicSnapshot]);
 
   const handleHeartChange = useCallback((res: HeartToggleResponse) => {
     setHeartCounts((prev) => ({
@@ -728,6 +756,7 @@ function PortalOrchestrator() {
             callsSurveys={callsSurveys}
             publicVotes={publicVotes}
             publicIdeas={publicIdeas}
+            publicCalendarEvents={publicCalendarEvents}
             initialVerifyCertCode={initialVerifyCertCode}
             initialVerifyActaCode={initialVerifyActaCode}
             heartCounts={heartCounts}
@@ -769,9 +798,23 @@ function PortalOrchestrator() {
 }
 
 export default function App() {
+  const [liteMode, setLiteMode] = useState<boolean>(() => {
+    const pref = getLiteModePreference();
+    applyLiteModeClass(pref);
+    return pref;
+  });
+
+  useEffect(() => {
+    applyLiteModeClass(liteMode);
+    return subscribeLiteMode((next) => {
+      setLiteMode(next);
+      applyLiteModeClass(next);
+    });
+  }, [liteMode]);
+
   return (
     <ErrorBoundary>
-      <MotionConfig reducedMotion="user">
+      <MotionConfig reducedMotion={liteMode ? 'always' : 'user'}>
         <ToastProvider>
           <UpdateProvider>
             <PortalOrchestrator />

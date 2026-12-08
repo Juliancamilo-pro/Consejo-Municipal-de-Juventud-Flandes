@@ -11,6 +11,7 @@ import {
   Inbox,
   Info,
   Loader2,
+  Megaphone,
   Pin,
   Search,
   Shield,
@@ -18,15 +19,19 @@ import {
   UsersRound,
   Volume2,
   VolumeX,
+  WifiOff,
 } from 'lucide-react';
 import { apiRequest } from '../../../lib/apiClient';
 import { formatDayLabel, formatLastSeen, getBogotaDayKey } from '../../../lib/formatters';
+import { formatOfflineCacheAge } from '../../../lib/offlineLiteStore';
 import type {
   ChatAttachment,
   ChatContactData,
   ChatGroupCategory,
   ChatLinkPreview,
   ChatLocationData,
+  ChatMeetingData,
+  ChatMeetingRsvpStatus,
   ChatMessage,
   ChatMessageKind,
   ChatPinItem,
@@ -138,6 +143,7 @@ export function ConversationView({
   onToggleStar,
   onVotePoll,
   onClosePoll,
+  onRsvpMeeting,
   onOpenDirectChat,
   onReportChat,
   onRetryOffline,
@@ -153,6 +159,8 @@ export function ConversationView({
   legalNoticeChat = '',
   councilors = [],
   commissions = [],
+  isOfflineMode = false,
+  cachedSavedAt = null,
   onMarkMessagesSeen,
   onUpdateCaseStatus,
   onReassignCase,
@@ -190,6 +198,7 @@ export function ConversationView({
     pollData?: { question: string; options: string[]; allowMultiple: boolean };
     locationData?: ChatLocationData;
     contactData?: Partial<ChatContactData> & { councilorUid: string };
+    meetingData?: Omit<ChatMeetingData, 'rsvps'>;
     linkPreview?: ChatLinkPreview | null;
   }) => Promise<void>;
   onEditMessage: (messageId: string, nextBody: string) => Promise<void>;
@@ -201,6 +210,7 @@ export function ConversationView({
   onToggleStar?: (message: ChatMessage) => Promise<void>;
   onVotePoll?: (messageId: string, optionId: string) => Promise<void>;
   onClosePoll?: (messageId: string) => Promise<void>;
+  onRsvpMeeting?: (messageId: string, status: ChatMeetingRsvpStatus) => Promise<void>;
   onOpenDirectChat?: (targetUid: string) => Promise<void>;
   onReportChat?: (payload: {
     messageId?: string;
@@ -220,6 +230,8 @@ export function ConversationView({
   legalNoticeChat?: string;
   councilors?: PublicCouncilor[];
   commissions?: Commission[];
+  isOfflineMode?: boolean;
+  cachedSavedAt?: string | null;
   onMarkMessagesSeen?: (roomId: string, messageIds: string[]) => void;
   onUpdateCaseStatus?: (caseId: string, status: CitizenCaseStatus) => Promise<void>;
   onReassignCase?: (
@@ -660,29 +672,67 @@ export function ConversationView({
         />
       )}
 
-      {/* Pinned Banner */}
-      {activePin && activePin.message && (
-        <div className="flex items-center justify-between gap-2 px-3 sm:px-4 py-2 border-b border-[var(--cmj-border)] bg-amber-50/70 dark:bg-amber-950/20 text-xs shrink-0">
-          <button
-            type="button"
-            onClick={() => {
-              jumpToMessage(activePin.messageId);
-              if (pins.length > 1) setPinIndex((i) => (i + 1) % pins.length);
-            }}
-            className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer"
-          >
-            <Pin className="h-3.5 w-3.5 text-amber-600 shrink-0" />
-            <div className="min-w-0">
-              <span className="font-bold text-amber-800 dark:text-amber-300">
-                Fijado{pins.length > 1 ? ` (${(pinIndex % pins.length) + 1}/${pins.length})` : ''}:{' '}
-              </span>
-              <span className="text-[var(--cmj-text)] truncate">
-                {activePin.message.body || 'Archivo adjunto'}
-              </span>
-            </div>
-          </button>
+      {/* Aviso de modo sin conexión */}
+      {isOfflineMode && (
+        <div className="flex items-center justify-center gap-2 px-3 py-1.5 bg-amber-50/90 dark:bg-amber-950/35 border-b border-amber-300/70 dark:border-amber-800/60 text-[11px] font-semibold text-amber-900 dark:text-amber-200 shrink-0">
+          <WifiOff className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">
+            Sin conexión · Mostrando historial guardado ({formatOfflineCacheAge(cachedSavedAt || undefined)}). Los envíos quedarán en cola.
+          </span>
         </div>
       )}
+
+      {/* Pinned Banner / Anuncios de Mesa Directiva */}
+      {activePin && activePin.message && (() => {
+        const isBoardAnnouncement = ['Presidente', 'Vicepresidente', 'Secretario'].includes(
+          activePin.message.senderRoleLabel
+        );
+        return (
+          <div
+            className={`flex items-center justify-between gap-2 px-3 sm:px-4 py-2 border-b text-xs shrink-0 ${
+              isBoardAnnouncement
+                ? 'border-emerald-300/70 dark:border-emerald-800/60 bg-gradient-to-r from-emerald-50 via-teal-50/70 to-amber-50/60 dark:from-emerald-950/40 dark:via-teal-950/30 dark:to-amber-950/20'
+                : 'border-[var(--cmj-border)] bg-amber-50/70 dark:bg-amber-950/20'
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                jumpToMessage(activePin.messageId);
+                if (pins.length > 1) setPinIndex((i) => (i + 1) % pins.length);
+              }}
+              className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
+            >
+              {isBoardAnnouncement ? (
+                <Megaphone className="h-4 w-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
+              ) : (
+                <Pin className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+              )}
+              <div className="min-w-0 flex-1">
+                <p
+                  className={`text-[11px] font-extrabold truncate ${
+                    isBoardAnnouncement
+                      ? 'text-emerald-800 dark:text-emerald-300'
+                      : 'text-amber-800 dark:text-amber-300'
+                  }`}
+                >
+                  {isBoardAnnouncement ? 'Anuncio de Mesa Directiva' : 'Mensaje fijado'}
+                  {pins.length > 1 ? ` (${(pinIndex % pins.length) + 1}/${pins.length})` : ''}
+                  {' · '}
+                  <span className="font-semibold opacity-90">
+                    {activePin.message.senderName} ({activePin.message.senderRoleLabel})
+                  </span>
+                </p>
+                <p className="text-[var(--cmj-text)] truncate">
+                  {activePin.message.meetingData
+                    ? `Convocatoria: ${activePin.message.meetingData.title} (${activePin.message.meetingData.dateIso})`
+                    : activePin.message.body || 'Archivo adjunto'}
+                </p>
+              </div>
+            </button>
+          </div>
+        );
+      })()}
 
       {/* Aviso de mensajes temporales */}
       {Boolean(room.disappearingSec && room.disappearingSec > 0) && room.type !== 'citizen' && (
@@ -832,6 +882,7 @@ export function ConversationView({
                       onToggleStar={onToggleStar}
                       onVotePoll={onVotePoll}
                       onClosePoll={onClosePoll}
+                      onRsvpMeeting={onRsvpMeeting}
                       onOpenDirectChat={onOpenDirectChat}
                       onReportMessage={
                         onReportChat
