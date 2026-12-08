@@ -578,6 +578,7 @@ export function PublicPortal({
 
         <FlandesTerritoryMap
           reports={territoryReports}
+          darkMode={darkMode}
           onCreated={() => onRefreshPublicState?.()}
         />
 

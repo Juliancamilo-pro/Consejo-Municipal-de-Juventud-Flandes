@@ -1334,7 +1334,8 @@ export type PrivateModule =
   | 'guia'
   | 'portal_editor'
   | 'permisos'
-  | 'departamental';
+  | 'departamental'
+  | 'workspace';
 
 export type PermissionKey =
   // Chat interno CMJ

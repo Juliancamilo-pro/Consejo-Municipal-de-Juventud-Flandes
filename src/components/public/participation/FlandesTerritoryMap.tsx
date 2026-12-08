@@ -27,6 +27,7 @@ import type {
   TerritoryReportStatus,
 } from '../../../types/cmj';
 import { useToast } from '../../ToastProvider';
+import { GoogleFlandesMapView } from './GoogleFlandesMapView';
 
 const CATEGORY_LABELS: Record<TerritoryReportCategory, string> = {
   iluminacion: 'Iluminación y vías',
@@ -120,9 +121,11 @@ const SVG_MACRO_REGIONS: SvgMacroRegion[] = [
 
 export function FlandesTerritoryMap({
   reports,
+  darkMode = false,
   onCreated,
 }: {
   reports: TerritoryReport[];
+  darkMode?: boolean;
   onCreated?: () => void;
 }) {
   const { showToast } = useToast();
@@ -130,10 +133,12 @@ export function FlandesTerritoryMap({
   const [selectedMacroZone, setSelectedMacroZone] = useState<FlandesMacroZone | 'todos'>('todos');
   const [zoneTab, setZoneTab] = useState<ZoneListTab>('todos');
   const [categoryFilter, setCategoryFilter] = useState<'todos' | TerritoryReportCategory>('todos');
+  const [mapVisualMode, setMapVisualMode] = useState<'google' | 'zonas'>('google');
 
   const [expandedOpen, setExpandedOpen] = useState(false);
   const [expandedSearch, setExpandedSearch] = useState('');
   const [expandedTab, setExpandedTab] = useState<ZoneListTab>('todos');
+  const [expandedShowGoogleMap, setExpandedShowGoogleMap] = useState(true);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [formSectorId, setFormSectorId] = useState<string>('centro');
@@ -399,12 +404,32 @@ export function FlandesTerritoryMap({
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Mapa esquemático limpio + Selector rápido */}
+          {/* Mapa interactivo Google Maps + Selector de macro-zonas */}
           <div className="lg:col-span-6 rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-4 sm:p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="inline-flex items-center gap-2 text-xs font-bold text-sky-700 dark:text-sky-400">
-                <Waves className="h-4 w-4 shrink-0" />
-                <span>Río Magdalena (Norte) · Casco Urbano · 7 Veredas Rurales</span>
+              <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 p-1">
+                <button
+                  type="button"
+                  onClick={() => setMapVisualMode('google')}
+                  className={`min-h-[32px] rounded-lg px-3 py-1 text-xs font-bold transition-colors cursor-pointer ${
+                    mapVisualMode === 'google'
+                      ? 'bg-emerald-700 text-white'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  Google Maps
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMapVisualMode('zonas')}
+                  className={`min-h-[32px] rounded-lg px-3 py-1 text-xs font-bold transition-colors cursor-pointer ${
+                    mapVisualMode === 'zonas'
+                      ? 'bg-emerald-700 text-white'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  Macro-zonas
+                </button>
               </div>
               <div className="flex items-center gap-2.5">
                 {(selectedSectorId !== 'todos' || selectedMacroZone !== 'todos') && (
@@ -428,7 +453,17 @@ export function FlandesTerritoryMap({
               </div>
             </div>
 
-            {/* Mapa SVG ordenado por macro-zonas sin superposición */}
+            {mapVisualMode === 'google' ? (
+              <GoogleFlandesMapView
+                activeSector={activeSectorObj}
+                totalReports={allReports.length}
+                activeSectorReportsCount={activeSectorObj ? countsBySector[activeSectorObj.id] || 0 : 0}
+                darkMode={darkMode}
+                heightClassName="h-[340px] sm:h-[380px]"
+                gestureHandling="cooperative"
+                onReportForSector={handleOpenCreateForSector}
+              />
+            ) : (
             <div className="w-full overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/80">
               <svg
                 viewBox="0 0 680 374"
@@ -581,6 +616,7 @@ export function FlandesTerritoryMap({
                 })}
               </svg>
             </div>
+            )}
 
             {/* Pestañas y listado de barrios/veredas dentro de la vista */}
             <div className="space-y-3 pt-1">
@@ -855,19 +891,41 @@ export function FlandesTerritoryMap({
                 ))}
               </div>
 
-              <div className="relative w-full md:w-72">
-                <Search className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="text"
-                  value={expandedSearch}
-                  onChange={(e) => setExpandedSearch(e.target.value)}
-                  placeholder="Buscar barrio o vereda..."
-                  className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 pl-10 pr-3.5 text-sm text-slate-900 dark:text-white"
-                />
+              <div className="flex flex-wrap items-center gap-2.5 w-full md:w-auto">
+                <button
+                  type="button"
+                  onClick={() => setExpandedShowGoogleMap((v) => !v)}
+                  className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  <MapPin className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />
+                  {expandedShowGoogleMap ? 'Ocultar mapa' : 'Ver Google Maps'}
+                </button>
+                <div className="relative flex-1 md:w-64">
+                  <Search className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={expandedSearch}
+                    onChange={(e) => setExpandedSearch(e.target.value)}
+                    placeholder="Buscar barrio o vereda..."
+                    className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 pl-10 pr-3.5 text-sm text-slate-900 dark:text-white"
+                  />
+                </div>
               </div>
             </div>
 
             <div className="flex-1 overflow-y-auto p-5 sm:p-7 space-y-7">
+              {expandedShowGoogleMap && (
+                <GoogleFlandesMapView
+                  activeSector={activeSectorObj}
+                  totalReports={allReports.length}
+                  activeSectorReportsCount={activeSectorObj ? countsBySector[activeSectorObj.id] || 0 : 0}
+                  darkMode={darkMode}
+                  heightClassName="h-[300px] sm:h-[340px]"
+                  gestureHandling="greedy"
+                  onReportForSector={handleOpenCreateForSector}
+                />
+              )}
+
               {expandedMacroGroups.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 p-8 text-center text-sm text-slate-600 dark:text-slate-300">
                   No encontramos barrios o veredas con el criterio "{expandedSearch}".

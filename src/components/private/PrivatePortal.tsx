@@ -122,6 +122,9 @@ const ChatModule = lazy(() =>
 const CivicProgramsAdminModule = lazy(() =>
   import('./CivicProgramsAdminModule').then((m) => ({ default: m.CivicProgramsAdminModule }))
 );
+const GoogleWorkspaceModule = lazy(() =>
+  import('./GoogleWorkspaceModule').then((m) => ({ default: m.GoogleWorkspaceModule }))
+);
 
 function ModuleLoadingFallback() {
   return (
@@ -1498,6 +1501,10 @@ export function PrivatePortal({
                     )}
 
                     {activeModule === 'gestion_juvenil' && <CivicProgramsAdminModule />}
+
+                    {activeModule === 'workspace' && (
+                      <GoogleWorkspaceModule actas={actas} />
+                    )}
 
                     {activeModule === 'guia' && (
                       <RoleGuideModule

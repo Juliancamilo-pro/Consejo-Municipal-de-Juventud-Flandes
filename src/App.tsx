@@ -182,6 +182,13 @@ function PortalOrchestrator() {
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalTab, setAuthModalTab] = useState<'login' | 'change_password'>('login');
   const [externalCitizenAuthTrigger, setExternalCitizenAuthTrigger] = useState(0);
+  const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
+
+  useEffect(() => {
+    const onQuotaExceeded = () => setMapsQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
+    return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
+  }, []);
 
   const [authUser, setAuthUser] = useState<SessionUser | null>(null);
   const [authReady, setAuthReady] = useState(false);
@@ -734,6 +741,22 @@ function PortalOrchestrator() {
       themeSchedules={themeSchedules}
       darkMode={darkMode}
     >
+      {mapsQuotaExceeded && (
+        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+          <span>
+            Google Maps Platform quota reached. If you are the app owner, visit{' '}
+            <a
+              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline font-semibold text-amber-950 hover:text-amber-800"
+            >
+              maps developer site
+            </a>{' '}
+            for instructions to update your account.
+          </span>
+        </div>
+      )}
       <Suspense fallback={<FullScreenSkeleton />}>
         {viewMode === 'private' && authUser ? (
           <PrivatePortal
