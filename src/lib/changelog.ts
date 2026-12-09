@@ -17,6 +17,7 @@ export const CHANGELOG_RELEASES: ChangelogRelease[] = [
       'Cartelera de Oportunidades (becas, SENA, empleo y emprendimiento con cuenta regresiva), registro de Voluntariado y Servicio Social con constancia verificable imprimible, y nuevo módulo privado "Participación y Territorio".',
       'Tablero de Gestión en Vivo con avance del Plan de Trabajo y línea de tiempo, Carnet Digital del Consejero con código QR e Insignias de Gestión, Guía Interactiva "Entiende el CMJ" (Ley 1622/1885 + Quiz) y Asistente "Flandes Joven" con IA y respaldo offline.',
       'Rediseño integral de Consejeros, Calendario Público con descarga .ics, Chat CMJ con convocatorias RSVP y Modo Offline Lite PWA con sincronización automática al reconectarte.',
+      'Mapa territorial de Flandes integrado con Google Maps Platform, módulo Google Workspace (Gmail, Drive y Docs en memoria con confirmación previa) y panel opcional "Mi seguridad" (app autenticadora TOTP desactivada por defecto).',
     ],
   },
   {

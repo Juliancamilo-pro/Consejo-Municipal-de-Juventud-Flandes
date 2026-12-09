@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import type { User } from 'firebase/auth';
+import type { MultiFactorResolver, User } from 'firebase/auth';
 import {
   AlertTriangle,
   ExternalLink,
@@ -17,6 +17,7 @@ import {
   RefreshCw,
   Search,
   Send,
+  ShieldCheck,
   Trash2,
   X,
 } from 'lucide-react';
@@ -40,15 +41,18 @@ import {
 } from '../../lib/googleWorkspaceApi';
 import {
   clearWorkspaceAccessToken,
+  getCurrentFirebaseUser,
   getWorkspaceAccessToken,
   googleWorkspaceSignIn,
   initWorkspaceAuth,
   workspaceSignOut,
 } from '../../lib/googleWorkspaceAuth';
 import type { PortalActa } from '../../types/cmj';
+import { MfaChallengeModal } from '../auth/MfaChallengeModal';
 import { useToast } from '../ToastProvider';
+import { MySecuritySection } from './MySecuritySection';
 
-type WorkspaceTab = 'gmail' | 'drive' | 'docs';
+export type WorkspaceTab = 'gmail' | 'drive' | 'docs' | 'seguridad';
 
 interface PendingWorkspaceAction {
   title: string;
@@ -101,7 +105,7 @@ function GoogleSignInButton({
             <path fill="none" d="M0 0h48v48H0z" />
           </svg>
         </div>
-        <span className="gsi-material-button-contents">Sign in with Google</span>
+        <span className="gsi-material-button-contents">Conectar con Google</span>
       </div>
     </button>
   );
@@ -147,15 +151,34 @@ function buildActaDocText(acta: PortalActa): string {
   ].join('\n');
 }
 
-export function GoogleWorkspaceModule({ actas = [] }: { actas?: PortalActa[] }) {
+export function GoogleWorkspaceModule({
+  actas = [],
+  portalEmail,
+  portalRoleLabel,
+  initialTab,
+}: {
+  actas?: PortalActa[];
+  portalEmail?: string;
+  portalRoleLabel?: string;
+  initialTab?: WorkspaceTab;
+}) {
   const { showToast } = useToast();
 
   const [needsAuth, setNeedsAuth] = useState(true);
-  const [googleUser, setGoogleUser] = useState<User | null>(null);
+  const [googleUser, setGoogleUser] = useState<User | null>(() => getCurrentFirebaseUser());
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>('gmail');
+  const [mfaResolver, setMfaResolver] = useState<MultiFactorResolver | null>(null);
+  const [mfaModalOpen, setMfaModalOpen] = useState(false);
+
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>(initialTab || 'gmail');
+
+  useEffect(() => {
+    if (initialTab) {
+      setActiveTab(initialTab);
+    }
+  }, [initialTab]);
 
   // Gmail state
   const [gmailQuery, setGmailQuery] = useState('');
@@ -205,6 +228,7 @@ export function GoogleWorkspaceModule({ actas = [] }: { actas?: PortalActa[] }) 
         setNeedsAuth(false);
       },
       () => {
+        setGoogleUser(getCurrentFirebaseUser());
         setAccessToken(null);
         setNeedsAuth(true);
       }
@@ -298,12 +322,19 @@ export function GoogleWorkspaceModule({ actas = [] }: { actas?: PortalActa[] }) 
   const handleSignIn = async () => {
     setIsLoggingIn(true);
     try {
-      const result = await googleWorkspaceSignIn();
-      if (result) {
-        setGoogleUser(result.user);
-        setAccessToken(result.accessToken);
+      const outcome = await googleWorkspaceSignIn(portalEmail);
+      if (outcome.status === 'authenticated') {
+        setGoogleUser(outcome.user);
+        setAccessToken(outcome.accessToken);
         setNeedsAuth(false);
         showToast('Cuenta de Google Workspace conectada.', 'success');
+      } else if (outcome.status === 'mfa_required') {
+        setMfaResolver(outcome.resolver);
+        setMfaModalOpen(true);
+        showToast(
+          'Tu cuenta Google requiere verificación en dos pasos (2FA).',
+          'info'
+        );
       }
     } catch (err) {
       showToast(
@@ -577,7 +608,42 @@ export function GoogleWorkspaceModule({ actas = [] }: { actas?: PortalActa[] }) 
         )}
       </div>
 
-      {needsAuth || !accessToken ? (
+      {/* Sub-navegación de servicios Workspace y Mi seguridad */}
+      <div className="flex flex-wrap items-center gap-2.5">
+        {(
+          [
+            ['gmail', 'Gmail', Mail],
+            ['drive', 'Google Drive', HardDrive],
+            ['docs', 'Google Docs', FileText],
+            ['seguridad', 'Mi seguridad', ShieldCheck],
+          ] as const
+        ).map(([tabId, label, Icon]) => (
+          <button
+            key={tabId}
+            type="button"
+            onClick={() => setActiveTab(tabId)}
+            className={`min-h-[42px] inline-flex items-center gap-2 rounded-2xl px-4 py-2 text-sm font-bold transition-colors cursor-pointer whitespace-nowrap ${
+              activeTab === tabId
+                ? 'bg-emerald-700 text-white'
+                : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <Icon className="h-4 w-4 shrink-0" />
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {activeTab === 'seguridad' ? (
+        <MySecuritySection
+          portalEmail={portalEmail}
+          portalRoleLabel={portalRoleLabel}
+          googleUser={googleUser}
+          isLoggingInGoogle={isLoggingIn}
+          onConnectGoogle={() => void handleSignIn()}
+          onGoogleUserRefreshed={(u) => setGoogleUser(u)}
+        />
+      ) : needsAuth || !accessToken ? (
         <div className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 sm:p-10 text-center space-y-6 max-w-2xl mx-auto">
           <div className="grid grid-cols-3 gap-3 max-w-sm mx-auto">
             <div className="rounded-2xl border border-rose-200 dark:border-rose-900/50 bg-rose-50/70 dark:bg-rose-950/30 p-3 flex flex-col items-center gap-1.5">
@@ -599,40 +665,24 @@ export function GoogleWorkspaceModule({ actas = [] }: { actas?: PortalActa[] }) 
               Conecta tu cuenta de Google para empezar
             </h3>
             <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-              Tu sesión de Google se mantiene únicamente durante esta sesión activa en memoria y nunca se almacena en el navegador. Ningún correo o documento se modifica sin tu confirmación explícita.
+              Todos los usuarios habilitados en el CMJ Flandes pueden conectar su cuenta de Google personal o institucional. Tu token se conserva solo en memoria durante la sesión activa y nunca se modifican archivos o correos sin tu confirmación previa.
             </p>
           </div>
 
-          <div className="flex justify-center pt-1">
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-1">
             <GoogleSignInButton disabled={isLoggingIn} onClick={handleSignIn} />
+            <button
+              type="button"
+              onClick={() => setActiveTab('seguridad')}
+              className="min-h-[42px] inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 px-4 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+            >
+              <ShieldCheck className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
+              Mi seguridad (2FA opcional)
+            </button>
           </div>
         </div>
       ) : (
         <div className="space-y-5">
-          {/* Sub-navegación de servicios Workspace */}
-          <div className="flex flex-wrap items-center gap-2.5">
-            {(
-              [
-                ['gmail', 'Gmail', Mail],
-                ['drive', 'Google Drive', HardDrive],
-                ['docs', 'Google Docs', FileText],
-              ] as const
-            ).map(([tabId, label, Icon]) => (
-              <button
-                key={tabId}
-                type="button"
-                onClick={() => setActiveTab(tabId)}
-                className={`min-h-[42px] inline-flex items-center gap-2 rounded-2xl px-4 py-2 text-sm font-bold transition-colors cursor-pointer ${
-                  activeTab === tabId
-                    ? 'bg-emerald-700 text-white'
-                    : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
-                }`}
-              >
-                <Icon className="h-4 w-4" />
-                {label}
-              </button>
-            ))}
-          </div>
 
           {/* PANEL GMAIL */}
           {activeTab === 'gmail' && (
@@ -1281,6 +1331,24 @@ export function GoogleWorkspaceModule({ actas = [] }: { actas?: PortalActa[] }) 
           </div>
         </div>
       )}
+      {/* Modal 2FA opcional (App autenticadora TOTP) cuando una cuenta ya tiene 2FA activo */}
+      <MfaChallengeModal
+        open={mfaModalOpen}
+        resolver={mfaResolver}
+        loginHintEmail={portalEmail}
+        onSuccess={(user, token) => {
+          setMfaModalOpen(false);
+          setMfaResolver(null);
+          setGoogleUser(user);
+          setAccessToken(token);
+          setNeedsAuth(false);
+          showToast('Verificación completada. Google Workspace conectado.', 'success');
+        }}
+        onClose={() => {
+          setMfaModalOpen(false);
+          setMfaResolver(null);
+        }}
+      />
     </div>
   );
 }

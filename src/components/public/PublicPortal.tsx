@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   BookOpenCheck,
   Calendar,
   Eye,
@@ -52,6 +53,7 @@ import { CitizenAuthModal } from '../citizen/CitizenAuthModal';
 import { CitizenWorkspaceModal } from '../citizen/CitizenWorkspaceModal';
 import { LiteModeToggleButton, OfflineIndicator, PWAInstallButton } from '../PWAInstallButton';
 import { HeaderUpdateIndicator } from '../PWAUpdatePrompt';
+import { DataPolicyModal } from './DataPolicyModal';
 import { PublicDocShareModal } from './PublicDocShareModal';
 import { HeroBannerSection, IdentityAndDirectorySection } from './PublicSections';
 import { PublicMediaAndCivic } from './PublicMediaAndCivic';
@@ -176,6 +178,19 @@ export function PublicPortal({
   const [citizenAuthMode, setCitizenAuthMode] = useState<'login' | 'register' | null>(null);
   const [citizenWorkspaceTab, setCitizenWorkspaceTab] = useState<'mensajes' | 'perfil' | 'nuevo' | null>(null);
   const [contactCouncilor, setContactCouncilor] = useState<PublicCouncilor | null>(null);
+  const [dataPolicyOpen, setDataPolicyOpen] = useState(false);
+  const [unknownPath, setUnknownPath] = useState<string>(() => {
+    if (typeof window === 'undefined') return '';
+    const path = window.location.pathname || '/';
+    if (
+      path === '/' ||
+      path === '/index.html' ||
+      /^\/verificar\/[^/]+$/i.test(path)
+    ) {
+      return '';
+    }
+    return path;
+  });
 
   useEffect(() => {
     if (externalCitizenAuthTrigger > 0) {
@@ -494,6 +509,40 @@ export function PublicPortal({
       </header>
 
       <main className="relative z-10 cmj-flandes-pattern">
+        {unknownPath && (
+          <section className="mx-auto max-w-[1360px] px-4 sm:px-6 lg:px-8 pt-6">
+            <div className="rounded-3xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/90 dark:bg-amber-950/40 p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
+              <div className="flex items-start gap-3">
+                <div className="h-10 w-10 rounded-2xl bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200 flex items-center justify-center shrink-0">
+                  <AlertTriangle className="h-5 w-5" />
+                </div>
+                <div className="space-y-1">
+                  <h2 className="font-display text-base font-extrabold text-slate-900 dark:text-white">
+                    404 · Ruta no encontrada ({unknownPath})
+                  </h2>
+                  <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300">
+                    La dirección ingresada no corresponde a una sección directa, pero tienes acceso completo al Portal CMJ Flandes desde aquí.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (typeof window !== 'undefined') {
+                    window.history.pushState({}, '', '/');
+                  }
+                  setUnknownPath('');
+                  scrollToSection('inicio');
+                }}
+                className="min-h-[40px] inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-4 text-xs font-bold text-white cursor-pointer shrink-0"
+              >
+                <Home className="h-4 w-4" />
+                Volver al inicio
+              </button>
+            </div>
+          </section>
+        )}
+
         <HeroBannerSection
           settings={settings}
           councilorsCount={councilors.length}
@@ -665,6 +714,11 @@ export function PublicPortal({
       )}
 
       <PublicDocShareModal />
+      <DataPolicyModal
+        open={dataPolicyOpen}
+        onClose={() => setDataPolicyOpen(false)}
+        contactEmail={settings.contactEmail}
+      />
 
       <footer className="relative border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 overflow-hidden pb-20 lg:pb-0">
         <div className="h-0.5 w-full cmj-tricolor-hairline opacity-80" aria-hidden="true" />
@@ -727,6 +781,13 @@ export function PublicPortal({
             </p>
             <div className="flex flex-wrap items-center gap-3">
               <span>Puerta de Oro del Tolima · A orillas de los ríos Magdalena y Coello</span>
+              <button
+                type="button"
+                onClick={() => setDataPolicyOpen(true)}
+                className="font-semibold text-slate-600 dark:text-slate-300 hover:text-emerald-700 dark:hover:text-emerald-400 hover:underline cursor-pointer"
+              >
+                Política de Datos (Ley 1581)
+              </button>
               <button
                 type="button"
                 onClick={openChangelog}

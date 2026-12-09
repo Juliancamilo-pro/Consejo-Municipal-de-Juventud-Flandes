@@ -10,6 +10,7 @@ import {
   subscribePortalRefresh,
   type SessionUser,
 } from './lib/apiClient';
+import { testFirestoreConnection } from './lib/firebase';
 import { publicActorRequest } from './lib/publicActorApi';
 import { EMPTY_PORTAL_SETTINGS, STRUCTURAL_COMMISSIONS } from './lib/seedData';
 import { UpdateProvider } from './lib/updateManager';
@@ -896,6 +897,10 @@ export default function App() {
     applyLiteModeClass(pref);
     return pref;
   });
+
+  useEffect(() => {
+    void testFirestoreConnection();
+  }, []);
 
   useEffect(() => {
     applyLiteModeClass(liteMode);

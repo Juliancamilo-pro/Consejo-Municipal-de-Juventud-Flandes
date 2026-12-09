@@ -57,6 +57,7 @@ import { OfflineIndicator } from '../PWAInstallButton';
 import { SkeletonBlock } from '../ui/AnimatedPrimitives';
 import { CustomizableDashboard } from './CustomizableDashboard';
 import type { AgendaPrefill } from './AgendaCalendarModule';
+import type { WorkspaceTab } from './GoogleWorkspaceModule';
 import { PermissionProvider, type PermissionRequestPrefill } from './PermissionGate';
 import { GlobalSearchModal, type GlobalSearchHit } from './layout/GlobalSearchModal';
 import { MyProfileModal } from './layout/MyProfileModal';
@@ -265,6 +266,7 @@ export function PrivatePortal({
   const [documentsPrefill, setDocumentsPrefill] = useState<DocumentsFilterPrefill | null>(null);
   const [agendaPrefill, setAgendaPrefill] = useState<AgendaPrefill | null>(null);
   const [preselectedCommissionId, setPreselectedCommissionId] = useState<string | null>(null);
+  const [workspaceInitialTab, setWorkspaceInitialTab] = useState<WorkspaceTab>('gmail');
 
   useEffect(() => {
     setLiveChatUnread(chatUnreadTotal);
@@ -1503,7 +1505,12 @@ export function PrivatePortal({
                     {activeModule === 'gestion_juvenil' && <CivicProgramsAdminModule />}
 
                     {activeModule === 'workspace' && (
-                      <GoogleWorkspaceModule actas={actas} />
+                      <GoogleWorkspaceModule
+                        actas={actas}
+                        portalEmail={email}
+                        portalRoleLabel={roleLabel}
+                        initialTab={workspaceInitialTab}
+                      />
                     )}
 
                     {activeModule === 'guia' && (
@@ -1552,6 +1559,11 @@ export function PrivatePortal({
           commissions={commissions}
           commissionId={commissionId}
           onClose={handleCloseProfile}
+          onOpenWorkspaceSecurity={() => {
+            setWorkspaceInitialTab('seguridad');
+            setActiveModule('workspace');
+            setProfileModalOpen(false);
+          }}
         />
       </div>
     </PermissionProvider>

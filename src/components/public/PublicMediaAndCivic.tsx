@@ -1965,6 +1965,10 @@ export function PublicMediaAndCivic({
                 />
               </div>
 
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                Tus datos se tratarán conforme a la Política de Protección de Datos Personales (Ley 1581 de 2012) exclusivamente para gestionar y responder tu solicitud ciudadana.
+              </p>
+
               <div className="flex justify-end">
                 <button
                   type="submit"

@@ -486,6 +486,21 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["sessionId", "title", "justification", "proposerUid", "proposerName", "status", "updatedAt"]
+    },
+    "UserSecurityProfile": {
+      "title": "UserSecurityProfile",
+      "description": "Firebase Auth and 2FA security metadata synchronized by the authenticated owner.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 180 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "emailVerified": { "type": "boolean" },
+        "mfaEnrolledCount": { "type": "number" },
+        "providers": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "emailVerified", "mfaEnrolledCount", "providers", "updatedAt"]
     }
   },
   "firestore": {
@@ -592,6 +607,10 @@
     "/session_agenda_proposals/{proposalId}": {
       "schema": { "$ref": "#/entities/SessionAgendaProposal" },
       "description": "Agenda items proposed for plenary sessions subject to Mesa Directiva approval."
+    },
+    "/user_security/{uid}": {
+      "schema": { "$ref": "#/entities/UserSecurityProfile" },
+      "description": "Owner-only security status for Google Workspace linkage and Firebase 2FA factors."
     }
   }
 }
