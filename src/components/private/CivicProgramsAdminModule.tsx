@@ -3,7 +3,6 @@ import {
   Award,
   Briefcase,
   CheckCircle2,
-  MapPin,
   Plus,
   RefreshCw,
   Trash2,
@@ -12,8 +11,6 @@ import {
 } from 'lucide-react';
 import { apiRequest, triggerPortalRefresh } from '../../lib/apiClient';
 import type {
-  TerritoryReport,
-  TerritoryReportStatus,
   VolunteerRecord,
   VolunteerStatus,
   YouthCollective,
@@ -23,7 +20,7 @@ import type {
 } from '../../types/cmj';
 import { useToast } from '../ToastProvider';
 
-type CivicAdminTab = 'oportunidades' | 'colectivos' | 'mapa' | 'voluntariado';
+type CivicAdminTab = 'oportunidades' | 'colectivos' | 'voluntariado';
 
 export function CivicProgramsAdminModule() {
   const { showToast } = useToast();
@@ -32,7 +29,6 @@ export function CivicProgramsAdminModule() {
 
   const [opportunities, setOpportunities] = useState<YouthOpportunity[]>([]);
   const [collectives, setCollectives] = useState<YouthCollective[]>([]);
-  const [reports, setReports] = useState<TerritoryReport[]>([]);
   const [volunteers, setVolunteers] = useState<VolunteerRecord[]>([]);
 
   // Formulario nueva oportunidad
@@ -47,8 +43,7 @@ export function CivicProgramsAdminModule() {
   const [oppApplyUrl, setOppApplyUrl] = useState('');
   const [creatingOpp, setCreatingOpp] = useState(false);
 
-  // Notas rápidas por reporte territorial / voluntario
-  const [reportNotes, setReportNotes] = useState<Record<string, string>>({});
+  // Notas rápidas por voluntario
   const [volunteerHours, setVolunteerHours] = useState<Record<string, number>>({});
   const [volunteerNotes, setVolunteerNotes] = useState<Record<string, string>>({});
 
@@ -58,19 +53,11 @@ export function CivicProgramsAdminModule() {
       const res = await apiRequest<{
         opportunities: YouthOpportunity[];
         collectives: YouthCollective[];
-        territoryReports: TerritoryReport[];
         volunteers: VolunteerRecord[];
       }>('/api/civic/admin-bundle');
       setOpportunities(res.opportunities || []);
       setCollectives(res.collectives || []);
-      setReports(res.territoryReports || []);
       setVolunteers(res.volunteers || []);
-
-      const nextNotes: Record<string, string> = {};
-      for (const r of res.territoryReports || []) {
-        nextNotes[r.id] = r.responseNote || '';
-      }
-      setReportNotes(nextNotes);
 
       const nextHours: Record<string, number> = {};
       const nextVolNotes: Record<string, string> = {};
@@ -82,7 +69,7 @@ export function CivicProgramsAdminModule() {
       setVolunteerNotes(nextVolNotes);
     } catch (err) {
       showToast(
-        err instanceof Error ? err.message : 'No se pudo cargar la gestión territorial y juvenil.',
+        err instanceof Error ? err.message : 'No se pudo cargar la gestión de participación juvenil.',
         'error'
       );
     } finally {
@@ -182,20 +169,6 @@ export function CivicProgramsAdminModule() {
     }
   };
 
-  const handleUpdateReport = async (id: string, status: TerritoryReportStatus) => {
-    try {
-      await apiRequest(`/api/civic/territory-reports/${encodeURIComponent(id)}`, {
-        method: 'PATCH',
-        body: { status, responseNote: reportNotes[id] || '' },
-      });
-      showToast('Reporte territorial actualizado en el mapa de Flandes.', 'success');
-      await loadBundle();
-      triggerPortalRefresh();
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Error al actualizar reporte.', 'error');
-    }
-  };
-
   const handleUpdateVolunteer = async (id: string, status: VolunteerStatus) => {
     try {
       await apiRequest(`/api/civic/volunteers/${encodeURIComponent(id)}`, {
@@ -224,10 +197,10 @@ export function CivicProgramsAdminModule() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="font-display text-2xl font-extrabold text-slate-900 dark:text-white">
-            Participación Juvenil, Territorio y Oportunidades
+            Participación Juvenil y Oportunidades
           </h2>
           <p className="text-sm text-slate-600 dark:text-slate-300">
-            Administra convocatorias de la cartelera, colectivos juveniles, reportes del mapa de Flandes y certificación de horas de servicio social.
+            Administra convocatorias de la cartelera, colectivos juveniles y certificación de horas de servicio social.
           </p>
         </div>
         <button
@@ -245,7 +218,6 @@ export function CivicProgramsAdminModule() {
           [
             { id: 'oportunidades', label: `Oportunidades (${opportunities.length})`, icon: Briefcase },
             { id: 'colectivos', label: `Colectivos (${collectives.length})`, icon: Users },
-            { id: 'mapa', label: `Mapa Flandes (${reports.length})`, icon: MapPin },
             { id: 'voluntariado', label: `Servicio Social (${volunteers.length})`, icon: Award },
           ] as const
         ).map((item) => {
@@ -481,59 +453,6 @@ export function CivicProgramsAdminModule() {
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {tab === 'mapa' && (
-        <div className="space-y-4">
-          {reports.map((rep) => (
-            <div
-              key={rep.id}
-              className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="font-bold text-emerald-700 dark:text-emerald-400">
-                  {rep.sectorName} · {rep.category} · {rep.supportsCount} apoyos
-                </span>
-                <span className="font-mono-num font-bold uppercase text-slate-600 dark:text-slate-300">
-                  Estado: {rep.status}
-                </span>
-              </div>
-              <div>
-                <h4 className="font-bold text-sm text-slate-900 dark:text-white">{rep.title}</h4>
-                <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
-                  {rep.description} (Reportó: {rep.authorName})
-                </p>
-              </div>
-              <div className="flex flex-col sm:flex-row gap-2">
-                <input
-                  type="text"
-                  value={reportNotes[rep.id] ?? ''}
-                  onChange={(e) =>
-                    setReportNotes((prev) => ({ ...prev, [rep.id]: e.target.value }))
-                  }
-                  placeholder="Nota pública de seguimiento o gestión realizada..."
-                  className="flex-1 min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 text-xs"
-                />
-                <div className="flex flex-wrap gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => void handleUpdateReport(rep.id, 'en_gestion')}
-                    className="min-h-[40px] rounded-xl bg-sky-700 hover:bg-sky-800 px-3 text-xs font-bold text-white cursor-pointer"
-                  >
-                    En gestión
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleUpdateReport(rep.id, 'resuelto')}
-                    className="min-h-[40px] rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3 text-xs font-bold text-white cursor-pointer"
-                  >
-                    Marcar resuelto
-                  </button>
-                </div>
               </div>
             </div>
           ))}

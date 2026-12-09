@@ -1305,7 +1305,6 @@ export type PublicSection =
   | 'comisiones'
   | 'transparencia'
   | 'participacion'
-  | 'mapa'
   | 'oportunidades'
   | 'noticias'
   | 'galeria'
@@ -1334,8 +1333,7 @@ export type PrivateModule =
   | 'guia'
   | 'portal_editor'
   | 'permisos'
-  | 'departamental'
-  | 'workspace';
+  | 'departamental';
 
 export type PermissionKey =
   // Chat interno CMJ
@@ -2384,31 +2382,6 @@ export interface ParticipatoryBudgetDistribution {
 export interface ParticipatoryBudgetSummary {
   totalVotes: number;
   averages: ParticipatoryBudgetDistribution;
-}
-
-export type TerritoryReportCategory =
-  | 'iluminacion'
-  | 'seguridad'
-  | 'deporte'
-  | 'ambiente'
-  | 'cultura'
-  | 'educacion';
-
-export type TerritoryReportStatus = 'recibido' | 'en_gestion' | 'resuelto';
-
-export interface TerritoryReport {
-  id: string;
-  sectorId: string;
-  sectorName: string;
-  category: TerritoryReportCategory;
-  title: string;
-  description: string;
-  authorName: string;
-  status: TerritoryReportStatus;
-  responseNote?: string;
-  supportsCount: number;
-  createdAt: string;
-  updatedAt?: string;
 }
 
 export type YouthCollectiveCategory =

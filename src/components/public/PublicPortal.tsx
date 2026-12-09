@@ -44,7 +44,6 @@ import type {
   PublicSection,
   PublicTransparencyMetrics,
   PublicVoteSummary,
-  TerritoryReport,
   YouthCollective,
   YouthOpportunity,
 } from '../../types/cmj';
@@ -59,7 +58,6 @@ import { HeroBannerSection, IdentityAndDirectorySection } from './PublicSections
 import { PublicMediaAndCivic } from './PublicMediaAndCivic';
 import { PublicTransparencySection } from './PublicTransparencySection';
 import { YouthAssistantDrawer } from './YouthAssistantDrawer';
-import { FlandesTerritoryMap } from './participation/FlandesTerritoryMap';
 import { OpportunitiesAndVolunteerSection } from './participation/OpportunitiesAndVolunteerSection';
 import { ParticipatoryBudgetWidget } from './participation/ParticipatoryBudgetWidget';
 import { PublicIdeasBankSection } from './participation/PublicIdeasBankSection';
@@ -71,7 +69,6 @@ const DESKTOP_NAV_ITEMS: { id: PublicSection; label: string }[] = [
   { id: 'inicio', label: 'Inicio' },
   { id: 'consejeros', label: 'Consejeros' },
   { id: 'participacion', label: 'Participación' },
-  { id: 'mapa', label: 'Mapa' },
   { id: 'oportunidades', label: 'Oportunidades' },
   { id: 'transparencia', label: 'Resultados' },
   { id: 'documentos', label: 'Actas' },
@@ -83,7 +80,6 @@ const ALL_SECTION_ITEMS: { id: PublicSection; label: string }[] = [
   { id: 'consejeros', label: 'Consejeros' },
   { id: 'comisiones', label: 'Las 5 Comisiones' },
   { id: 'participacion', label: 'Presupuesto, Ideas y Colectivos' },
-  { id: 'mapa', label: 'Mapa Territorial de Flandes' },
   { id: 'oportunidades', label: 'Oportunidades y Voluntariado' },
   { id: 'transparencia', label: 'Resultados y Votaciones' },
   { id: 'noticias', label: 'Noticias y Eventos' },
@@ -113,7 +109,6 @@ export function PublicPortal({
     totalVotes: 0,
     averages: { deporte: 0, cultura: 0, empleo: 0, ambiente: 0, educacion: 0, saludMental: 0 },
   },
-  territoryReports = [],
   youthCollectives = [],
   youthOpportunities = [],
   volunteerVerifiedCount = 0,
@@ -149,7 +144,6 @@ export function PublicPortal({
   publicIdeas?: PublicIdeaItem[];
   publicCalendarEvents?: PublicCalendarEvent[];
   participatoryBudgetSummary?: ParticipatoryBudgetSummary;
-  territoryReports?: TerritoryReport[];
   youthCollectives?: YouthCollective[];
   youthOpportunities?: YouthOpportunity[];
   volunteerVerifiedCount?: number;
@@ -624,12 +618,6 @@ export function PublicPortal({
             />
           </div>
         </section>
-
-        <FlandesTerritoryMap
-          reports={territoryReports}
-          darkMode={darkMode}
-          onCreated={() => onRefreshPublicState?.()}
-        />
 
         <OpportunitiesAndVolunteerSection
           opportunities={youthOpportunities}

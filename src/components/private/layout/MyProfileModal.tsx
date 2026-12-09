@@ -7,7 +7,6 @@ import {
   KeyRound,
   Lock,
   RefreshCw,
-  ShieldCheck,
   Sparkles,
   Trash2,
   UserCheck,
@@ -48,7 +47,6 @@ export function MyProfileModal({
   commissions,
   commissionId,
   onClose,
-  onOpenWorkspaceSecurity,
 }: {
   open: boolean;
   uid: string;
@@ -61,7 +59,6 @@ export function MyProfileModal({
   commissions: Commission[];
   commissionId: string;
   onClose: () => void;
-  onOpenWorkspaceSecurity?: () => void;
 }) {
   const { showToast } = useToast();
   const {
@@ -601,30 +598,6 @@ export function MyProfileModal({
           {changingPassword ? 'Actualizando contraseña...' : 'Actualizar contraseña'}
         </button>
       </form>
-
-      {onOpenWorkspaceSecurity && (
-        <div className="pt-5 border-t border-slate-200 dark:border-slate-800">
-          <div className="rounded-2xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/60 dark:bg-emerald-950/30 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="space-y-1">
-              <p className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                <ShieldCheck className="h-4 w-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
-                Google Workspace y Seguridad
-              </p>
-              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                Conecta tu cuenta Google para trabajar con Gmail, Drive y Docs o decide si deseas activar una aplicación autenticadora opcional.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={onOpenWorkspaceSecurity}
-              className="min-h-[38px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3.5 text-xs font-bold text-white cursor-pointer shrink-0"
-            >
-              <ShieldCheck className="h-3.5 w-3.5" />
-              Abrir Mi seguridad
-            </button>
-          </div>
-        </div>
-      )}
 
       <div className="pt-5 border-t border-slate-200 dark:border-slate-800 space-y-3">
         <div className="flex items-center justify-between gap-2">

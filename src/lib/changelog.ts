@@ -9,15 +9,13 @@ export const CHANGELOG_RELEASES: ChangelogRelease[] = [
     version: '1.8.0',
     date: '2026-12-08',
     urgency: 'normal',
-    title: 'Plataforma viva de participación juvenil, Territorio Flandes, Asistente IA y Carnet QR',
+    title: 'Plataforma viva de participación juvenil, Asistente IA y Carnet QR',
     highlights: [
       'Identidad territorial de Flandes ("Puerta de Oro del Tolima"): patrón fluvial del Magdalena, paleta del atardecer tolimense, franja de Historias Rápidas de 30 segundos y compartir directo por WhatsApp en noticias, actas y oportunidades.',
       'Presupuesto Participativo Juvenil simulado de 100 puntos con promedios en tiempo real, Banco de Ideas Juveniles con votaciones +1 y formulario ciudadano, y Directorio de Colectivos Juveniles de Flandes.',
-      'Mapa Interactivo de Flandes (8 barrios, Malecón del Río Magdalena y veredas Topacio y Colegio) para reportar y priorizar iniciativas locales con seguimiento CMJ y cola automática sin conexión.',
-      'Cartelera de Oportunidades (becas, SENA, empleo y emprendimiento con cuenta regresiva), registro de Voluntariado y Servicio Social con constancia verificable imprimible, y nuevo módulo privado "Participación y Territorio".',
+      'Cartelera de Oportunidades (becas, SENA, empleo y emprendimiento con cuenta regresiva), registro de Voluntariado y Servicio Social con constancia verificable imprimible y panel privado "Oportunidades y Colectivos".',
       'Tablero de Gestión en Vivo con avance del Plan de Trabajo y línea de tiempo, Carnet Digital del Consejero con código QR e Insignias de Gestión, Guía Interactiva "Entiende el CMJ" (Ley 1622/1885 + Quiz) y Asistente "Flandes Joven" con IA y respaldo offline.',
       'Rediseño integral de Consejeros, Calendario Público con descarga .ics, Chat CMJ con convocatorias RSVP y Modo Offline Lite PWA con sincronización automática al reconectarte.',
-      'Mapa territorial de Flandes integrado con Google Maps Platform, módulo Google Workspace (Gmail, Drive y Docs en memoria con confirmación previa) y panel opcional "Mi seguridad" (app autenticadora TOTP desactivada por defecto).',
     ],
   },
   {

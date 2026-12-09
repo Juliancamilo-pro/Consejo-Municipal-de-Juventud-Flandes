@@ -5,8 +5,6 @@ import { enqueueOfflineCivicAction } from '../../../lib/offlineLiteStore';
 import { publicActorRequest } from '../../../lib/publicActorApi';
 import {
   BUDGET_CATEGORIES,
-  FLANDES_MACRO_ZONES,
-  FLANDES_SECTORS,
   validateBudgetDistribution,
 } from '../../../lib/youthKnowledgeBase';
 import type {
@@ -34,9 +32,7 @@ export function ParticipatoryBudgetWidget({
   const { showToast } = useToast();
   const [distribution, setDistribution] =
     useState<ParticipatoryBudgetDistribution>(INITIAL_DISTRIBUTION);
-  const [sectorName, setSectorName] = useState(
-    FLANDES_SECTORS.find((s) => s.id === 'centro')?.name || FLANDES_SECTORS[0].name
-  );
+  const [sectorName, setSectorName] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [localSummary, setLocalSummary] = useState<ParticipatoryBudgetSummary>(summary);
 
@@ -88,7 +84,7 @@ export function ParticipatoryBudgetWidget({
         kind: 'budget_vote',
         endpoint: '/api/public/participatory-budget/vote',
         payload,
-        label: `Prioridad juvenil (${sectorName})`,
+        label: sectorName.trim() ? `Prioridad juvenil (${sectorName.trim()})` : 'Prioridad juvenil',
       });
       showToast(
         'Sin conexión: tu voto de presupuesto quedó guardado en cola y se enviará al reconectarte.',
@@ -114,7 +110,7 @@ export function ParticipatoryBudgetWidget({
           kind: 'budget_vote',
           endpoint: '/api/public/participatory-budget/vote',
           payload,
-          label: `Prioridad juvenil (${sectorName})`,
+          label: sectorName.trim() ? `Prioridad juvenil (${sectorName.trim()})` : 'Prioridad juvenil',
         });
         showToast(
           'Conexión inestable: tu voto quedó en cola offline para enviarse automáticamente.',
@@ -240,24 +236,17 @@ export function ParticipatoryBudgetWidget({
                 htmlFor="budget-sector"
                 className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
               >
-                Barrio o vereda desde donde participas
+                Barrio o vereda desde donde participas (opcional)
               </label>
-              <select
+              <input
                 id="budget-sector"
+                type="text"
+                maxLength={80}
                 value={sectorName}
                 onChange={(e) => setSectorName(e.target.value)}
+                placeholder="Ej. Centro, Obrero, Villa Esperanza, Vereda Topacio..."
                 className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 text-sm text-slate-900 dark:text-white"
-              >
-                {FLANDES_MACRO_ZONES.map((group) => (
-                  <optgroup key={group.id} label={group.title}>
-                    {FLANDES_SECTORS.filter((s) => s.macroZone === group.id).map((s) => (
-                      <option key={s.id} value={s.name}>
-                        {s.name}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
+              />
             </div>
 
             <div className="flex flex-wrap items-center gap-3 shrink-0">

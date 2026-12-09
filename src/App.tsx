@@ -77,7 +77,6 @@ import type {
   RoleTerm,
   SessionAgendaProposal,
   SpreadsheetDoc,
-  TerritoryReport,
   ThemeScheduleEntry,
   WorkPlanItem,
   YouthCollective,
@@ -108,7 +107,6 @@ interface PublicStateResponse {
   publicIdeas?: PublicIdeaItem[];
   publicCalendarEvents?: PublicCalendarEvent[];
   participatoryBudgetSummary?: ParticipatoryBudgetSummary;
-  territoryReports?: TerritoryReport[];
   youthCollectives?: YouthCollective[];
   youthOpportunities?: YouthOpportunity[];
   volunteerVerifiedCount?: number;
@@ -183,13 +181,6 @@ function PortalOrchestrator() {
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalTab, setAuthModalTab] = useState<'login' | 'change_password'>('login');
   const [externalCitizenAuthTrigger, setExternalCitizenAuthTrigger] = useState(0);
-  const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
-
-  useEffect(() => {
-    const onQuotaExceeded = () => setMapsQuotaExceeded(true);
-    window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
-    return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
-  }, []);
 
   const [authUser, setAuthUser] = useState<SessionUser | null>(null);
   const [authReady, setAuthReady] = useState(false);
@@ -275,7 +266,6 @@ function PortalOrchestrator() {
       totalVotes: 0,
       averages: { deporte: 0, cultura: 0, empleo: 0, ambiente: 0, educacion: 0, saludMental: 0 },
     });
-  const [territoryReports, setTerritoryReports] = useState<TerritoryReport[]>([]);
   const [youthCollectives, setYouthCollectives] = useState<YouthCollective[]>([]);
   const [youthOpportunities, setYouthOpportunities] = useState<YouthOpportunity[]>([]);
   const [volunteerVerifiedCount, setVolunteerVerifiedCount] = useState<number>(0);
@@ -312,7 +302,6 @@ function PortalOrchestrator() {
     if (data.participatoryBudgetSummary) {
       setParticipatoryBudgetSummary(data.participatoryBudgetSummary);
     }
-    if (Array.isArray(data.territoryReports)) setTerritoryReports(data.territoryReports);
     if (Array.isArray(data.youthCollectives)) setYouthCollectives(data.youthCollectives);
     if (Array.isArray(data.youthOpportunities)) setYouthOpportunities(data.youthOpportunities);
     if (typeof data.volunteerVerifiedCount === 'number') {
@@ -742,22 +731,6 @@ function PortalOrchestrator() {
       themeSchedules={themeSchedules}
       darkMode={darkMode}
     >
-      {mapsQuotaExceeded && (
-        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
-          <span>
-            Google Maps Platform quota reached. If you are the app owner, visit{' '}
-            <a
-              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="underline font-semibold text-amber-950 hover:text-amber-800"
-            >
-              maps developer site
-            </a>{' '}
-            for instructions to update your account.
-          </span>
-        </div>
-      )}
       <Suspense fallback={<FullScreenSkeleton />}>
         {viewMode === 'private' && authUser ? (
           <PrivatePortal
@@ -844,7 +817,6 @@ function PortalOrchestrator() {
             publicIdeas={publicIdeas}
             publicCalendarEvents={publicCalendarEvents}
             participatoryBudgetSummary={participatoryBudgetSummary}
-            territoryReports={territoryReports}
             youthCollectives={youthCollectives}
             youthOpportunities={youthOpportunities}
             volunteerVerifiedCount={volunteerVerifiedCount}

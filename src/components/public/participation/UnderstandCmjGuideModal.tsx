@@ -34,13 +34,13 @@ const CMJ_QUIZ: QuizQuestion[] = [
     id: 'q3',
     question: '¿Cómo puedes llevar una idea de tu barrio o vereda ante el CMJ Flandes?',
     options: [
-      'Usando el Banco de Ideas Juveniles o el Mapa Territorial del portal',
+      'Usando el Banco de Ideas Juveniles o el Canal Ciudadano del portal',
       'Solo esperando una elección cada 4 años',
       'Pagando una estampilla en notaría',
     ],
     correctIndex: 0,
     explanation:
-      'Cualquier joven o colectivo puede publicar su iniciativa directamente en el Banco de Ideas o en el Mapa Territorial y sumar apoyos.',
+      'Cualquier joven o colectivo puede publicar su iniciativa directamente en el Banco de Ideas Juveniles y sumar apoyos.',
   },
   {
     id: 'q4',
@@ -56,7 +56,7 @@ const CMJ_QUIZ: QuizQuestion[] = [
   },
   {
     id: 'q5',
-    question: '¿Qué pasa si propones una idea o reportas en el mapa de Flandes estando sin datos o internet?',
+    question: '¿Qué pasa si propones una idea o envías tu prioridad juvenil estando sin datos o internet?',
     options: [
       'Se pierde todo el formulario',
       'Queda guardado en la cola local y se sincroniza automáticamente al volver la señal',

@@ -5,7 +5,6 @@ import {
   Building2,
   Calendar,
   CalendarClock,
-  Cloud,
   FileCheck2,
   FileSpreadsheet,
   FileText,
@@ -117,8 +116,8 @@ export const NAV_GROUPS: NavGroupDef[] = [
       },
       {
         id: 'gestion_juvenil',
-        label: 'Participación y Territorio',
-        shortLabel: 'Territorio',
+        label: 'Oportunidades y Colectivos',
+        shortLabel: 'Oportunidades',
         icon: <MapPin className="h-4 w-4" />,
       },
       {
@@ -150,12 +149,6 @@ export const NAV_GROUPS: NavGroupDef[] = [
         label: 'Plantillas de Oficios',
         shortLabel: 'Oficios',
         icon: <FileText className="h-4 w-4" />,
-      },
-      {
-        id: 'workspace',
-        label: 'Google Workspace',
-        shortLabel: 'Workspace',
-        icon: <Cloud className="h-4 w-4" />,
       },
     ],
   },

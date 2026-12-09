@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   BUDGET_CATEGORIES,
-  FLANDES_SECTORS,
   buildVolunteerVerificationCode,
   computeCouncilorBadges,
   formatTimeRemainingSpanish,
@@ -57,6 +56,8 @@ test('Presupuesto participativo valida suma exacta de 100 puntos', () => {
 test('summarizeBudgetVotes calcula promedios consistentes y maneja lista vacía', () => {
   const empty = summarizeBudgetVotes([]);
   assert.equal(empty.totalVotes, 0);
+  assert.equal(empty.averages.deporte, 0);
+  assert.equal(empty.averages.educacion, 0);
   assert.equal(BUDGET_CATEGORIES.length, 6);
 
   const summary = summarizeBudgetVotes([
@@ -66,30 +67,6 @@ test('summarizeBudgetVotes calcula promedios consistentes y maneja lista vacía'
   assert.equal(summary.totalVotes, 2);
   assert.equal(summary.averages.deporte, 20);
   assert.equal(summary.averages.educacion, 25);
-});
-
-test('FLANDES_SECTORS cubre corredor del río Magdalena, barrios urbanos y las 7 veredas oficiales', () => {
-  assert.ok(FLANDES_SECTORS.length >= 34);
-  assert.ok(FLANDES_SECTORS.some((s) => s.zoneType === 'rio'));
-  const ruralSectors = FLANDES_SECTORS.filter((s) => s.zoneType === 'rural');
-  assert.equal(ruralSectors.length, 7);
-  for (const requiredId of [
-    'vereda_topacio',
-    'vereda_colegio',
-    'vereda_paradero_1',
-    'vereda_paradero_2',
-    'vereda_camala',
-    'vereda_puerta_blanca',
-    'vereda_el_paraiso',
-  ]) {
-    assert.ok(ruralSectors.some((s) => s.id === requiredId), `Falta ${requiredId}`);
-  }
-  assert.ok(FLANDES_SECTORS.some((s) => s.zoneType === 'urbano'));
-
-  const emptyBudget = summarizeBudgetVotes([]);
-  assert.equal(emptyBudget.totalVotes, 0);
-  assert.equal(emptyBudget.averages.deporte, 0);
-  assert.equal(emptyBudget.averages.educacion, 0);
 });
 
 test('computeCouncilorBadges asigna insignias reales por trayectoria y gestión', () => {

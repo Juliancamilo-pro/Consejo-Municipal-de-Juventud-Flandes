@@ -4,8 +4,6 @@ import {
   doc,
   getDocFromServer,
   getFirestore,
-  serverTimestamp,
-  setDoc,
   type Firestore,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
@@ -89,37 +87,5 @@ export async function testFirestoreConnection(): Promise<boolean> {
       console.error('Verifica la configuración de Firebase o la conexión a internet.');
     }
     return false;
-  }
-}
-
-export async function syncFirebaseUserSecurityRecord(params: {
-  uid: string;
-  email: string;
-  displayName?: string | null;
-  emailVerified: boolean;
-  mfaCount: number;
-  providerIds: string[];
-}): Promise<void> {
-  const path = `user_security/${params.uid}`;
-  try {
-    await setDoc(
-      doc(db, 'user_security', params.uid),
-      {
-        uid: params.uid,
-        email: params.email.toLowerCase(),
-        displayName: (params.displayName || '').slice(0, 120),
-        emailVerified: params.emailVerified,
-        mfaEnrolledCount: params.mfaCount,
-        providers: params.providerIds.slice(0, 10),
-        updatedAt: serverTimestamp(),
-      },
-      { merge: true }
-    );
-  } catch (err) {
-    // Registro no bloqueante para no interrumpir flujos de sesión si aún no hay permisos Firestore
-    if (err instanceof Error && err.message.toLowerCase().includes('permission')) {
-      return;
-    }
-    handleFirestoreError(err, OperationType.WRITE, path);
   }
 }

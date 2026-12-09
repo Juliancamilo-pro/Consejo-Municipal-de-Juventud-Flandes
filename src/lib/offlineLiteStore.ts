@@ -290,7 +290,6 @@ export function downloadIcsFile(ev: CalendarIcsEventInput): void {
 export type OfflineCivicActionKind =
   | 'idea'
   | 'budget_vote'
-  | 'territory_report'
   | 'collective'
   | 'volunteer';
 

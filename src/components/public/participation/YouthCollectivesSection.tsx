@@ -3,7 +3,6 @@ import { CheckCircle2, MapPin, Plus, Users, X } from 'lucide-react';
 import { ApiRequestError } from '../../../lib/apiClient';
 import { enqueueOfflineCivicAction } from '../../../lib/offlineLiteStore';
 import { publicActorRequest } from '../../../lib/publicActorApi';
-import { FLANDES_SECTORS } from '../../../lib/youthKnowledgeBase';
 import type { YouthCollective, YouthCollectiveCategory } from '../../../types/cmj';
 import { useToast } from '../../ToastProvider';
 
@@ -265,17 +264,11 @@ export function YouthCollectivesSection({
                   <input
                     type="text"
                     required
-                    list="flandes-collectives-sectors"
                     value={neighborhood}
                     onChange={(e) => setNeighborhood(e.target.value)}
                     placeholder="Ej. Barrio Centro / Vereda Topacio"
                     className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
                   />
-                  <datalist id="flandes-collectives-sectors">
-                    {FLANDES_SECTORS.map((s) => (
-                      <option key={s.id} value={s.name} />
-                    ))}
-                  </datalist>
                 </div>
                 <div className="space-y-1">
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">

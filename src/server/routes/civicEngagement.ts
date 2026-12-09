@@ -11,7 +11,6 @@ import {
   ideasInbox,
   participatoryBudgetVotes,
   sessions,
-  territoryReports,
   users,
   volunteerRecords,
   votes,
@@ -21,7 +20,6 @@ import {
 } from '../../db/schema.ts';
 import {
   buildVolunteerVerificationCode,
-  FLANDES_SECTORS,
   summarizeBudgetVotes,
   validateBudgetDistribution,
 } from '../../lib/youthKnowledgeBase.ts';
@@ -30,7 +28,6 @@ import type {
   PublicTimelineMilestone,
   PublicTransparencyMetrics,
   PublicWorkPlanAxisMetric,
-  TerritoryReport,
   VolunteerRecord,
   YouthCollective,
   YouthOpportunity,
@@ -63,7 +60,6 @@ function sanitizePlain(input: unknown, maxLen: number): string {
 
 const LEGACY_CIVIC_SEED_IDS = {
   budget: ['pb_seed_1', 'pb_seed_2', 'pb_seed_3'],
-  reports: ['rep_seed_1', 'rep_seed_2', 'rep_seed_3'],
   collectives: ['col_seed_1', 'col_seed_2', 'col_seed_3'],
   opportunities: ['opp_seed_1', 'opp_seed_2', 'opp_seed_3'],
 };
@@ -79,9 +75,6 @@ export async function ensureCivicStarterSeeds(): Promise<void> {
         db
           .delete(participatoryBudgetVotes)
           .where(inArray(participatoryBudgetVotes.id, LEGACY_CIVIC_SEED_IDS.budget)),
-        db
-          .delete(territoryReports)
-          .where(inArray(territoryReports.id, LEGACY_CIVIC_SEED_IDS.reports)),
         db
           .delete(youthCollectives)
           .where(inArray(youthCollectives.id, LEGACY_CIVIC_SEED_IDS.collectives)),
@@ -100,7 +93,6 @@ export async function ensureCivicStarterSeeds(): Promise<void> {
 
 export async function getCivicPublicStateBundle(): Promise<{
   participatoryBudgetSummary: ParticipatoryBudgetSummary;
-  territoryReports: TerritoryReport[];
   youthCollectives: YouthCollective[];
   youthOpportunities: YouthOpportunity[];
   volunteerVerifiedCount: number;
@@ -110,7 +102,6 @@ export async function getCivicPublicStateBundle(): Promise<{
 
   const [
     budgetRows,
-    reportRows,
     collectiveRows,
     oppRows,
     volunteerCountRows,
@@ -124,7 +115,6 @@ export async function getCivicPublicStateBundle(): Promise<{
     commRows,
   ] = await Promise.all([
     db.select().from(participatoryBudgetVotes),
-    db.select().from(territoryReports).orderBy(desc(territoryReports.supportsCount), desc(territoryReports.createdAt)),
     db.select().from(youthCollectives).where(eq(youthCollectives.status, 'verificado')).orderBy(desc(youthCollectives.createdAt)),
     db.select().from(youthOpportunities).where(eq(youthOpportunities.active, true)).orderBy(desc(youthOpportunities.createdAt)),
     db.select({ c: sql<number>`count(*)::int` }).from(volunteerRecords).where(eq(volunteerRecords.status, 'certificado')),
@@ -242,20 +232,6 @@ export async function getCivicPublicStateBundle(): Promise<{
 
   return {
     participatoryBudgetSummary,
-    territoryReports: reportRows.map((r) => ({
-      id: r.id,
-      sectorId: r.sectorId,
-      sectorName: r.sectorName,
-      category: r.category as TerritoryReport['category'],
-      title: r.title,
-      description: r.description,
-      authorName: r.authorName,
-      status: r.status as TerritoryReport['status'],
-      responseNote: r.responseNote || '',
-      supportsCount: r.supportsCount || 1,
-      createdAt: r.createdAt ? new Date(r.createdAt).toISOString() : new Date().toISOString(),
-      updatedAt: r.updatedAt ? new Date(r.updatedAt).toISOString() : undefined,
-    })),
     youthCollectives: collectiveRows.map((c) => ({
       id: c.id,
       name: c.name,
@@ -352,119 +328,7 @@ export function registerCivicEngagementRoutes(app: express.Express) {
     }
   });
 
-  // 2. Mapa Territorial de Flandes: crear reporte y apoyar iniciativa
-  app.post('/api/public/territory-reports', async (req, res) => {
-    try {
-      await ensureMinimalStructure();
-      await ensureCivicStarterSeeds();
-
-      const ip = getClientIpAddress(req);
-      const rate = await checkAndIncrementHourlyRateLimit(`pub_map:${ip}`, 12);
-      if (!rate.allowed) {
-        res.status(429).json({
-          error: `Has enviado varios reportes en esta hora. Intenta en ${rate.retryAfterMinutes || 15} minutos.`,
-        });
-        return;
-      }
-
-      const body = req.body || {};
-      const sectorId = sanitizePlain(body.sectorId, 60);
-      const sector = FLANDES_SECTORS.find((s) => s.id === sectorId);
-      if (!sector) {
-        res.status(400).json({ error: 'Selecciona un barrio o vereda válida de Flandes.' });
-        return;
-      }
-
-      const validCategories = ['iluminacion', 'seguridad', 'deporte', 'ambiente', 'cultura', 'educacion'];
-      const category = validCategories.includes(String(body.category))
-        ? String(body.category)
-        : 'deporte';
-      const title = sanitizePlain(body.title, 120);
-      const description = sanitizePlain(body.description, 500);
-      const authorName = sanitizePlain(body.authorName, 80) || 'Joven de Flandes';
-
-      if (title.length < 4 || description.length < 8) {
-        res.status(400).json({ error: 'Describe brevemente la necesidad o iniciativa en tu sector.' });
-        return;
-      }
-
-      const { voterKey } = await resolveHeartContext(req);
-      const key = voterKey || `ip:${ip}`;
-      const id = newId('rep');
-
-      const [inserted] = await db
-        .insert(territoryReports)
-        .values({
-          id,
-          sectorId: sector.id,
-          sectorName: sector.name,
-          category,
-          title,
-          description,
-          authorName,
-          status: 'recibido',
-          responseNote: '',
-          supportsCount: 1,
-          supporterKeys: [key],
-        })
-        .returning();
-
-      res.json({
-        ok: true,
-        report: {
-          ...inserted,
-          createdAt: inserted.createdAt ? new Date(inserted.createdAt).toISOString() : new Date().toISOString(),
-        },
-      });
-    } catch (error) {
-      console.error('Create territory report failed:', error);
-      res.status(500).json({ error: 'No fue posible registrar el reporte territorial.' });
-    }
-  });
-
-  app.post('/api/public/territory-reports/:id/support', async (req, res) => {
-    try {
-      await ensureMinimalStructure();
-      const id = String(req.params.id || '').trim();
-      const [existing] = await db
-        .select()
-        .from(territoryReports)
-        .where(eq(territoryReports.id, id))
-        .limit(1);
-      if (!existing) {
-        res.status(404).json({ error: 'Reporte territorial no encontrado.' });
-        return;
-      }
-
-      const ip = getClientIpAddress(req);
-      const { voterKey } = await resolveHeartContext(req);
-      const key = voterKey || `ip:${ip}`;
-      const curKeys = Array.isArray(existing.supporterKeys) ? existing.supporterKeys : [];
-
-      if (curKeys.includes(key)) {
-        res.json({ ok: true, id, supportsCount: existing.supportsCount, alreadySupported: true });
-        return;
-      }
-
-      const nextKeys = [...curKeys, key];
-      const nextCount = (existing.supportsCount || 1) + 1;
-      await db
-        .update(territoryReports)
-        .set({
-          supporterKeys: nextKeys,
-          supportsCount: nextCount,
-          updatedAt: new Date(),
-        })
-        .where(eq(territoryReports.id, id));
-
-      res.json({ ok: true, id, supportsCount: nextCount, alreadySupported: false });
-    } catch (error) {
-      console.error('Support territory report failed:', error);
-      res.status(500).json({ error: 'No fue posible registrar tu respaldo.' });
-    }
-  });
-
-  // 3. Colectivos Juveniles (registro ciudadano)
+  // 2. Colectivos Juveniles (registro ciudadano)
   app.post('/api/public/collectives', async (req, res) => {
     try {
       await ensureMinimalStructure();
@@ -771,7 +635,7 @@ ${oppsSummary || '- Consulta permanente en Cartelera de Oportunidades'}
 Comisiones del CMJ Flandes:
 ${commsSummary}
 
-Responde en español de Colombia en máximo 4 frases claras, cercanas y útiles para un joven de Flandes, Tolima. Nunca inventes presupuestos ni números de teléfono privados. Indica en qué sección del portal puede actuar (¿Qué es el CMJ?, Participación Juvenil, Mapa de Flandes, Oportunidades y Servicio Social, Actas y Transparencia, o Consejeros).`,
+Responde en español de Colombia en máximo 4 frases claras, cercanas y útiles para un joven de Flandes, Tolima. Nunca inventes presupuestos ni números de teléfono privados. Indica en qué sección del portal puede actuar (¿Qué es el CMJ?, Participación Juvenil, Oportunidades y Servicio Social, Actas y Transparencia, o Consejeros).`,
         config: {
           systemInstruction:
             'Eres Flandes Joven, el asistente cívico oficial del Consejo Municipal de Juventudes (CMJ) de Flandes, Tolima, Colombia. Explicas con claridad la Ley 1622 de 2013 y Ley 1885 de 2018, cómo participar en el portal y qué trámites existen sin inventar datos.',
@@ -822,16 +686,14 @@ Responde en español de Colombia en máximo 4 frases claras, cercanas y útiles 
     try {
       await ensureMinimalStructure();
       await ensureCivicStarterSeeds();
-      const [opps, collectives, reports, volunteers] = await Promise.all([
+      const [opps, collectives, volunteers] = await Promise.all([
         db.select().from(youthOpportunities).orderBy(desc(youthOpportunities.createdAt)),
         db.select().from(youthCollectives).orderBy(desc(youthCollectives.createdAt)),
-        db.select().from(territoryReports).orderBy(desc(territoryReports.createdAt)),
         db.select().from(volunteerRecords).orderBy(desc(volunteerRecords.createdAt)),
       ]);
       res.json({
         opportunities: opps,
         collectives,
-        territoryReports: reports,
         volunteers,
       });
     } catch (error) {
@@ -961,32 +823,6 @@ Responde en español de Colombia en máximo 4 frases claras, cercanas y útiles 
     } catch (error) {
       console.error('Delete collective failed:', error);
       res.status(500).json({ error: 'No se pudo eliminar el colectivo.' });
-    }
-  });
-
-  // Seguimiento de Reportes Territoriales
-  app.patch('/api/civic/territory-reports/:id', requireAuth, async (req: AuthedRequest, res) => {
-    if (!canManageCivic(req, res)) return;
-    try {
-      const me = req.authUser!;
-      const status = ['recibido', 'en_gestion', 'resuelto'].includes(String(req.body?.status))
-        ? String(req.body.status)
-        : 'en_gestion';
-      const responseNote = sanitizePlain(req.body?.responseNote, 400);
-      const [updated] = await db
-        .update(territoryReports)
-        .set({ status, responseNote, updatedAt: new Date() })
-        .where(eq(territoryReports.id, String(req.params.id || '')))
-        .returning();
-      if (!updated) {
-        res.status(404).json({ error: 'Reporte no encontrado.' });
-        return;
-      }
-      await logServerAudit(me, `Actualizó reporte territorial (${status})`, 'Mapa Flandes', updated.title);
-      res.json({ ok: true, report: updated });
-    } catch (error) {
-      console.error('Update territory report failed:', error);
-      res.status(500).json({ error: 'No se pudo actualizar el reporte territorial.' });
     }
   });
 
