@@ -1,16 +1,24 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  BarChart3,
   BookOpenCheck,
+  Briefcase,
   Calendar,
+  ChevronDown,
   Eye,
+  FileCheck2,
   Home,
+  Images,
+  Layers,
   LayoutDashboard,
   Lock,
   MapPin,
+  Megaphone,
   Menu,
   MessageSquareText,
   Moon,
+  Newspaper,
   Sparkles,
   Sun,
   UserCheck,
@@ -19,6 +27,7 @@ import {
   X,
 } from 'lucide-react';
 import { citizenApiRequest } from '../../lib/citizenApiClient';
+import { soundSystem } from '../../lib/soundSystem';
 import { useAppUpdate } from '../../lib/updateManager';
 import { FestiveSoundToggleButton, ThemeAmbientLayer } from '../theme/ThemeBackdrop';
 import { usePortalTheme } from '../theme/ThemeProvider';
@@ -52,6 +61,7 @@ import { CitizenAuthModal } from '../citizen/CitizenAuthModal';
 import { CitizenWorkspaceModal } from '../citizen/CitizenWorkspaceModal';
 import { LiteModeToggleButton, OfflineIndicator, PWAInstallButton } from '../PWAInstallButton';
 import { HeaderUpdateIndicator } from '../PWAUpdatePrompt';
+import { SoundControlButton } from '../SoundControlButton';
 import { DataPolicyModal } from './DataPolicyModal';
 import { PublicDocShareModal } from './PublicDocShareModal';
 import { HeroBannerSection, IdentityAndDirectorySection } from './PublicSections';
@@ -65,13 +75,42 @@ import { UnderstandCmjGuideModal } from './participation/UnderstandCmjGuideModal
 import { YouthCollectivesSection } from './participation/YouthCollectivesSection';
 import { YouthStoriesStrip } from './participation/YouthStoriesStrip';
 
-const DESKTOP_NAV_ITEMS: { id: PublicSection; label: string }[] = [
-  { id: 'inicio', label: 'Inicio' },
-  { id: 'consejeros', label: 'Consejeros' },
-  { id: 'participacion', label: 'Participación' },
-  { id: 'oportunidades', label: 'Oportunidades' },
-  { id: 'transparencia', label: 'Resultados' },
-  { id: 'documentos', label: 'Actas' },
+const INICIO_SUBMENU_GROUPS: Array<{
+  title: string;
+  items: Array<{
+    id: PublicSection;
+    label: string;
+    desc: string;
+    Icon: React.ComponentType<{ className?: string }>;
+  }>;
+}> = [
+  {
+    title: 'Institucional',
+    items: [
+      { id: 'quienes_somos', label: '¿Qué es el CMJ?', desc: 'Leyes 1622 y 1885', Icon: BookOpenCheck },
+      { id: 'consejeros', label: 'Consejeros CMJ', desc: 'Directorio y Carnet QR', Icon: Users },
+      { id: 'comisiones', label: 'Las 5 Comisiones', desc: 'Mesas temáticas activas', Icon: Layers },
+      { id: 'convocatorias', label: 'Convocatorias', desc: 'Encuestas y sondeos', Icon: Megaphone },
+    ],
+  },
+  {
+    title: 'Participación Juvenil',
+    items: [
+      { id: 'participacion', label: 'Participación Viva', desc: 'Presupuesto, Ideas y Colectivos', Icon: Vote },
+      { id: 'oportunidades', label: 'Oportunidades', desc: 'Becas, SENA y servicio social', Icon: Briefcase },
+      { id: 'calendario', label: 'Calendario Público', desc: 'Sesiones y archivo .ics', Icon: Calendar },
+      { id: 'contacto', label: 'Buzón y Contacto', desc: 'PQRS y Canal Ciudadano', Icon: MessageSquareText },
+    ],
+  },
+  {
+    title: 'Transparencia y Medios',
+    items: [
+      { id: 'transparencia', label: 'Resultados y Votos', desc: 'Asistencia, metas y escrutinio', Icon: BarChart3 },
+      { id: 'documentos', label: 'Actas y Certificados', desc: 'Archivo SHA-256 y QR', Icon: FileCheck2 },
+      { id: 'noticias', label: 'Noticias y Eventos', desc: 'Crónicas y comunicados', Icon: Newspaper },
+      { id: 'galeria', label: 'Galería Multimedia', desc: 'Fotos, videos y audios', Icon: Images },
+    ],
+  },
 ];
 
 const ALL_SECTION_ITEMS: { id: PublicSection; label: string }[] = [
@@ -165,6 +204,8 @@ export function PublicPortal({
   externalCitizenAuthTrigger?: number;
 }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [inicioMenuOpen, setInicioMenuOpen] = useState(false);
+  const inicioMenuRef = useRef<HTMLDivElement | null>(null);
   const [guideModalOpen, setGuideModalOpen] = useState(false);
   const [citizenAccount, setCitizenAccount] = useState<CitizenAccount | null>(null);
   const [citizenConfig, setCitizenConfig] = useState<Partial<CitizenPortalConfig> | null>(null);
@@ -244,8 +285,28 @@ export function PublicPortal({
   const { resolvedTheme, previewThemeId, setPreviewThemeId } = usePortalTheme();
   const { version: currentVersion, openChangelog } = useAppUpdate();
 
+  useEffect(() => {
+    if (!inicioMenuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setInicioMenuOpen(false);
+    };
+    const onPointerDown = (e: MouseEvent) => {
+      if (inicioMenuRef.current && !inicioMenuRef.current.contains(e.target as Node)) {
+        setInicioMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    document.addEventListener('mousedown', onPointerDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('mousedown', onPointerDown);
+    };
+  }, [inicioMenuOpen]);
+
   const scrollToSection = (sectionId: PublicSection) => {
     setMobileMenuOpen(false);
+    setInicioMenuOpen(false);
+    soundSystem.play('tabSwitch');
     const el = document.getElementById(sectionId);
     if (el) {
       el.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -347,51 +408,158 @@ export function PublicPortal({
         </div>
       )}
 
-      {/* Barra de navegación de 3 zonas con línea tricolor sutil y glassmorphism */}
-      <header className="sticky top-0 z-40 border-b border-slate-200/80 dark:border-slate-800/80 cmj-glass">
+      {/* Barra de navegación de 3 zonas ordenada, sin solapamientos y adaptable a claro/oscuro */}
+      <header className="sticky top-0 z-40 border-b border-[var(--cmj-border)] cmj-glass">
         <div className="h-0.5 w-full cmj-tricolor-hairline opacity-90" aria-hidden="true" />
-        <div className="mx-auto max-w-[1360px] px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4 xl:gap-6">
+        <div className="mx-auto max-w-[1360px] px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+          {/* Zona izquierda: Marca */}
           <button
             type="button"
             onClick={() => scrollToSection('inicio')}
-            className="flex items-center gap-2.5 text-left cursor-pointer shrink-0 whitespace-nowrap"
+            className="flex items-center gap-3 text-left cursor-pointer shrink-0 whitespace-nowrap pr-2"
           >
             <BrandLogo variant="portal" size="sm" />
-            <span className="font-display hidden sm:inline text-base font-extrabold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0">
-              CMJ Flandes
-            </span>
+            <div className="hidden sm:flex flex-col leading-tight">
+              <span className="font-display text-[15px] font-extrabold tracking-tight text-[var(--cmj-text)]">
+                CMJ Flandes
+              </span>
+              <span className="hidden xl:block text-[10px] font-semibold text-[var(--cmj-text-muted)]">
+                Tolima · Juventudes
+              </span>
+            </div>
           </button>
 
-          <nav aria-label="Navegación principal" className="hidden lg:flex items-center justify-center gap-4 xl:gap-6 flex-1 min-w-0">
-            {DESKTOP_NAV_ITEMS.map((item) => (
+          {/* Zona central: Navegación compacta con subpágina en Inicio */}
+          <nav
+            aria-label="Navegación principal"
+            className="hidden lg:flex items-center justify-center gap-1.5 xl:gap-2 shrink-0"
+          >
+            <div ref={inicioMenuRef} className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  soundSystem.play('click');
+                  setInicioMenuOpen((v) => !v);
+                }}
+                aria-expanded={inicioMenuOpen}
+                aria-haspopup="true"
+                className={`min-h-[38px] inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap border ${
+                  inicioMenuOpen
+                    ? 'border-[var(--cmj-accent)]/40 bg-[var(--cmj-surface-muted)] text-[var(--cmj-accent)]'
+                    : 'border-transparent text-[var(--cmj-text)] hover:bg-[var(--cmj-surface-muted)] hover:text-[var(--cmj-accent)]'
+                }`}
+              >
+                <Home className="h-3.5 w-3.5 text-[var(--cmj-accent)] shrink-0" />
+                <span>Inicio</span>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 opacity-75 transition-transform duration-200 ${
+                    inicioMenuOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+
+              {inicioMenuOpen && (
+                <div
+                  role="region"
+                  aria-label="Submenú de secciones del portal"
+                  className="absolute left-0 xl:left-1/2 xl:-translate-x-1/2 top-full mt-2.5 w-[min(90vw,740px)] rounded-3xl border border-[var(--cmj-border)] bg-[var(--cmj-surface)] text-[var(--cmj-text)] shadow-2xl p-5 space-y-4 z-50"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--cmj-border)]">
+                    <div>
+                      <p className="font-display text-sm font-extrabold text-[var(--cmj-text)]">
+                        Explora el Portal CMJ Flandes
+                      </p>
+                      <p className="text-[11px] text-[var(--cmj-text-muted)]">
+                        Accede de forma ordenada a todas las secciones y servicios juveniles
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => scrollToSection('inicio')}
+                      className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl bg-[var(--cmj-accent)] hover:bg-[var(--cmj-accent-strong)] px-3.5 py-1.5 text-xs font-bold text-[var(--cmj-accent-contrast)] transition-colors cursor-pointer shrink-0"
+                    >
+                      <Home className="h-3.5 w-3.5" />
+                      <span>Ir a Portada</span>
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    {INICIO_SUBMENU_GROUPS.map((group) => (
+                      <div key={group.title} className="space-y-2">
+                        <p className="px-2 text-[10px] font-extrabold uppercase tracking-wider text-[var(--cmj-text-muted)]">
+                          {group.title}
+                        </p>
+                        <div className="space-y-1">
+                          {group.items.map(({ id, label, desc, Icon }) => (
+                            <button
+                              key={id}
+                              type="button"
+                              onClick={() => scrollToSection(id)}
+                              className="w-full flex items-start gap-2.5 rounded-xl p-2 text-left border border-transparent hover:border-[var(--cmj-border)] hover:bg-[var(--cmj-surface-muted)] transition-colors cursor-pointer group"
+                            >
+                              <span className="h-8 w-8 rounded-lg bg-[var(--cmj-surface-muted)] group-hover:bg-[var(--cmj-surface)] border border-[var(--cmj-border)] flex items-center justify-center text-[var(--cmj-accent)] shrink-0 transition-colors">
+                                <Icon className="h-4 w-4" />
+                              </span>
+                              <span className="min-w-0">
+                                <span className="block text-xs font-bold text-[var(--cmj-text)] group-hover:text-[var(--cmj-accent)] truncate transition-colors">
+                                  {label}
+                                </span>
+                                <span className="block text-[11px] text-[var(--cmj-text-muted)] truncate">
+                                  {desc}
+                                </span>
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {(
+              [
+                { id: 'consejeros', label: 'Consejeros' },
+                { id: 'participacion', label: 'Participación' },
+                { id: 'transparencia', label: 'Resultados' },
+              ] as const
+            ).map((item) => (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => scrollToSection(item.id)}
-                className="relative py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-[var(--cmj-accent)] dark:hover:text-emerald-300 transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 after:content-[''] after:absolute after:left-0 after:right-0 after:bottom-0 after:h-0.5 after:rounded-full after:bg-[var(--cmj-accent)] after:scale-x-0 hover:after:scale-x-100 after:transition-transform after:duration-200"
+                className="min-h-[38px] inline-flex items-center rounded-xl px-3.5 py-2 text-xs font-semibold text-[var(--cmj-text-muted)] hover:text-[var(--cmj-accent)] hover:bg-[var(--cmj-surface-muted)] transition-colors cursor-pointer whitespace-nowrap"
               >
                 {item.label}
               </button>
             ))}
           </nav>
 
-          <div className="flex items-center justify-end gap-2.5 sm:gap-3 shrink-0">
+          {/* Zona derecha: Utilidades y accesos armonizados */}
+          <div className="flex items-center justify-end gap-2 shrink-0">
             <HeaderUpdateIndicator />
             <PWAInstallButton compact />
+            <SoundControlButton compact />
             <button
               type="button"
               onClick={onToggleDarkMode}
-              aria-label="Cambiar modo claro u oscuro"
-              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl p-2 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition-colors"
+              aria-label={darkMode ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
+              title={darkMode ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
+              className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface)] text-[var(--cmj-text)] hover:bg-[var(--cmj-surface-muted)] cursor-pointer transition-colors"
             >
-              {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+              {darkMode ? (
+                <Sun className="h-4 w-4 text-amber-400" />
+              ) : (
+                <Moon className="h-4 w-4 text-slate-700" />
+              )}
             </button>
 
             {citizenAccount ? (
               <button
                 type="button"
                 onClick={() => setCitizenWorkspaceTab('mensajes')}
-                className="hidden sm:inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 px-3.5 py-2 text-xs font-semibold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="hidden sm:inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[var(--cmj-accent)]/35 bg-[var(--cmj-surface-muted)] px-3 py-1.5 text-xs font-semibold text-[var(--cmj-accent)] hover:border-[var(--cmj-accent)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 <MessageSquareText className="h-3.5 w-3.5 shrink-0" />
                 <span>Mi Canal ({citizenAccount.fullName.split(' ')[0]})</span>
@@ -400,9 +568,9 @@ export function PublicPortal({
               <button
                 type="button"
                 onClick={() => setCitizenAuthMode('login')}
-                className="hidden md:inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="hidden md:inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--cmj-text)] hover:bg-[var(--cmj-surface-muted)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
-                <UserCheck className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" />
+                <UserCheck className="h-3.5 w-3.5 text-[var(--cmj-accent)] shrink-0" />
                 <span>Ciudadano</span>
               </button>
             )}
@@ -411,7 +579,7 @@ export function PublicPortal({
               <button
                 type="button"
                 onClick={onEnterPrivatePortal}
-                className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl bg-[var(--cmj-accent)] px-3.5 py-2 text-xs font-semibold text-[var(--cmj-accent-contrast)] hover:bg-[var(--cmj-accent-strong)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-[var(--cmj-accent)] hover:bg-[var(--cmj-accent-strong)] px-3.5 py-1.5 text-xs font-bold text-[var(--cmj-accent-contrast)] shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 <LayoutDashboard className="h-3.5 w-3.5 shrink-0" />
                 <span className="hidden sm:inline">Portal Privado</span>
@@ -421,7 +589,7 @@ export function PublicPortal({
               <button
                 type="button"
                 onClick={onOpenAuth}
-                className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl bg-slate-900 dark:bg-white px-3.5 py-2 text-xs font-semibold text-white dark:text-slate-900 hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap shrink-0"
+                className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-[var(--cmj-accent)] hover:bg-[var(--cmj-accent-strong)] px-3.5 py-1.5 text-xs font-bold text-[var(--cmj-accent-contrast)] shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Lock className="h-3.5 w-3.5 shrink-0" />
                 <span className="hidden sm:inline">Acceso Consejeros</span>
@@ -434,7 +602,7 @@ export function PublicPortal({
               onClick={() => setMobileMenuOpen((v) => !v)}
               aria-label={mobileMenuOpen ? 'Cerrar menú de navegación' : 'Abrir menú de navegación'}
               aria-expanded={mobileMenuOpen}
-              className="lg:hidden min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl p-2 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              className="lg:hidden min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface)] text-[var(--cmj-text)] hover:bg-[var(--cmj-surface-muted)] cursor-pointer transition-colors"
             >
               {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
             </button>
@@ -442,24 +610,24 @@ export function PublicPortal({
         </div>
 
         {mobileMenuOpen && (
-          <div className="lg:hidden border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 px-4 py-3.5 space-y-3">
+          <div className="lg:hidden border-t border-[var(--cmj-border)] bg-[var(--cmj-surface)] text-[var(--cmj-text)] px-4 py-3.5 space-y-3">
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
               {ALL_SECTION_ITEMS.map((item) => (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => scrollToSection(item.id)}
-                  className="rounded-xl px-3 py-2 text-left text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  className="rounded-xl border border-transparent hover:border-[var(--cmj-border)] px-3 py-2 text-left text-xs font-semibold text-[var(--cmj-text)] hover:bg-[var(--cmj-surface-muted)] cursor-pointer transition-colors"
                 >
                   {item.label}
                 </button>
               ))}
             </div>
-            <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-3">
+            <div className="pt-3 border-t border-[var(--cmj-border)] flex flex-wrap items-center gap-3">
               <LiteModeToggleButton compact />
               <PWAInstallButton compact alwaysShowLabel />
             </div>
-            <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap gap-3">
+            <div className="pt-3 border-t border-[var(--cmj-border)] flex flex-wrap gap-3">
               {citizenAccount ? (
                 <button
                   type="button"
@@ -467,7 +635,7 @@ export function PublicPortal({
                     setMobileMenuOpen(false);
                     setCitizenWorkspaceTab('mensajes');
                   }}
-                  className="flex-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 px-3 py-2 text-xs font-semibold text-emerald-800 dark:text-emerald-300 cursor-pointer whitespace-nowrap"
+                  className="flex-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--cmj-accent)]/35 bg-[var(--cmj-surface-muted)] px-3 py-2 text-xs font-semibold text-[var(--cmj-accent)] cursor-pointer whitespace-nowrap"
                 >
                   <MessageSquareText className="h-3.5 w-3.5 shrink-0" />
                   <span>Mi Canal Ciudadano</span>
@@ -480,9 +648,9 @@ export function PublicPortal({
                       setMobileMenuOpen(false);
                       setCitizenAuthMode('login');
                     }}
-                    className="flex-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer whitespace-nowrap"
+                    className="flex-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] px-3 py-2 text-xs font-semibold text-[var(--cmj-text)] cursor-pointer whitespace-nowrap"
                   >
-                    <UserCheck className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" />
+                    <UserCheck className="h-3.5 w-3.5 text-[var(--cmj-accent)] shrink-0" />
                     <span>Cuenta Ciudadano</span>
                   </button>
                   <button
@@ -491,7 +659,7 @@ export function PublicPortal({
                       setMobileMenuOpen(false);
                       setCitizenAuthMode('register');
                     }}
-                    className="flex-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[var(--cmj-accent)] hover:bg-[var(--cmj-accent-strong)] px-3 py-2 text-xs font-semibold text-[var(--cmj-accent-contrast)] cursor-pointer whitespace-nowrap"
+                    className="flex-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[var(--cmj-accent)] hover:bg-[var(--cmj-accent-strong)] px-3 py-2 text-xs font-bold text-[var(--cmj-accent-contrast)] cursor-pointer whitespace-nowrap"
                   >
                     <span>Registrarse</span>
                   </button>
@@ -708,7 +876,7 @@ export function PublicPortal({
         contactEmail={settings.contactEmail}
       />
 
-      <footer className="relative border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 overflow-hidden pb-20 lg:pb-0">
+      <footer className="relative border-t border-[var(--cmj-border)] bg-[var(--cmj-surface)] text-[var(--cmj-text)] overflow-hidden pb-20 lg:pb-0">
         <div className="h-0.5 w-full cmj-tricolor-hairline opacity-80" aria-hidden="true" />
         <div className="mx-auto max-w-[1360px] px-4 sm:px-6 lg:px-8 py-12 space-y-8">
           <div className="grid grid-cols-1 md:grid-cols-12 gap-8 items-start">
@@ -718,13 +886,13 @@ export function PublicPortal({
                 <BrandLogo variant="acta" size="sm" />
               </div>
               <div className="space-y-1.5">
-                <p className="font-display text-sm font-extrabold text-slate-900 dark:text-white">
+                <p className="font-display text-sm font-extrabold text-[var(--cmj-text)]">
                   Consejo Municipal de Juventudes de Flandes
                 </p>
-                <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                <p className="text-xs text-[var(--cmj-text-muted)] leading-relaxed">
                   Mecanismo autónomo de participación, concertación y control social juvenil en el municipio de Flandes, Tolima.
                 </p>
-                <p className="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                <p className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--cmj-accent)]">
                   <MapPin className="h-3.5 w-3.5" /> Flandes, Tolima · Ley 1622 de 2013 y Ley 1885 de 2018
                 </p>
               </div>
@@ -736,7 +904,7 @@ export function PublicPortal({
                   key={item.id}
                   type="button"
                   onClick={() => scrollToSection(item.id)}
-                  className="text-left text-slate-600 dark:text-slate-400 hover:text-emerald-700 dark:hover:text-emerald-400 py-1 transition-colors cursor-pointer"
+                  className="text-left text-[var(--cmj-text-muted)] hover:text-[var(--cmj-accent)] py-1 transition-colors cursor-pointer"
                 >
                   {item.label}
                 </button>
@@ -744,7 +912,7 @@ export function PublicPortal({
             </div>
 
             <div className="md:col-span-3 md:text-right space-y-2.5">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--cmj-text-muted)]">
                 Acceso y App Móvil
               </p>
               <div className="flex flex-wrap md:justify-end gap-3">
@@ -753,17 +921,17 @@ export function PublicPortal({
                 <button
                   type="button"
                   onClick={isAuthenticated ? onEnterPrivatePortal : onOpenAuth}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-800 px-3.5 py-2 text-xs font-semibold text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] px-3.5 py-2 text-xs font-semibold text-[var(--cmj-text)] hover:border-[var(--cmj-accent)] cursor-pointer transition-colors"
                 >
-                  <Lock className="h-3.5 w-3.5" />
+                  <Lock className="h-3.5 w-3.5 text-[var(--cmj-accent)]" />
                   {isAuthenticated ? 'Ir al Portal Privado' : 'Ingreso de Consejeros'}
                 </button>
               </div>
             </div>
           </div>
 
-          <div className="pt-6 border-t border-slate-100 dark:border-slate-800/80 flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
-            <p className="inline-flex items-center gap-2 font-semibold text-slate-700 dark:text-slate-300">
+          <div className="pt-6 border-t border-[var(--cmj-border)] flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-[var(--cmj-text-muted)]">
+            <p className="inline-flex items-center gap-2 font-semibold text-[var(--cmj-text)]">
               <span className="inline-flex h-2 w-6 rounded-full cmj-tricolor-hairline" aria-hidden="true" />
               Orgullo de Flandes · Tolima · Colombia
             </p>
@@ -772,7 +940,7 @@ export function PublicPortal({
               <button
                 type="button"
                 onClick={() => setDataPolicyOpen(true)}
-                className="font-semibold text-slate-600 dark:text-slate-300 hover:text-emerald-700 dark:hover:text-emerald-400 hover:underline cursor-pointer"
+                className="font-semibold text-[var(--cmj-text)] hover:text-[var(--cmj-accent)] hover:underline cursor-pointer"
               >
                 Política de Datos (Ley 1581)
               </button>
@@ -791,7 +959,7 @@ export function PublicPortal({
       {/* Barra de acceso rápido inferior para móviles */}
       <nav
         aria-label="Acceso rápido móvil"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-40 cmj-glass border-t border-slate-200/80 dark:border-slate-800/80 pb-safe-bottom"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 cmj-glass border-t border-[var(--cmj-border)] pb-safe-bottom"
       >
         <div className="grid grid-cols-5 h-14 px-1">
           {(
@@ -807,7 +975,7 @@ export function PublicPortal({
               key={id}
               type="button"
               onClick={() => scrollToSection(id)}
-              className="min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300 hover:text-[var(--cmj-accent)] cursor-pointer transition-colors"
+              className="min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-[var(--cmj-text-muted)] hover:text-[var(--cmj-accent)] cursor-pointer transition-colors"
             >
               <Icon className="h-4 w-4 shrink-0" />
               <span className="truncate max-w-full px-0.5">{label}</span>

@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { formatBytes } from '../../../lib/mediaProcessor';
 import type { ChatAttachment } from '../../../types/cmj';
+import { AudioPlayer } from '../../AudioPlayer';
 import { downloadAuthorizedMedia, useAuthorizedMediaUrl } from './chatMediaCache';
 
 export interface MediaCarouselItem {
@@ -49,6 +50,7 @@ export function MediaViewer({
   const { src, loading, error } = useAuthorizedMediaUrl(attachment?.url);
   const [zoomLevel, setZoomLevel] = useState<1 | 1.5 | 2>(1);
   const [downloading, setDownloading] = useState(false);
+  const [videoError, setVideoError] = useState(false);
 
   const totalItems = carouselItems?.length || 0;
   const hasPrev = totalItems > 1 && currentIndex > 0 && Boolean(onSelectIndex);
@@ -56,6 +58,7 @@ export function MediaViewer({
 
   useEffect(() => {
     setZoomLevel(1);
+    setVideoError(false);
   }, [attachment?.id]);
 
   useEffect(() => {
@@ -233,20 +236,58 @@ export function MediaViewer({
             }`}
           />
         ) : attachment.kind === 'video' ? (
-          <video
-            src={src}
-            controls
-            autoPlay
-            playsInline
-            className="max-w-full max-h-[82vh] rounded-xl shadow-2xl bg-black"
-          />
+          videoError ? (
+            <div className="rounded-2xl bg-slate-900 border border-slate-700 p-6 text-center text-white space-y-3 max-w-sm">
+              <p className="text-sm font-semibold">
+                Este formato de video no se puede reproducir directamente en el navegador.
+              </p>
+              <button
+                type="button"
+                onClick={handleDownload}
+                className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-xs font-semibold cursor-pointer"
+              >
+                Descargar video
+              </button>
+            </div>
+          ) : (
+            <video
+              src={src}
+              controls
+              autoPlay
+              playsInline
+              onError={() => setVideoError(true)}
+              className="max-w-full max-h-[82vh] rounded-xl shadow-2xl bg-black"
+            />
+          )
+        ) : attachment.kind === 'audio' || attachment.kind === 'voice' ? (
+          <div className="w-full max-w-md">
+            <AudioPlayer
+              src={src}
+              title={attachment.fileName}
+              mimeType={attachment.mimeType}
+              durationSec={attachment.durationSec}
+              variant="dark"
+            />
+          </div>
         ) : attachment.kind === 'pdf' ? (
           <iframe
             src={src}
             title={attachment.fileName}
             className="w-full max-w-4xl h-[82vh] rounded-xl bg-white shadow-2xl"
           />
-        ) : null}
+        ) : (
+          <div className="rounded-2xl bg-slate-900 border border-slate-700 p-6 text-center text-white space-y-3 max-w-sm">
+            <p className="text-sm font-semibold truncate">{attachment.fileName}</p>
+            <button
+              type="button"
+              onClick={handleDownload}
+              className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Download className="h-4 w-4" />
+              Descargar archivo
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

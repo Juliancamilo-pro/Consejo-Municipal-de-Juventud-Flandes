@@ -7,6 +7,7 @@ import {
   FileText,
   Loader2,
   MapPin,
+  Music2,
   Plus,
   Search,
   Send,
@@ -14,7 +15,9 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../../../lib/apiClient';
 import { formatBytes } from '../../../lib/formatters';
+import { classifyFile } from '../../../lib/mediaProcessor';
 import type { ChatCouncilorItem } from '../../../types/cmj';
+import { AudioPlayer } from '../../AudioPlayer';
 import { AvatarBadge } from '../../public/AvatarBadge';
 import { ResponsiveModal } from '../../ui/DataTableUI';
 import { VerifiedBadge } from '../../VerifiedBadge';
@@ -475,6 +478,7 @@ export interface StagedPreviewFile {
   objectUrl?: string;
   isImage: boolean;
   isVideo: boolean;
+  isAudio: boolean;
 }
 
 export function ComposerMediaPreviewModal({
@@ -508,14 +512,17 @@ export function ComposerMediaPreviewModal({
     setCaption(initialCaption);
     setViewOnce(initialViewOnce);
     const next: StagedPreviewFile[] = files.map((f, idx) => {
-      const isImage = f.type.startsWith('image/');
-      const isVideo = f.type.startsWith('video/');
+      const cat = classifyFile(f);
+      const isImage = cat === 'image' || f.type.startsWith('image/');
+      const isVideo = cat === 'video' || f.type.startsWith('video/');
+      const isAudio = cat === 'audio' || f.type.startsWith('audio/');
       return {
         id: `stg-${idx}-${f.name}`,
         file: f,
-        objectUrl: isImage || isVideo ? URL.createObjectURL(f) : undefined,
+        objectUrl: isImage || isVideo || isAudio ? URL.createObjectURL(f) : undefined,
         isImage,
         isVideo,
+        isAudio,
       };
     });
     setStaged(next);
@@ -534,7 +541,7 @@ export function ComposerMediaPreviewModal({
       open={Boolean(files && files.length > 0)}
       onClose={onClose}
       title={`Vista previa de adjuntos (${staged.length})`}
-      subtitle="Verifica los archivos antes de subirlos al chat"
+      subtitle="Verifica y escucha los archivos antes de subirlos al chat"
       maxWidthClass="sm:max-w-lg"
     >
       <div className="space-y-4">
@@ -542,7 +549,9 @@ export function ComposerMediaPreviewModal({
           {staged.map((item) => (
             <div
               key={item.id}
-              className="relative rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] overflow-hidden"
+              className={`relative rounded-xl border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] overflow-hidden ${
+                item.isAudio ? 'sm:col-span-2' : ''
+              }`}
             >
               {item.isImage && item.objectUrl ? (
                 <img
@@ -556,14 +565,26 @@ export function ComposerMediaPreviewModal({
                   controls
                   className="w-full h-36 object-cover bg-black"
                 />
+              ) : item.isAudio && item.objectUrl ? (
+                <div className="p-2.5">
+                  <AudioPlayer
+                    src={item.objectUrl}
+                    mimeType={item.file.type}
+                    title={item.file.name}
+                    variant="surface"
+                  />
+                </div>
               ) : (
                 <div className="h-24 flex flex-col items-center justify-center p-3 text-center gap-1">
-                  <FileText className="h-6 w-6 text-emerald-700 dark:text-emerald-400" />
+                  <FileText className="h-6 w-6 text-[var(--cmj-accent)]" />
                   <p className="text-[11px] font-semibold truncate w-full">{item.file.name}</p>
                 </div>
               )}
               <div className="px-2.5 py-1.5 flex items-center justify-between gap-2 border-t border-[var(--cmj-border)] text-[11px]">
-                <span className="truncate font-medium">{item.file.name}</span>
+                <span className="inline-flex items-center gap-1 truncate font-medium">
+                  {item.isAudio && <Music2 className="h-3 w-3 shrink-0 text-[var(--cmj-accent)]" />}
+                  <span className="truncate">{item.file.name}</span>
+                </span>
                 <span className="font-mono-num text-[var(--cmj-text-muted)] shrink-0">
                   {formatBytes(item.file.size)}
                 </span>

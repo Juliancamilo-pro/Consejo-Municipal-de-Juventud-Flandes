@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { logClientExportAudit } from '../../lib/export';
+import { soundSystem } from '../../lib/soundSystem';
 import { SkeletonShimmer } from './AnimatedPrimitives';
 
 /** Diálogo de confirmación accesible para acciones destructivas o sensibles */
@@ -137,6 +138,16 @@ export function ResponsiveModal({
   const reduceMotion = useReducedMotion();
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const wasOpenRef = useRef(false);
+
+  useEffect(() => {
+    if (open && !wasOpenRef.current) {
+      soundSystem.play('modalOpen');
+    } else if (!open && wasOpenRef.current) {
+      soundSystem.play('modalClose');
+    }
+    wasOpenRef.current = open;
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;

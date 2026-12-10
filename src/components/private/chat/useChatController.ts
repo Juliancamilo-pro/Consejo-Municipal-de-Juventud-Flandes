@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiRequestError, apiRequest } from '../../../lib/apiClient';
+import { soundSystem } from '../../../lib/soundSystem';
 import { processImageWithPreset } from '../../../lib/mediaProcessor';
 import {
   loadChatRoomMessagesCache,
@@ -81,32 +82,6 @@ function saveOutbox(uid: string, items: OutboxItem[]): void {
     }
   } catch {
     // ignore storage errors
-  }
-}
-
-function playIncomingChime() {
-  try {
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(680, ctx.currentTime);
-    osc.frequency.exponentialRampToValueAtTime(920, ctx.currentTime + 0.08);
-    gain.gain.setValueAtTime(0.06, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.22);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + 0.24);
-    window.setTimeout(() => {
-      ctx.close().catch(() => undefined);
-    }, 350);
-  } catch {
-    // ignore audio policy restrictions
   }
 }
 
@@ -242,6 +217,9 @@ export function useChatController({
         localStorage.setItem(`cmj_chat_sound_${uid}`, next ? '1' : '0');
       } catch {
         // ignore
+      }
+      if (next) {
+        soundSystem.play('click', { force: true });
       }
       if (next && typeof Notification !== 'undefined' && Notification.permission === 'default') {
         Notification.requestPermission().catch(() => undefined);
@@ -688,7 +666,7 @@ export function useChatController({
       if (hasNewIncoming) {
         const activeRoomObj = roomsRef.current.find((r) => r.id === activeRoomId);
         if (soundEnabledRef.current && !activeRoomObj?.muted) {
-          playIncomingChime();
+          soundSystem.play('chatReceive');
           if (
             document.visibilityState === 'hidden' &&
             newestIncomingMsg &&
@@ -776,6 +754,7 @@ export function useChatController({
           ...prev,
           { localId, roomId, payload, createdAt: nowIso, status: 'queued' },
         ]);
+        soundSystem.play('chatSend');
         showToast('Sin conexión: tu mensaje quedó en cola y se enviará al conectar.', 'info');
         return;
       }
@@ -789,6 +768,7 @@ export function useChatController({
           setMessages((prev) =>
             prev.some((m) => m.id === res.message.id) ? prev : [...prev, res.message]
           );
+          soundSystem.play('chatSend');
           void fetchRooms();
         }
       } catch (err) {

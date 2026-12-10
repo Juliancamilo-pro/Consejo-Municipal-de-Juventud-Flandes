@@ -53,10 +53,10 @@ export function MessageReceiptsPopover({
           deliveryStatus === 'seen'
             ? emojiOnly
               ? 'text-sky-600 dark:text-sky-400'
-              : 'text-sky-200'
+              : 'text-[var(--cmj-accent-contrast)] font-bold'
             : deliveryStatus === 'delivered'
-            ? 'opacity-95'
-            : 'opacity-75'
+            ? 'opacity-90'
+            : 'opacity-70'
         }`}
       >
         {deliveryStatus === 'seen' ? (

@@ -4,6 +4,7 @@ import {
   getBuiltinTheme,
   resolveActiveThemeForDate,
 } from '../../lib/festiveThemes';
+import { soundSystem } from '../../lib/soundSystem';
 import type {
   CustomFestiveTheme,
   FestiveThemeId,
@@ -101,7 +102,7 @@ export function ThemeProvider({
   const [saveDataMode, setSaveDataMode] = useState<boolean>(() => detectSaveData());
 
   const manifestBlobUrlRef = useRef<string | null>(null);
-  const audioCtxRef = useRef<AudioContext | null>(null);
+  const lastThemeKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return;
@@ -134,6 +135,7 @@ export function ThemeProvider({
 
   const setFestiveSoundEnabled = useCallback((enabled: boolean) => {
     setFestiveSoundEnabledState(enabled);
+    soundSystem.setFestiveEnabled(enabled);
     try {
       localStorage.setItem(SOUND_PREF_KEY, enabled ? '1' : '0');
     } catch {
@@ -151,6 +153,15 @@ export function ThemeProvider({
       }),
     [settings, themeSchedules, customThemes, previewThemeId]
   );
+
+  // Sonido sutil únicamente cuando el usuario cambia activamente de tema o modo claro/oscuro
+  useEffect(() => {
+    const key = `${resolvedTheme.themeId}:${darkMode ? 'dark' : 'light'}`;
+    if (lastThemeKeyRef.current !== null && lastThemeKeyRef.current !== key) {
+      soundSystem.play('themeSwitch');
+    }
+    lastThemeKeyRef.current = key;
+  }, [resolvedTheme.themeId, darkMode]);
 
   const palette = useMemo<ThemePaletteTokens>(() => {
     if (resolvedTheme.isCustom && resolvedTheme.customTheme) {
@@ -272,44 +283,7 @@ export function ThemeProvider({
   const playFestiveCue = useCallback(() => {
     if (!festiveSoundEnabled || reducedMotion) return;
     if (resolvedTheme.soundPreset === 'none') return;
-    if (typeof window === 'undefined') return;
-    const AudioCtor =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtor) return;
-
-    try {
-      if (!audioCtxRef.current) {
-        audioCtxRef.current = new AudioCtor();
-      }
-      const ctx = audioCtxRef.current;
-      if (ctx.state === 'suspended') {
-        void ctx.resume();
-      }
-      const now = ctx.currentTime;
-      const notes =
-        resolvedTheme.soundPreset === 'drum'
-          ? [196, 261.63, 329.63]
-          : resolvedTheme.soundPreset === 'sparkle'
-          ? [523.25, 659.25, 783.99, 1046.5]
-          : [440, 554.37, 659.25];
-
-      notes.forEach((freq, idx) => {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = resolvedTheme.soundPreset === 'drum' ? 'triangle' : 'sine';
-        osc.frequency.setValueAtTime(freq, now + idx * 0.085);
-        gain.gain.setValueAtTime(0.001, now + idx * 0.085);
-        gain.gain.exponentialRampToValueAtTime(0.055, now + idx * 0.085 + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.0008, now + idx * 0.085 + 0.34);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(now + idx * 0.085);
-        osc.stop(now + idx * 0.085 + 0.36);
-      });
-    } catch {
-      // Silencioso si el navegador bloquea WebAudio
-    }
+    soundSystem.play('festiveCue', { force: true, preset: resolvedTheme.soundPreset });
   }, [festiveSoundEnabled, reducedMotion, resolvedTheme.soundPreset]);
 
   const customEmblemUrl = settings?.customEmblemUrl || '';

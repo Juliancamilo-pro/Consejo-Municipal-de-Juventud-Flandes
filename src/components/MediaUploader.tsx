@@ -12,16 +12,22 @@ import {
   FileVideo,
   Image as ImageIcon,
   Link2,
+  Mic,
   Paperclip,
   Presentation,
   RefreshCw,
+  RotateCcw,
   Sparkles,
+  Square,
   UploadCloud,
   X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
 import { apiRequest, resolveApiUrl } from '../lib/apiClient';
+import { formatDurationSec } from '../lib/formatters';
+import { soundSystem } from '../lib/soundSystem';
+import { AudioPlayer } from './AudioPlayer';
 import {
   autoDetectProfileCropForFile,
   classifyFile,
@@ -97,6 +103,25 @@ function FileCategoryIcon({ category }: { category: MediaCategory }) {
   }
 }
 
+// ============================================================================
+// EDITAR AQUÍ: CONFIGURACIÓN DEL CARGADOR MULTIMEDIA (Tamaños y formatos)
+// ============================================================================
+const MAX_UPLOAD_MB = 20;
+const SUPPORTED_UPLOAD_HINT =
+  'Imágenes (JPG, PNG, HEIC, WebP, SVG, AVIF, BMP), video (MP4, WebM, MOV, AVI, MKV), audio (MP3, WAV, OGG, OGA, OPUS, AAC, M4A, FLAC, WEBA, AIFF, AMR, 3GP), PDF, Office, TXT/MD, CSV y ZIP/RAR/7Z.';
+
+function pickSupportedAudioMime(): string {
+  if (typeof MediaRecorder === 'undefined') return '';
+  const candidates = [
+    'audio/webm;codecs=opus',
+    'audio/webm',
+    'audio/ogg;codecs=opus',
+    'audio/ogg',
+    'audio/mp4',
+  ];
+  return candidates.find((c) => MediaRecorder.isTypeSupported(c)) || '';
+}
+
 export function MediaUploader({
   storageFolder,
   imagePreset = 'gallery',
@@ -132,12 +157,30 @@ export function MediaUploader({
   const [showBeforeOriginal, setShowBeforeOriginal] = useState(false);
   const [dragPanStart, setDragPanStart] = useState<{ x: number; y: number } | null>(null);
   const [externalVideoUrl, setExternalVideoUrl] = useState('');
+  const [expandedVideoIds, setExpandedVideoIds] = useState<Record<string, boolean>>({});
+
+  // Grabadora de audio integrada
+  const [recordingAudio, setRecordingAudio] = useState(false);
+  const [recordElapsedSec, setRecordElapsedSec] = useState(0);
+  const audioRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioStreamRef = useRef<MediaStream | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const audioStartMsRef = useRef<number>(0);
+
+  // Modal de cámara en vivo (con fallback a input nativo si no hay permisos o WebRTC)
+  const [cameraModalOpen, setCameraModalOpen] = useState(false);
+  const [cameraFacingMode, setCameraFacingMode] = useState<'user' | 'environment'>(
+    imagePreset === 'profile' ? 'user' : 'environment'
+  );
+  const [cameraReady, setCameraReady] = useState(false);
+  const cameraVideoRef = useRef<HTMLVideoElement | null>(null);
+  const cameraStreamRef = useRef<MediaStream | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const cancelledIdsRef = useRef<Set<string>>(new Set());
 
-  const maxMbAllowed = 20;
+  const maxMbAllowed = MAX_UPLOAD_MB;
 
   const presetLabel =
     imagePreset === 'profile'
@@ -158,12 +201,14 @@ export function MediaUploader({
       for (const file of selected) {
         const magicCheck = await validateFileMagicBytes(file);
         if (!magicCheck.valid) {
+          soundSystem.play('uploadError');
           showToast('Archivo bloqueado por seguridad', 'error', magicCheck.reason);
           continue;
         }
 
         const category = classifyFile(file);
         if (file.size > maxMbAllowed * 1024 * 1024 && category !== 'image') {
+          soundSystem.play('uploadError');
           showToast(
             `${file.name} supera ${maxMbAllowed} MB`,
             'error',
@@ -173,7 +218,9 @@ export function MediaUploader({
         }
         const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
         const initialPreview =
-          category === 'image' || category === 'video' ? URL.createObjectURL(file) : '';
+          category === 'image' || category === 'video' || category === 'audio'
+            ? URL.createObjectURL(file)
+            : '';
 
         newItems.push({
           id,
@@ -289,6 +336,128 @@ export function MediaUploader({
     window.addEventListener('paste', handlePaste);
     return () => window.removeEventListener('paste', handlePaste);
   }, [addFiles, showToast]);
+
+  // Limpiar cámara y grabadora si se desmonta el componente
+  useEffect(() => {
+    return () => {
+      cameraStreamRef.current?.getTracks().forEach((t) => t.stop());
+      audioStreamRef.current?.getTracks().forEach((t) => t.stop());
+    };
+  }, []);
+
+  // Contador en vivo mientras graba audio
+  useEffect(() => {
+    if (!recordingAudio) return;
+    const timer = window.setInterval(() => {
+      setRecordElapsedSec(Math.floor((Date.now() - audioStartMsRef.current) / 1000));
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, [recordingAudio]);
+
+  const stopCameraStream = useCallback(() => {
+    cameraStreamRef.current?.getTracks().forEach((t) => t.stop());
+    cameraStreamRef.current = null;
+    setCameraReady(false);
+  }, []);
+
+  const openCameraCapture = useCallback(
+    async (facing: 'user' | 'environment' = cameraFacingMode) => {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        cameraInputRef.current?.click();
+        return;
+      }
+      stopCameraStream();
+      setCameraFacingMode(facing);
+      setCameraModalOpen(true);
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } },
+          audio: false,
+        });
+        cameraStreamRef.current = stream;
+        if (cameraVideoRef.current) {
+          cameraVideoRef.current.srcObject = stream;
+          await cameraVideoRef.current.play().catch(() => {});
+        }
+        setCameraReady(true);
+      } catch {
+        setCameraModalOpen(false);
+        stopCameraStream();
+        cameraInputRef.current?.click();
+      }
+    },
+    [cameraFacingMode, stopCameraStream]
+  );
+
+  const captureCameraSnapshot = async () => {
+    const video = cameraVideoRef.current;
+    if (!video || !video.videoWidth || !video.videoHeight) return;
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.92)
+    );
+    if (!blob) return;
+    const file = new File([blob], `captura_camara_${Date.now()}.jpg`, { type: 'image/jpeg' });
+    soundSystem.play('click');
+    setCameraModalOpen(false);
+    stopCameraStream();
+    await addFiles([file]);
+  };
+
+  const toggleAudioRecording = async () => {
+    if (recordingAudio) {
+      if (audioRecorderRef.current && audioRecorderRef.current.state !== 'inactive') {
+        audioRecorderRef.current.stop();
+      }
+      setRecordingAudio(false);
+      return;
+    }
+
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      showToast('Grabación directa no disponible', 'error', 'Usa "Seleccionar archivo" para subir MP3, WAV, OGG, M4A u OPUS.');
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      audioStreamRef.current = stream;
+      const mime = pickSupportedAudioMime();
+      const recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+      audioRecorderRef.current = recorder;
+      audioChunksRef.current = [];
+      audioStartMsRef.current = Date.now();
+      setRecordElapsedSec(0);
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) audioChunksRef.current.push(ev.data);
+      };
+
+      recorder.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        audioStreamRef.current = null;
+        const outMime = (recorder.mimeType || mime || 'audio/webm').split(';')[0];
+        const ext = outMime.includes('mp4') ? 'm4a' : outMime.includes('ogg') ? 'ogg' : 'webm';
+        const blob = new Blob(audioChunksRef.current, { type: outMime });
+        if (blob.size < 250) {
+          showToast('Audio muy corto', 'info', 'Graba al menos un segundo de voz.');
+          return;
+        }
+        const file = new File([blob], `audio_cmj_${Date.now()}.${ext}`, { type: outMime });
+        soundSystem.play('click');
+        void addFiles([file]);
+      };
+
+      recorder.start(200);
+      setRecordingAudio(true);
+    } catch {
+      showToast('No se concedió acceso al micrófono', 'error');
+    }
+  };
 
   const blobToBase64 = (blob: Blob): Promise<string> =>
     new Promise((resolve, reject) => {
@@ -528,6 +697,7 @@ export function MediaUploader({
       if (res) uploadedResults.push(res);
     }
     if (uploadedResults.length > 0) {
+      soundSystem.play('uploadSuccess');
       onUploaded(uploadedResults);
       showToast(
         uploadedResults.length === 1
@@ -535,6 +705,8 @@ export function MediaUploader({
           : `${uploadedResults.length} archivos guardados correctamente`,
         'success'
       );
+    } else {
+      soundSystem.play('uploadError');
     }
   };
 
@@ -697,27 +869,49 @@ export function MediaUploader({
           Arrastra archivos aquí, pega con <kbd className="px-1.5 py-0.5 text-xs rounded bg-slate-200 dark:bg-slate-800">Ctrl+V</kbd> o selecciona desde tu dispositivo
         </p>
         <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-          {helperText ||
-            'Imágenes (JPG, PNG, HEIC, WebP, SVG, AVIF), video MP4/WebM, audio, PDF, Office, TXT/MD, CSV y ZIP/RAR/7Z.'}
+          {helperText || SUPPORTED_UPLOAD_HINT}
         </p>
 
         <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 transition-colors cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--cmj-accent)] hover:bg-[var(--cmj-accent-strong)] px-4 py-2 text-xs font-semibold text-[var(--cmj-accent-contrast)] transition-colors cursor-pointer whitespace-nowrap shadow-xs"
           >
             <Paperclip className="h-3.5 w-3.5" />
             Seleccionar archivo{multiple ? 's' : ''}
           </button>
           <button
             type="button"
-            onClick={() => cameraInputRef.current?.click()}
+            onClick={() => openCameraCapture(imagePreset === 'profile' ? 'user' : 'environment')}
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer whitespace-nowrap"
           >
             <Camera className="h-3.5 w-3.5" />
             Usar cámara
           </button>
+          {imagePreset !== 'profile' && (
+            <button
+              type="button"
+              onClick={toggleAudioRecording}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                recordingAudio
+                  ? 'bg-rose-600 text-white hover:bg-rose-700 shadow-sm'
+                  : 'border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700'
+              }`}
+            >
+              {recordingAudio ? (
+                <>
+                  <Square className="h-3.5 w-3.5 fill-current" />
+                  Detener ({formatDurationSec(recordElapsedSec)})
+                </>
+              ) : (
+                <>
+                  <Mic className="h-3.5 w-3.5 text-rose-500" />
+                  Grabar audio
+                </>
+              )}
+            </button>
+          )}
         </div>
       </div>
 
@@ -757,118 +951,156 @@ export function MediaUploader({
               <motion.div
                 key={item.id}
                 layout
-                className="flex items-center gap-3 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3"
+                className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 space-y-2.5"
               >
-                <div className="h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center">
-                  {item.category === 'image' && item.previewUrl ? (
-                    <img src={item.previewUrl} alt={item.finalName} className="h-full w-full object-cover" />
-                  ) : item.category === 'video' && item.thumbnailUrl ? (
-                    <img src={item.thumbnailUrl} alt={item.finalName} className="h-full w-full object-cover" />
-                  ) : (
-                    <FileCategoryIcon category={item.category} />
-                  )}
-                </div>
-
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                      {item.finalName}
-                    </p>
-                    <span className="font-mono-num text-[11px] text-slate-500 shrink-0">
-                      {formatBytes(item.processedBlob?.size || item.file.size)}
-                    </span>
+                <div className="flex items-center gap-3">
+                  <div className="h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center">
+                    {item.category === 'image' && item.previewUrl ? (
+                      <img src={item.previewUrl} alt={item.finalName} className="h-full w-full object-cover" />
+                    ) : item.category === 'video' && item.thumbnailUrl ? (
+                      <img src={item.thumbnailUrl} alt={item.finalName} className="h-full w-full object-cover" />
+                    ) : (
+                      <FileCategoryIcon category={item.category} />
+                    )}
                   </div>
 
-                  {item.faceDetected && item.status === 'pending' && (
-                    <p className="text-[11px] text-emerald-600 dark:text-emerald-400 mt-0.5">
-                      Rostro centrado automáticamente (96 / 256 / 512 px)
-                    </p>
-                  )}
-
-                  {item.status === 'processing' && (
-                    <p className="text-[11px] text-cyan-600 dark:text-cyan-400 mt-1">
-                      Optimizando, detectando encuadre y corrigiendo orientación...
-                    </p>
-                  )}
-
-                  {item.status === 'uploading' && (
-                    <div className="mt-1.5 flex items-center gap-2">
-                      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
-                        <div
-                          className="h-full bg-gradient-to-r from-blue-600 to-cyan-500 transition-all duration-200"
-                          style={{ width: `${item.progress}%` }}
-                        />
-                      </div>
-                      <span className="font-mono-num text-[11px] font-medium text-blue-600 dark:text-cyan-400">
-                        {item.progress}%
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                        {item.finalName}
+                      </p>
+                      <span className="font-mono-num text-[11px] text-slate-500 shrink-0">
+                        {formatBytes(item.processedBlob?.size || item.file.size)}
                       </span>
                     </div>
-                  )}
 
-                  {item.status === 'done' && (
-                    <p className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
-                      <Check className="h-3 w-3" /> Guardado correctamente
-                    </p>
-                  )}
+                    {item.faceDetected && item.status === 'pending' && (
+                      <p className="text-[11px] text-emerald-600 dark:text-emerald-400 mt-0.5">
+                        Rostro centrado automáticamente (96 / 256 / 512 px)
+                      </p>
+                    )}
 
-                  {item.status === 'error' && (
-                    <p className="mt-1 text-[11px] text-rose-600 dark:text-rose-400 leading-snug">
-                      {item.errorMsg}
-                    </p>
-                  )}
+                    {item.status === 'processing' && (
+                      <p className="text-[11px] text-cyan-600 dark:text-cyan-400 mt-1">
+                        Optimizando, detectando encuadre y corrigiendo orientación...
+                      </p>
+                    )}
 
-                  {item.status === 'cancelled' && (
-                    <p className="mt-1 text-[11px] text-amber-600 dark:text-amber-400">
-                      Subida cancelada
-                    </p>
-                  )}
+                    {item.status === 'uploading' && (
+                      <div className="mt-1.5 flex items-center gap-2">
+                        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+                          <div
+                            className="h-full bg-gradient-to-r from-blue-600 to-cyan-500 transition-all duration-200"
+                            style={{ width: `${item.progress}%` }}
+                          />
+                        </div>
+                        <span className="font-mono-num text-[11px] font-medium text-blue-600 dark:text-cyan-400">
+                          {item.progress}%
+                        </span>
+                      </div>
+                    )}
+
+                    {item.status === 'done' && (
+                      <p className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                        <Check className="h-3 w-3" /> Guardado correctamente
+                      </p>
+                    )}
+
+                    {item.status === 'error' && (
+                      <p className="mt-1 text-[11px] text-rose-600 dark:text-rose-400 leading-snug">
+                        {item.errorMsg}
+                      </p>
+                    )}
+
+                    {item.status === 'cancelled' && (
+                      <p className="mt-1 text-[11px] text-amber-600 dark:text-amber-400">
+                        Subida cancelada
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-1 shrink-0">
+                    {item.category === 'video' && item.previewUrl && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedVideoIds((prev) => ({
+                            ...prev,
+                            [item.id]: !prev[item.id],
+                          }))
+                        }
+                        title={expandedVideoIds[item.id] ? 'Ocultar vista previa' : 'Previsualizar video'}
+                        className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-emerald-600 cursor-pointer"
+                      >
+                        <Eye className="h-4 w-4" />
+                      </button>
+                    )}
+
+                    {item.category === 'image' && item.status !== 'uploading' && item.status !== 'done' && (
+                      <button
+                        type="button"
+                        onClick={() => openCropEditor(item)}
+                        title="Recortar, mejorar luz y ajustar zoom"
+                        className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-blue-600 cursor-pointer"
+                      >
+                        <Crop className="h-4 w-4" />
+                      </button>
+                    )}
+
+                    {item.status === 'uploading' && (
+                      <button
+                        type="button"
+                        onClick={() => cancelUpload(item.id)}
+                        title="Cancelar subida"
+                        className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    )}
+
+                    {(item.status === 'error' || item.status === 'cancelled') && (
+                      <button
+                        type="button"
+                        onClick={() => uploadSingleItem(item).then((r) => r && onUploaded([r]))}
+                        title="Reintentar"
+                        className="rounded-lg p-1.5 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/40 cursor-pointer"
+                      >
+                        <RefreshCw className="h-4 w-4" />
+                      </button>
+                    )}
+
+                    {item.status !== 'uploading' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+                          setQueue((prev) => prev.filter((q) => q.id !== item.id));
+                        }}
+                        title="Quitar de la cola"
+                        className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    )}
+                  </div>
                 </div>
 
-                <div className="flex items-center gap-1 shrink-0">
-                  {item.category === 'image' && item.status !== 'uploading' && item.status !== 'done' && (
-                    <button
-                      type="button"
-                      onClick={() => openCropEditor(item)}
-                      title="Recortar, mejorar luz y ajustar zoom"
-                      className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-blue-600 cursor-pointer"
-                    >
-                      <Crop className="h-4 w-4" />
-                    </button>
-                  )}
+                {item.category === 'audio' && item.previewUrl && (
+                  <AudioPlayer
+                    src={item.previewUrl}
+                    mimeType={item.finalMime}
+                    title={item.finalName}
+                  />
+                )}
 
-                  {item.status === 'uploading' && (
-                    <button
-                      type="button"
-                      onClick={() => cancelUpload(item.id)}
-                      title="Cancelar subida"
-                      className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
-                    >
-                      <X className="h-4 w-4" />
-                    </button>
-                  )}
-
-                  {(item.status === 'error' || item.status === 'cancelled') && (
-                    <button
-                      type="button"
-                      onClick={() => uploadSingleItem(item).then((r) => r && onUploaded([r]))}
-                      title="Reintentar"
-                      className="rounded-lg p-1.5 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/40 cursor-pointer"
-                    >
-                      <RefreshCw className="h-4 w-4" />
-                    </button>
-                  )}
-
-                  {item.status !== 'uploading' && (
-                    <button
-                      type="button"
-                      onClick={() => setQueue((prev) => prev.filter((q) => q.id !== item.id))}
-                      title="Quitar de la cola"
-                      className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                    >
-                      <X className="h-4 w-4" />
-                    </button>
-                  )}
-                </div>
+                {item.category === 'video' && item.previewUrl && expandedVideoIds[item.id] && (
+                  <video
+                    src={item.previewUrl}
+                    controls
+                    preload="metadata"
+                    className="w-full max-h-56 rounded-xl bg-black"
+                  />
+                )}
               </motion.div>
             ))}
 
@@ -1045,6 +1277,79 @@ export function MediaUploader({
                     </button>
                   </div>
                 </div>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+      {/* Modal de cámara web en vivo */}
+      <AnimatePresence>
+        {cameraModalOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 backdrop-blur-sm p-4"
+          >
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.95, opacity: 0 }}
+              className="w-full max-w-md rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-2xl space-y-4"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Camera className="h-4 w-4 text-[var(--cmj-accent)]" />
+                  <h4 className="text-sm font-bold text-slate-900 dark:text-white">
+                    Cámara en vivo CMJ
+                  </h4>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCameraModalOpen(false);
+                    stopCameraStream();
+                  }}
+                  aria-label="Cerrar cámara"
+                  className="rounded-xl p-2 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="relative overflow-hidden rounded-2xl bg-slate-950 aspect-video flex items-center justify-center">
+                <video
+                  ref={cameraVideoRef}
+                  autoPlay
+                  playsInline
+                  muted
+                  className={`w-full h-full object-cover ${cameraFacingMode === 'user' ? '-scale-x-100' : ''}`}
+                />
+                {!cameraReady && (
+                  <p className="absolute text-xs text-slate-300">Activando cámara...</p>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    openCameraCapture(cameraFacingMode === 'user' ? 'environment' : 'user')
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Cambiar cámara
+                </button>
+                <button
+                  type="button"
+                  disabled={!cameraReady}
+                  onClick={captureCameraSnapshot}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--cmj-accent)] hover:bg-[var(--cmj-accent-strong)] px-4 py-2 text-xs font-semibold text-[var(--cmj-accent-contrast)] disabled:opacity-50 cursor-pointer"
+                >
+                  <Camera className="h-3.5 w-3.5" />
+                  Capturar foto
+                </button>
               </div>
             </motion.div>
           </motion.div>

@@ -150,17 +150,23 @@ export function classifyFile(file: File): MediaCategory {
   const name = file.name.toLowerCase();
   const type = file.type.toLowerCase();
 
+  if (type.startsWith('audio/')) {
+    return 'audio';
+  }
+  if (type.startsWith('video/')) {
+    return 'video';
+  }
   if (
     type.startsWith('image/') ||
     /\.(heic|heif|webp|png|jpg|jpeg|gif|svg|bmp|tiff|tif|ico|avif|dng|raw|cr2|nef|arw)$/i.test(name)
   ) {
     return 'image';
   }
-  if (type.startsWith('video/') || /\.(mp4|webm|mov|m4v|avi|mkv|ogv)$/i.test(name)) {
-    return 'video';
-  }
-  if (type.startsWith('audio/') || /\.(mp3|wav|ogg|m4a|aac|flac|opus)$/i.test(name)) {
+  if (/\.(mp3|wav|ogg|oga|m4a|aac|flac|opus|weba|aiff|aif|amr|3ga)$/i.test(name)) {
     return 'audio';
+  }
+  if (/\.(mp4|webm|mov|m4v|avi|mkv|ogv|3gp)$/i.test(name)) {
+    return 'video';
   }
   if (type === 'application/pdf' || name.endsWith('.pdf')) {
     return 'pdf';
@@ -566,6 +572,25 @@ export async function processImageWithPreset(
   preset: ImageUsePreset,
   crop?: CropTransform
 ): Promise<ProcessedMediaResult> {
+  if (
+    preset !== 'profile' &&
+    (file.type === 'image/svg+xml' || getFileExtension(file.name) === 'svg')
+  ) {
+    const rawSvg = await file.text();
+    const safeSvg = rawSvg
+      .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '')
+      .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+      .replace(/javascript\s*:/gi, 'blocked:');
+    const svgBlob = new Blob([safeSvg], { type: 'image/svg+xml' });
+    const url = URL.createObjectURL(svgBlob);
+    return {
+      blob: svgBlob,
+      previewUrl: url,
+      mimeType: 'image/svg+xml',
+      fileName: file.name.endsWith('.svg') ? file.name : `${file.name}.svg`,
+    };
+  }
+
   const source = await getOrientedCanvas(file);
   const sw = source.width;
   const sh = source.height;

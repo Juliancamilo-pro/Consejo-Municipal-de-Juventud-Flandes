@@ -4,6 +4,7 @@ import type { PrivateModule, RoleLabel } from '../../../types/cmj';
 import { BrandLogo } from '../../BrandLogo';
 import { PWAInstallButton } from '../../PWAInstallButton';
 import { HeaderUpdateIndicator } from '../../PWAUpdatePrompt';
+import { SoundControlButton } from '../../SoundControlButton';
 import { VerifiedBadge } from '../../VerifiedBadge';
 import { AvatarBadge } from '../../public/AvatarBadge';
 
@@ -115,6 +116,7 @@ export function PrivateHeader({
 
         <HeaderUpdateIndicator />
         <PWAInstallButton compact />
+        <SoundControlButton compact />
 
         <div className="relative">
           <button

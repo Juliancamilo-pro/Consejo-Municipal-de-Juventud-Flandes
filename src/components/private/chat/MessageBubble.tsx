@@ -295,7 +295,7 @@ export function MessageBubble({
       id={`chat-msg-${message.id}`}
       data-msg-id={message.id}
       data-incoming={!isOwn && !isDeleted ? '1' : '0'}
-      className={`group flex gap-2 px-1.5 sm:px-3 transition-colors rounded-xl ${
+      className={`cmj-msg-enter group flex gap-2 px-1.5 sm:px-3 transition-colors rounded-xl ${
         isOwn ? 'justify-end' : 'justify-start'
       } ${showSenderHeader ? 'mt-3.5' : 'mt-0.5'} ${
         highlighted ? 'bg-amber-100/70 dark:bg-amber-900/25 py-1' : ''
@@ -506,7 +506,7 @@ export function MessageBubble({
               title="Más opciones (responder, reaccionar, destacar, eliminar)"
               className={`min-h-[32px] min-w-[32px] rounded-lg flex items-center justify-center transition-colors cursor-pointer sm:opacity-60 sm:group-hover:opacity-100 ${
                 actionsPinnedOpen
-                  ? 'bg-emerald-700 text-white opacity-100'
+                  ? 'bg-[var(--cmj-accent)] text-[var(--cmj-accent-contrast)] opacity-100'
                   : 'text-[var(--cmj-text-muted)] hover:bg-[var(--cmj-surface-muted)]'
               }`}
             >
@@ -524,11 +524,11 @@ export function MessageBubble({
               ? 'bg-transparent shadow-none px-1 py-0.5'
               : isOwn
               ? message.clientStatus === 'failed'
-                ? 'bg-emerald-800/90 border border-rose-400 text-white shadow-xs'
+                ? 'bg-gradient-to-br from-[var(--cmj-accent)] to-[var(--cmj-accent-strong)] border-2 border-rose-400 text-[var(--cmj-accent-contrast)] shadow-sm'
                 : message.clientStatus === 'queued'
-                ? 'bg-emerald-800/85 border border-amber-300/75 text-white shadow-xs'
-                : 'bg-gradient-to-br from-emerald-700 to-teal-700 text-white shadow-xs'
-              : 'bg-[var(--cmj-surface)] border border-[var(--cmj-border)] text-[var(--cmj-text)] shadow-2xs'
+                ? 'bg-gradient-to-br from-[var(--cmj-accent)] to-[var(--cmj-accent-strong)] border-2 border-amber-300/80 text-[var(--cmj-accent-contrast)] shadow-sm'
+                : 'bg-gradient-to-br from-[var(--cmj-accent)] to-[var(--cmj-accent-strong)] text-[var(--cmj-accent-contrast)] shadow-sm'
+              : 'bg-[var(--cmj-surface)] border border-[var(--cmj-border)] text-[var(--cmj-text)] shadow-xs'
           }`}
         >
           {/* Identidad completa */}
@@ -549,13 +549,13 @@ export function MessageBubble({
                 onClick={() => onViewProfile(message.senderUid)}
                 title={`Ver perfil completo de ${message.senderName}`}
                 className={`group/sender flex items-center gap-1.5 text-[11px] mb-1.5 text-left cursor-pointer hover:underline ${
-                  isOwn && !emojiOnly ? 'text-emerald-100' : ''
+                  isOwn && !emojiOnly ? 'text-[var(--cmj-accent-contrast)]' : ''
                 }`}
               >
                 <span
                   className={`font-bold inline-flex items-center gap-1 ${
                     isOwn && !emojiOnly
-                      ? 'text-white'
+                      ? 'text-[var(--cmj-accent-contrast)]'
                       : senderColorClass(message.senderUid)
                   }`}
                 >
@@ -564,13 +564,19 @@ export function MessageBubble({
                 </span>
                 <span
                   aria-hidden="true"
-                  className={isOwn && !emojiOnly ? 'text-emerald-200' : 'text-[var(--cmj-text-muted)]'}
+                  className={
+                    isOwn && !emojiOnly
+                      ? 'text-[var(--cmj-accent-contrast)] opacity-70'
+                      : 'text-[var(--cmj-text-muted)]'
+                  }
                 >
                   ·
                 </span>
                 <span
                   className={`truncate ${
-                    isOwn && !emojiOnly ? 'text-emerald-100' : 'text-[var(--cmj-text-muted)]'
+                    isOwn && !emojiOnly
+                      ? 'text-[var(--cmj-accent-contrast)] opacity-85'
+                      : 'text-[var(--cmj-text-muted)]'
                   }`}
                 >
                   {message.senderRoleLabel}
@@ -583,7 +589,7 @@ export function MessageBubble({
           {!isDeleted && message.forwardedFrom && (
             <div
               className={`flex items-center gap-1 text-[11px] italic mb-1.5 ${
-                isOwn ? 'text-emerald-100' : 'text-[var(--cmj-text-muted)]'
+                isOwn ? 'text-[var(--cmj-accent-contrast)] opacity-85' : 'text-[var(--cmj-text-muted)]'
               }`}
             >
               <Forward className="h-3 w-3 shrink-0" />
@@ -600,14 +606,14 @@ export function MessageBubble({
               onClick={() => onJumpToMessage(message.replyTo!.id)}
               className={`w-full flex items-stretch gap-2 text-left rounded-xl px-2.5 py-1.5 mb-2 text-xs cursor-pointer transition-colors ${
                 isOwn
-                  ? 'bg-black/15 hover:bg-black/25 text-white'
+                  ? 'bg-[var(--cmj-accent-contrast)]/12 hover:bg-[var(--cmj-accent-contrast)]/20 text-[var(--cmj-accent-contrast)]'
                   : 'bg-[var(--cmj-surface-muted)] hover:bg-slate-200/80 dark:hover:bg-slate-800 text-[var(--cmj-text)]'
               }`}
             >
               <span
                 aria-hidden="true"
                 className={`w-0.5 rounded-full shrink-0 ${
-                  isOwn ? 'bg-white/75' : 'bg-emerald-600'
+                  isOwn ? 'bg-[var(--cmj-accent-contrast)]/75' : 'bg-[var(--cmj-accent)]'
                 }`}
               />
               <div className="min-w-0 flex-1">
@@ -621,15 +627,15 @@ export function MessageBubble({
             <p className="text-xs">Mensaje eliminado</p>
           ) : isViewOnce ? (
             isOwn ? (
-              <div className="flex items-center gap-2.5 rounded-xl bg-black/15 px-3 py-2 text-xs">
-                <span className="h-7 w-7 rounded-full border-2 border-dashed border-amber-300 text-amber-200 flex items-center justify-center font-extrabold text-xs shrink-0">
+              <div className="flex items-center gap-2.5 rounded-xl bg-[var(--cmj-accent-contrast)]/12 border border-[var(--cmj-accent-contrast)]/20 px-3 py-2 text-xs">
+                <span className="h-7 w-7 rounded-full border-2 border-dashed border-[var(--cmj-accent-contrast)]/75 text-[var(--cmj-accent-contrast)] flex items-center justify-center font-extrabold text-xs shrink-0">
                   1
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="font-bold text-white leading-tight">
+                  <p className="font-bold text-[var(--cmj-accent-contrast)] leading-tight">
                     {describeViewOnceContent(message)} · Ver una vez
                   </p>
-                  <p className="text-[11px] text-emerald-100/90">
+                  <p className="text-[11px] text-[var(--cmj-accent-contrast)] opacity-85">
                     {message.viewOnceOpenedCount && message.viewOnceOpenedCount > 0
                       ? `Abierto (${message.viewOnceOpenedCount})`
                       : 'Pendiente de abrir'}
@@ -676,7 +682,7 @@ export function MessageBubble({
                   <div className="flex items-start gap-2">
                     <BarChart3
                       className={`h-4 w-4 shrink-0 mt-0.5 ${
-                        isOwn ? 'text-emerald-200' : 'text-emerald-700 dark:text-emerald-400'
+                        isOwn ? 'text-[var(--cmj-accent-contrast)] opacity-90' : 'text-[var(--cmj-accent)]'
                       }`}
                     />
                     <div>
@@ -685,7 +691,7 @@ export function MessageBubble({
                       </p>
                       <p
                         className={`text-[10px] ${
-                          isOwn ? 'text-emerald-100' : 'text-[var(--cmj-text-muted)]'
+                          isOwn ? 'text-[var(--cmj-accent-contrast)] opacity-85' : 'text-[var(--cmj-text-muted)]'
                         }`}
                       >
                         {message.pollData.allowMultiple
@@ -712,17 +718,17 @@ export function MessageBubble({
                           } ${
                             isOwn
                               ? voted
-                                ? 'border-white bg-white/25 text-white'
-                                : 'border-white/25 bg-black/15 hover:bg-black/25 text-white'
+                                ? 'border-[var(--cmj-accent-contrast)] bg-[var(--cmj-accent-contrast)]/20 text-[var(--cmj-accent-contrast)]'
+                                : 'border-[var(--cmj-accent-contrast)]/25 bg-[var(--cmj-accent-contrast)]/10 hover:bg-[var(--cmj-accent-contrast)]/18 text-[var(--cmj-accent-contrast)]'
                               : voted
-                              ? 'border-emerald-600 bg-emerald-50/70 dark:bg-emerald-950/35 text-[var(--cmj-text)]'
+                              ? 'border-[var(--cmj-accent)] bg-emerald-50/70 dark:bg-emerald-950/35 text-[var(--cmj-text)]'
                               : 'border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] hover:bg-slate-200/70 dark:hover:bg-slate-800 text-[var(--cmj-text)]'
                           }`}
                         >
                           <div
                             className={`absolute inset-y-0 left-0 transition-all duration-300 ${
                               isOwn
-                                ? 'bg-white/20'
+                                ? 'bg-[var(--cmj-accent-contrast)]/18'
                                 : 'bg-emerald-500/15 dark:bg-emerald-500/20'
                             }`}
                             style={{ width: `${pct}%` }}
@@ -733,10 +739,10 @@ export function MessageBubble({
                                 className={`h-4 w-4 rounded-full border flex items-center justify-center shrink-0 ${
                                   voted
                                     ? isOwn
-                                      ? 'border-white bg-white text-emerald-800'
-                                      : 'border-emerald-700 bg-emerald-700 text-white'
+                                      ? 'border-[var(--cmj-accent-contrast)] bg-[var(--cmj-accent-contrast)] text-[var(--cmj-accent)]'
+                                      : 'border-[var(--cmj-accent)] bg-[var(--cmj-accent)] text-[var(--cmj-accent-contrast)]'
                                     : isOwn
-                                    ? 'border-white/60'
+                                    ? 'border-[var(--cmj-accent-contrast)]/60'
                                     : 'border-slate-400'
                                 }`}
                               >
@@ -755,7 +761,7 @@ export function MessageBubble({
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
                     <p
                       className={`text-[10px] font-mono-num ${
-                        isOwn ? 'text-emerald-100' : 'text-[var(--cmj-text-muted)]'
+                        isOwn ? 'text-[var(--cmj-accent-contrast)] opacity-85' : 'text-[var(--cmj-text-muted)]'
                       }`}
                     >
                       {pollTotalVotes}{' '}
@@ -775,7 +781,7 @@ export function MessageBubble({
                         onClick={() => void onClosePoll(message.id)}
                         className={`text-[10px] font-bold underline cursor-pointer ${
                           isOwn
-                            ? 'text-white/90 hover:text-white'
+                            ? 'text-[var(--cmj-accent-contrast)]'
                             : 'text-rose-600 dark:text-rose-400 hover:text-rose-700'
                         }`}
                       >
@@ -791,7 +797,7 @@ export function MessageBubble({
                 <div
                   className={`rounded-xl border p-3 space-y-2 min-w-[220px] ${
                     isOwn
-                      ? 'border-white/25 bg-black/15 text-white'
+                      ? 'border-[var(--cmj-accent-contrast)]/25 bg-[var(--cmj-accent-contrast)]/12 text-[var(--cmj-accent-contrast)]'
                       : 'border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] text-[var(--cmj-text)]'
                   }`}
                 >
@@ -799,8 +805,8 @@ export function MessageBubble({
                     <div
                       className={`h-9 w-9 rounded-xl flex items-center justify-center shrink-0 ${
                         isOwn
-                          ? 'bg-white text-emerald-800'
-                          : 'bg-emerald-700 text-white'
+                          ? 'bg-[var(--cmj-accent-contrast)] text-[var(--cmj-accent)]'
+                          : 'bg-[var(--cmj-accent)] text-[var(--cmj-accent-contrast)]'
                       }`}
                     >
                       <MapPin className="h-4 w-4" />
@@ -829,8 +835,8 @@ export function MessageBubble({
                     rel="noopener noreferrer"
                     className={`w-full min-h-[34px] rounded-lg px-3 py-1.5 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
                       isOwn
-                        ? 'bg-white/20 hover:bg-white/30 text-white'
-                        : 'bg-[var(--cmj-surface)] hover:bg-slate-200 dark:hover:bg-slate-700 border border-[var(--cmj-border)] text-emerald-700 dark:text-emerald-400'
+                        ? 'bg-[var(--cmj-accent-contrast)]/18 hover:bg-[var(--cmj-accent-contrast)]/28 text-[var(--cmj-accent-contrast)]'
+                        : 'bg-[var(--cmj-surface)] hover:bg-slate-200 dark:hover:bg-slate-700 border border-[var(--cmj-border)] text-[var(--cmj-accent)]'
                     }`}
                   >
                     <ExternalLink className="h-3.5 w-3.5" />
@@ -844,7 +850,7 @@ export function MessageBubble({
                 <div
                   className={`rounded-xl border p-3 space-y-2.5 min-w-[230px] ${
                     isOwn
-                      ? 'border-white/25 bg-black/15 text-white'
+                      ? 'border-[var(--cmj-accent-contrast)]/25 bg-[var(--cmj-accent-contrast)]/12 text-[var(--cmj-accent-contrast)]'
                       : 'border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] text-[var(--cmj-text)]'
                   }`}
                 >
@@ -872,7 +878,7 @@ export function MessageBubble({
                       onClick={() => onViewProfile(message.contactData!.councilorUid)}
                       className={`flex-1 min-h-[32px] rounded-lg px-2.5 text-[11px] font-bold cursor-pointer ${
                         isOwn
-                          ? 'bg-white/20 hover:bg-white/30 text-white'
+                          ? 'bg-[var(--cmj-accent-contrast)]/18 hover:bg-[var(--cmj-accent-contrast)]/28 text-[var(--cmj-accent-contrast)]'
                           : 'bg-[var(--cmj-surface)] border border-[var(--cmj-border)] hover:bg-slate-200 dark:hover:bg-slate-700'
                       }`}
                     >
@@ -884,8 +890,8 @@ export function MessageBubble({
                         onClick={() => onOpenDirectChat(message.contactData!.councilorUid)}
                         className={`flex-1 min-h-[32px] rounded-lg px-2.5 text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer ${
                           isOwn
-                            ? 'bg-white text-emerald-800 hover:bg-emerald-50'
-                            : 'bg-emerald-700 text-white hover:bg-emerald-800'
+                            ? 'bg-[var(--cmj-accent-contrast)] text-[var(--cmj-accent)] hover:opacity-90'
+                            : 'bg-[var(--cmj-accent)] text-[var(--cmj-accent-contrast)] hover:bg-[var(--cmj-accent-strong)]'
                         }`}
                       >
                         <MessageSquare className="h-3 w-3" />
@@ -912,7 +918,7 @@ export function MessageBubble({
                   <div
                     className={`rounded-xl border p-3.5 space-y-2.5 min-w-[250px] sm:min-w-[290px] ${
                       isOwn
-                        ? 'border-white/25 bg-black/15 text-white'
+                        ? 'border-[var(--cmj-accent-contrast)]/25 bg-[var(--cmj-accent-contrast)]/12 text-[var(--cmj-accent-contrast)]'
                         : 'border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] text-[var(--cmj-text)]'
                     }`}
                   >
@@ -920,7 +926,7 @@ export function MessageBubble({
                       <div className="min-w-0 space-y-1">
                         <p
                           className={`text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5 ${
-                            isOwn ? 'text-emerald-200' : 'text-emerald-700 dark:text-emerald-400'
+                            isOwn ? 'text-[var(--cmj-accent-contrast)] opacity-90' : 'text-[var(--cmj-accent)]'
                           }`}
                         >
                           <Calendar className="h-3.5 w-3.5 shrink-0" />
@@ -932,7 +938,7 @@ export function MessageBubble({
 
                     <div
                       className={`text-xs space-y-1 ${
-                        isOwn ? 'text-emerald-100' : 'text-[var(--cmj-text-muted)]'
+                        isOwn ? 'text-[var(--cmj-accent-contrast)] opacity-90' : 'text-[var(--cmj-text-muted)]'
                       }`}
                     >
                       <p className="inline-flex items-center gap-1.5 font-mono-num">
@@ -956,7 +962,7 @@ export function MessageBubble({
                     <div
                       className={`text-[11px] pt-1 border-t ${
                         isOwn
-                          ? 'border-white/15 text-emerald-100'
+                          ? 'border-[var(--cmj-accent-contrast)]/20 text-[var(--cmj-accent-contrast)] opacity-90'
                           : 'border-[var(--cmj-border)] text-[var(--cmj-text-muted)]'
                       }`}
                     >
@@ -989,10 +995,10 @@ export function MessageBubble({
                               className={`min-h-[36px] rounded-lg px-2 py-1 text-[11px] font-bold transition-colors cursor-pointer ${
                                 selected
                                   ? isOwn
-                                    ? 'bg-white text-emerald-800 shadow-xs'
-                                    : 'bg-emerald-700 text-white shadow-xs'
+                                    ? 'bg-[var(--cmj-accent-contrast)] text-[var(--cmj-accent)] shadow-xs'
+                                    : 'bg-[var(--cmj-accent)] text-[var(--cmj-accent-contrast)] shadow-xs'
                                   : isOwn
-                                  ? 'bg-white/15 hover:bg-white/25 text-white'
+                                  ? 'bg-[var(--cmj-accent-contrast)]/14 hover:bg-[var(--cmj-accent-contrast)]/24 text-[var(--cmj-accent-contrast)]'
                                   : 'bg-[var(--cmj-surface)] border border-[var(--cmj-border)] hover:bg-slate-200/70 dark:hover:bg-slate-800 text-[var(--cmj-text)]'
                               }`}
                             >
@@ -1018,8 +1024,8 @@ export function MessageBubble({
                       }
                       className={`w-full min-h-[36px] rounded-lg px-3 py-1.5 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                         isOwn
-                          ? 'bg-white/20 hover:bg-white/30 text-white'
-                          : 'bg-[var(--cmj-surface)] hover:bg-slate-200/70 dark:hover:bg-slate-700 border border-[var(--cmj-border)] text-emerald-700 dark:text-emerald-400'
+                          ? 'bg-[var(--cmj-accent-contrast)]/18 hover:bg-[var(--cmj-accent-contrast)]/28 text-[var(--cmj-accent-contrast)]'
+                          : 'bg-[var(--cmj-surface)] hover:bg-slate-200/70 dark:hover:bg-slate-700 border border-[var(--cmj-border)] text-[var(--cmj-accent)]'
                       }`}
                     >
                       <CalendarPlus className="h-3.5 w-3.5" />
@@ -1087,7 +1093,7 @@ export function MessageBubble({
                   rel="noopener noreferrer"
                   className={`block rounded-xl border overflow-hidden transition-colors ${
                     isOwn
-                      ? 'border-white/25 bg-black/15 hover:bg-black/25 text-white'
+                      ? 'border-[var(--cmj-accent-contrast)]/25 bg-[var(--cmj-accent-contrast)]/12 hover:bg-[var(--cmj-accent-contrast)]/18 text-[var(--cmj-accent-contrast)]'
                       : 'border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] hover:bg-slate-200/70 dark:hover:bg-slate-800 text-[var(--cmj-text)]'
                   }`}
                 >
@@ -1125,7 +1131,7 @@ export function MessageBubble({
               emojiOnly
                 ? 'text-[var(--cmj-text-muted)]'
                 : isOwn && !isDeleted
-                ? 'text-emerald-100'
+                ? 'text-[var(--cmj-accent-contrast)] opacity-85'
                 : 'text-[var(--cmj-text-muted)]'
             }`}
           >

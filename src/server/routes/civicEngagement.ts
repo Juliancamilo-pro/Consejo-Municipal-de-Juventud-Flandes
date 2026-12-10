@@ -627,18 +627,33 @@ export function registerCivicEngagementRoutes(app: express.Express) {
 
       const response = await ai.models.generateContent({
         model: 'gemini-4-hydrogen',
-        contents: `Pregunta ciudadana sobre el CMJ Flandes: "${question}"
+        contents: `Consulta ciudadana recibida: "${question}"
 
-Oportunidades activas actuales:
+Oportunidades vigentes:
 ${oppsSummary || '- Consulta permanente en Cartelera de Oportunidades'}
 
-Comisiones del CMJ Flandes:
+Comisiones oficiales del CMJ Flandes:
 ${commsSummary}
 
-Responde en español de Colombia en máximo 4 frases claras, cercanas y útiles para un joven de Flandes, Tolima. Nunca inventes presupuestos ni números de teléfono privados. Indica en qué sección del portal puede actuar (¿Qué es el CMJ?, Participación Juvenil, Oportunidades y Servicio Social, Actas y Transparencia, o Consejeros).`,
+Secciones del portal que puedes recomendar:
+- ¿Qué es el CMJ? (Leyes 1622/1885 y competencias)
+- Consejeros (directorio y Carnet QR)
+- Las 5 Comisiones
+- Participación Juvenil (Banco de Ideas, Presupuesto Participativo de 100 pts y Colectivos)
+- Oportunidades y Servicio Social (becas, SENA, empleo y constancia de horas)
+- Resultados y Votaciones (asistencia y gestión)
+- Noticias y Eventos / Galería
+- Actas y Transparencia (actas SHA-256 y verificador de certificados)
+- Convocatorias / Calendario Público (.ics)
+- Buzón y Contacto (PQRS y Canal Ciudadano)
+
+Instrucciones de formato:
+- Responde en español de Colombia en 2 a 4 viñetas breves (usa "• " al inicio) o un párrafo conciso con **negritas** clave.
+- Nunca inventes cifras presupuestales, teléfonos privados ni fechas no listadas arriba.
+- Si la pregunta es totalmente ajena a Flandes, juventud o participación ciudadana, redirige amablemente hacia lo que sí puedes orientar en el portal CMJ Flandes.`,
         config: {
           systemInstruction:
-            'Eres Flandes Joven, el asistente cívico oficial del Consejo Municipal de Juventudes (CMJ) de Flandes, Tolima, Colombia. Explicas con claridad la Ley 1622 de 2013 y Ley 1885 de 2018, cómo participar en el portal y qué trámites existen sin inventar datos.',
+            'Eres Flandes Joven, el asistente cívico oficial del Consejo Municipal de Juventudes (CMJ) de Flandes, Tolima, Colombia. Orientas con cercanía, rigor jurídico (Leyes 1622 de 2013 y 1885 de 2018) y precisión sobre todas las secciones del portal sin inventar información.',
         },
       });
 

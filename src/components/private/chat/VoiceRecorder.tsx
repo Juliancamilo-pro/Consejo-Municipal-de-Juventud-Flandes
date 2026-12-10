@@ -192,7 +192,7 @@ export function VoiceRecorder({
         disabled={!recordingReady}
         onClick={handleSend}
         aria-label="Enviar nota de voz"
-        className="min-h-[40px] px-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0 whitespace-nowrap"
+        className="min-h-[40px] px-3.5 rounded-xl bg-[var(--cmj-accent)] hover:bg-[var(--cmj-accent-strong)] text-[var(--cmj-accent-contrast)] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0 whitespace-nowrap"
       >
         <Send className="h-3.5 w-3.5" />
         Enviar
@@ -278,7 +278,7 @@ export function VoicePlayer({
     <div
       className={`flex items-center gap-2.5 rounded-xl px-2.5 py-2 min-w-[235px] max-w-[315px] ${
         isOwn
-          ? 'bg-white/15 text-white'
+          ? 'bg-[var(--cmj-accent-contrast)]/12 text-[var(--cmj-accent-contrast)] border border-[var(--cmj-accent-contrast)]/20'
           : 'bg-[var(--cmj-surface-muted)] text-[var(--cmj-text)] border border-[var(--cmj-border)]'
       }`}
     >
@@ -306,8 +306,8 @@ export function VoicePlayer({
         aria-label={playing ? 'Pausar audio' : 'Reproducir audio'}
         className={`h-9 w-9 rounded-full flex items-center justify-center shrink-0 cursor-pointer transition-colors disabled:opacity-50 ${
           isOwn
-            ? 'bg-white text-emerald-800 hover:bg-emerald-50'
-            : 'bg-emerald-700 text-white hover:bg-emerald-800'
+            ? 'bg-[var(--cmj-accent-contrast)] text-[var(--cmj-accent)] hover:opacity-90'
+            : 'bg-[var(--cmj-accent)] text-[var(--cmj-accent-contrast)] hover:bg-[var(--cmj-accent-strong)]'
         }`}
       >
         {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4 ml-0.5" />}
@@ -347,10 +347,10 @@ export function VoicePlayer({
                 className={`flex-1 rounded-full transition-colors ${
                   passed
                     ? isOwn
-                      ? 'bg-white'
-                      : 'bg-emerald-600 dark:bg-emerald-400'
+                      ? 'bg-[var(--cmj-accent-contrast)]'
+                      : 'bg-[var(--cmj-accent)]'
                     : isOwn
-                    ? 'bg-white/35'
+                    ? 'bg-[var(--cmj-accent-contrast)]/35'
                     : 'bg-slate-300 dark:bg-slate-600'
                 }`}
                 style={{ height: `${Math.round(ratio * 24)}px` }}
@@ -370,7 +370,9 @@ export function VoicePlayer({
             type="button"
             onClick={() => setRateIdx((i) => (i + 1) % RATES.length)}
             className={`px-1.5 py-0.5 rounded font-bold cursor-pointer ${
-              isOwn ? 'bg-white/20 hover:bg-white/30' : 'bg-slate-200 dark:bg-slate-800 hover:bg-slate-300'
+              isOwn
+                ? 'bg-[var(--cmj-accent-contrast)]/18 hover:bg-[var(--cmj-accent-contrast)]/28'
+                : 'bg-slate-200 dark:bg-slate-800 hover:bg-slate-300'
             }`}
             title="Velocidad de reproducción"
           >

@@ -221,55 +221,225 @@ export function formatTimeRemainingSpanish(deadlineIso: string): {
   return { label: `Cierra ${deadlineIso.slice(0, 10)}`, expired: false };
 }
 
+// ============================================================================
+// EDITAR AQUÍ: BASE DE CONOCIMIENTO OFFLINE Y SUGERENCIAS DEL ASISTENTE
+// ============================================================================
+// - Agrega o edita grupos en ASSISTANT_SUGGESTION_GROUPS para cambiar los chips.
+// - Agrega reglas en OFFLINE_FAQ_RULES para responder sin conexión o sin Gemini.
+// ============================================================================
+
+export interface AssistantSuggestionGroup {
+  id: string;
+  label: string;
+  questions: string[];
+}
+
+export const ASSISTANT_SUGGESTION_GROUPS: AssistantSuggestionGroup[] = [
+  {
+    id: 'participacion',
+    label: 'Participación',
+    questions: [
+      '¿Qué hace y qué NO hace el CMJ?',
+      '¿Cómo propongo una idea para mi barrio?',
+      '¿Cómo funciona el presupuesto de 100 puntos?',
+    ],
+  },
+  {
+    id: 'oportunidades',
+    label: 'Oportunidades',
+    questions: [
+      '¿Hay becas o cursos SENA vigentes?',
+      '¿Cómo certifico horas de servicio social?',
+      '¿Dónde registro mi colectivo juvenil?',
+    ],
+  },
+  {
+    id: 'transparencia',
+    label: 'Transparencia',
+    questions: [
+      '¿Cómo consulto actas y verifico certificados?',
+      '¿Dónde veo votaciones y asistencia del CMJ?',
+      '¿Qué convocatorias y calendario hay activos?',
+    ],
+  },
+  {
+    id: 'directorio',
+    label: 'Directorio',
+    questions: [
+      '¿Cómo contacto a un consejero o radico PQRS?',
+      '¿Cuáles son las 5 comisiones del CMJ?',
+      '¿Dónde veo noticias y galería de eventos?',
+    ],
+  },
+];
+
 interface OfflineFaqRule {
   keywords: string[];
   answer: string;
   suggestedSection: PublicSection;
   suggestedLabel: string;
+  secondaryRoute?: { section: PublicSection; label: string };
 }
 
 const OFFLINE_FAQ_RULES: OfflineFaqRule[] = [
   {
-    keywords: ['que es', 'qué es', 'ley 1622', 'ley 1885', 'funciones', 'hace el cmj', 'para que sirve'],
+    keywords: [
+      'que es',
+      'qué es',
+      'ley 1622',
+      'ley 1885',
+      'funciones',
+      'hace el cmj',
+      'no hace',
+      'para que sirve',
+      'edad',
+    ],
     answer:
-      'El Consejo Municipal de Juventudes (CMJ) de Flandes es el mecanismo autónomo de participación, concertación, vigilancia y control de la gestión pública juvenil creado por las Leyes 1622 de 2013 y 1885 de 2018. Dialoga con la Alcaldía y el Concejo Municipal, construye agenda juvenil y vigila programas para jóvenes entre 14 y 28 años, aunque NO maneja presupuesto directo ni nombra funcionarios.',
+      'El **CMJ de Flandes** es el espacio autónomo de participación juvenil (14 a 28 años) creado por las **Leyes 1622 de 2013 y 1885 de 2018**:\n• **Sí hace**: dialoga e incide ante la Alcaldía y el Concejo, formula agenda juvenil y vigila programas públicos.\n• **No hace**: no ejecuta presupuesto municipal ni nombra funcionarios.',
     suggestedSection: 'quienes_somos',
     suggestedLabel: 'Ir a ¿Qué es el CMJ?',
+    secondaryRoute: { section: 'comisiones', label: 'Ver las 5 Comisiones' },
   },
   {
-    keywords: ['idea', 'proponer', 'propuesta', 'proyecto', 'bache', 'parque', 'barrio', 'vereda'],
+    keywords: [
+      'idea',
+      'proponer',
+      'propuesta',
+      'proyecto',
+      'barrio',
+      'vereda',
+      'participar',
+      'colectivo',
+      'club',
+      'organizacion',
+    ],
     answer:
-      'Puedes participar directamente en el Banco de Ideas Juveniles proponiendo iniciativas para tu barrio o vereda, o inscribiendo a tu club en el Directorio de Colectivos Juveniles. Incluso sin internet, tus aportes quedan guardados en cola y se envían solos al reconectarte.',
+      'En **Participación Juvenil** puedes actuar de inmediato:\n• Publica propuestas para tu barrio o vereda en el **Banco de Ideas Juveniles** y vota +1 por las existentes.\n• Inscribe a tu grupo en el **Directorio de Colectivos Juveniles**.\n• Incluso sin internet, tus envíos se guardan en cola y se sincronizan al volver tu conexión.',
     suggestedSection: 'participacion',
     suggestedLabel: 'Ir a Participación Juvenil',
   },
   {
-    keywords: ['presupuesto', 'prioridad', 'puntos', 'votar presupuesto'],
+    keywords: ['presupuesto', 'prioridad', '100 puntos', 'votar presupuesto', 'inversion'],
     answer:
-      'En el módulo de Presupuesto Participativo Juvenil puedes repartir exactamente 100 puntos entre Educación, Empleo, Deporte, Cultura, Salud Mental y Ambiente. Los resultados se promedian en tiempo real para orientar las propuestas del CMJ ante la Alcaldía de Flandes.',
+      'El ejercicio de **Presupuesto Participativo Juvenil** funciona así:\n• Reparte exactamente **100 puntos** entre Educación, Empleo, Deporte, Cultura, Salud Mental y Ambiente.\n• El promedio ciudadano en tiempo real orienta las prioridades que el CMJ presenta ante la Alcaldía de Flandes.',
     suggestedSection: 'participacion',
     suggestedLabel: 'Repartir mis 100 puntos',
   },
   {
-    keywords: ['beca', 'sena', 'empleo', 'trabajo', 'oportunidad', 'convocatoria', 'curso', 'voluntariado', 'servicio social', 'horas'],
+    keywords: [
+      'beca',
+      'sena',
+      'empleo',
+      'trabajo',
+      'oportunidad',
+      'curso',
+      'voluntariado',
+      'servicio social',
+      'horas',
+      'emprendimiento',
+    ],
     answer:
-      'En la Cartelera de Oportunidades publicamos becas, vacantes juveniles, cursos SENA y capital semilla con filtro por categoría. Debajo encuentras el registro de Voluntariado y Servicio Social del CMJ para sumar y certificar horas sociales con código verificable.',
+      'En **Oportunidades y Servicio Social** encuentras:\n• **Cartelera vigente**: becas, formación SENA, vacantes juveniles y convocatorias de emprendimiento con fecha límite.\n• **Servicio Social y Voluntariado**: regístrate, acumula horas con el CMJ y consulta tu constancia verificable por código (`CMJ-VOL-AAAA-XXXXXX`).',
     suggestedSection: 'oportunidades',
     suggestedLabel: 'Ver Oportunidades y Servicio Social',
   },
   {
-    keywords: ['acta', 'actas', 'sesion', 'sesiones', 'verificar', 'sha', 'certificado', 'voto', 'votacion'],
+    keywords: [
+      'acta',
+      'actas',
+      'sha',
+      'documento',
+      'certificado',
+      'verificar',
+      'archivo',
+      'plan de trabajo',
+    ],
     answer:
-      'Todas las actas autorizadas se publican en la sección Actas y Transparencia con código de integridad SHA-256 y firmas institucionales verificables. También puedes verificar certificados por código o consultar resultados de votaciones y elecciones de Mesa Directiva.',
+      'Puedes auditar los documentos oficiales del CMJ aquí:\n• **Actas y Transparencia**: descarga actas aprobadas con código SHA-256 y firmas digitales de Mesa Directiva.\n• **Verificador de Certificados**: valida al instante constancias oficiales y actas públicas emitidas por el Consejo.',
     suggestedSection: 'documentos',
-    suggestedLabel: 'Ver Actas y Verificador',
+    suggestedLabel: 'Ir a Actas y Verificador',
+    secondaryRoute: { section: 'transparencia', label: 'Ver Resultados y Votaciones' },
   },
   {
-    keywords: ['consejero', 'consejeros', 'colectivo', 'club', 'organizacion', 'contacto', 'radicado', 'pqrs'],
+    keywords: [
+      'votacion',
+      'votaciones',
+      'asistencia',
+      'resultados',
+      'transparencia',
+      'escrutinio',
+      'gestion',
+      'tablero',
+    ],
     answer:
-      'En el directorio de Consejeros puedes abrir la ficha de cada representante, ver sus logros, metas, asistencias y descargar su Carnet Digital verificable con QR. Además puedes registrar tu colectivo juvenil en el directorio o enviar un radicado por el Canal Ciudadano.',
+      'En **Resultados y Votaciones** se publica la rendición de cuentas en vivo:\n• Porcentajes reales de asistencia por consejero y sesiones plenarias.\n• Resultados de votaciones cerradas y avances del Plan de Trabajo juvenil.',
+    suggestedSection: 'transparencia',
+    suggestedLabel: 'Ver Resultados y Votaciones',
+    secondaryRoute: { section: 'documentos', label: 'Consultar Actas' },
+  },
+  {
+    keywords: ['consejero', 'consejeros', 'mesa directiva', 'presidente', 'carnet', 'qr', 'quienes son'],
+    answer:
+      'El directorio de **Consejeros CMJ** te permite conocer a cada integrante:\n• Consulta su curul, sector o lista, comisión asignada, logros, metas y porcentaje de asistencia.\n• Descarga el **Carnet Digital con QR verificable** de cada representante vigente.',
     suggestedSection: 'consejeros',
     suggestedLabel: 'Ver Consejeros CMJ',
+  },
+  {
+    keywords: ['comision', 'comisiones', 'mesa tecnica', 'ejes'],
+    answer:
+      'El CMJ Flandes trabaja mediante **5 Comisiones temáticas** que articulan educación, deporte, cultura, emprendimiento, salud mental y territorio.\n• Abre cualquier comisión para revisar sus objetivos estratégicos, integrantes y metas activas.',
+    suggestedSection: 'comisiones',
+    suggestedLabel: 'Explorar las 5 Comisiones',
+  },
+  {
+    keywords: ['convocatoria', 'encuesta', 'encuestas', 'sondeo'],
+    answer:
+      'En **Convocatorias** puedes responder consultas juveniles vigentes y conocer las invitaciones abiertas del Consejo Municipal de Juventudes.',
+    suggestedSection: 'convocatorias',
+    suggestedLabel: 'Ir a Convocatorias',
+  },
+  {
+    keywords: ['calendario', 'fecha', 'agenda', 'reunion', 'sesion', 'cuando', 'ics'],
+    answer:
+      'El **Calendario Público** reúne las sesiones plenarias, eventos comunitarios y fechas clave del CMJ.\n• Puedes descargar cualquier evento en formato **.ics** para guardarlo en tu celular o computador.',
+    suggestedSection: 'calendario',
+    suggestedLabel: 'Abrir Calendario Público',
+  },
+  {
+    keywords: ['noticia', 'noticias', 'evento', 'eventos', 'galeria', 'fotos', 'videos', 'audios'],
+    answer:
+      'Mantente al día con la actividad juvenil en Flandes:\n• **Noticias y Eventos**: crónicas oficiales, comunicados e historias breves.\n• **Galería**: registro fotográfico, audiovisual y de audio de jornadas en barrios y veredas.',
+    suggestedSection: 'noticias',
+    suggestedLabel: 'Ver Noticias y Eventos',
+    secondaryRoute: { section: 'galeria', label: 'Abrir Galería' },
+  },
+  {
+    keywords: ['contacto', 'buzon', 'pqrs', 'radicado', 'queja', 'reclamo', 'denuncia', 'canal ciudadano', 'solicitud'],
+    answer:
+      '¿Necesitas radicar una solicitud formal o escribir a un consejero?\n• Usa el **Buzón y Contacto (Canal Ciudadano)** para enviar tu PQRS con seguimiento por número de radicado único y adjuntos protegidos.\n• También puedes ingresar a **Mi Canal Ciudadano** para consultar tus casos.',
+    suggestedSection: 'contacto',
+    suggestedLabel: 'Ir a Buzón y Contacto',
+  },
+  {
+    keywords: [
+      'receta',
+      'chiste',
+      'horoscopo',
+      'futbol',
+      'messi',
+      'cripto',
+      'bitcoin',
+      'tarea',
+      'matematicas',
+      'clima',
+      'novela',
+      'musica',
+    ],
+    answer:
+      'Mi especialidad es acompañarte exclusivamente en temas del **CMJ de Flandes, Tolima**:\n• Cómo funciona el Consejo (Leyes 1622 y 1885), cómo proponer ideas, becas/SENA, servicio social, actas, votaciones y canal ciudadano.\n• Elige una ruta rápida abajo o pregúntame sobre tu participación juvenil.',
+    suggestedSection: 'inicio',
+    suggestedLabel: 'Ir al Inicio del Portal',
+    secondaryRoute: { section: 'participacion', label: 'Ir a Participación' },
   },
 ];
 
@@ -287,7 +457,7 @@ export function matchOfflineYouthAssistantFaq(question: string): YouthAssistantR
     for (const kw of rule.keywords) {
       const normKw = kw.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
       if (normalized.includes(normKw)) {
-        score += normKw.includes(' ') ? 2 : 1;
+        score += normKw.includes(' ') ? 2.5 : 1;
       }
     }
     if (score > bestScore) {
@@ -307,9 +477,49 @@ export function matchOfflineYouthAssistantFaq(question: string): YouthAssistantR
 
   return {
     answer:
-      'Soy Flandes Joven, la guía del Consejo Municipal de Juventudes de Flandes, Tolima. Pregúntame cómo proponer una idea juvenil, participar en el presupuesto participativo, consultar becas y horas de servicio social, o verificar actas y certificados del CMJ.',
+      'Soy **Flandes Joven**, tu guía del Consejo Municipal de Juventudes de Flandes, Tolima.\n• Pregúntame sobre funciones del CMJ, Banco de Ideas, Presupuesto Participativo (100 pts), becas/SENA, servicio social, actas SHA-256, consejeros o radicados PQRS.',
     source: 'offline_faq',
     suggestedSection: 'participacion',
     suggestedLabel: 'Explorar Participación Juvenil',
   };
 }
+
+export function detectSuggestedRoutesForQuestion(
+  question: string,
+  answer?: string
+): Array<{ section: PublicSection; label: string }> {
+  const combined = `${question || ''} ${answer || ''}`
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+  const scored: Array<{ rule: OfflineFaqRule; score: number }> = [];
+  for (const rule of OFFLINE_FAQ_RULES) {
+    let score = 0;
+    for (const kw of rule.keywords) {
+      const normKw = kw.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      if (combined.includes(normKw)) score += normKw.includes(' ') ? 2 : 1;
+    }
+    if (score > 0) scored.push({ rule, score });
+  }
+  scored.sort((a, b) => b.score - a.score);
+
+  const routes: Array<{ section: PublicSection; label: string }> = [];
+  const seen = new Set<PublicSection>();
+  for (const item of scored) {
+    if (!seen.has(item.rule.suggestedSection)) {
+      seen.add(item.rule.suggestedSection);
+      routes.push({
+        section: item.rule.suggestedSection,
+        label: item.rule.suggestedLabel,
+      });
+    }
+    if (item.rule.secondaryRoute && !seen.has(item.rule.secondaryRoute.section) && routes.length < 2) {
+      seen.add(item.rule.secondaryRoute.section);
+      routes.push(item.rule.secondaryRoute);
+    }
+    if (routes.length >= 2) break;
+  }
+  return routes;
+}
+

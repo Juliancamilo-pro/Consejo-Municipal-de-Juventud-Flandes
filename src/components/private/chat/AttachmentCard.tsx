@@ -100,7 +100,7 @@ export function AttachmentCard({
             aria-label={attachment.kind === 'voice' ? 'Eliminar nota de voz' : 'Eliminar audio'}
             className={`min-h-[36px] min-w-[36px] rounded-xl flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
               isOwn
-                ? 'bg-white/15 hover:bg-rose-500 text-white'
+                ? 'bg-[var(--cmj-accent-contrast)]/15 hover:bg-rose-500 text-[var(--cmj-accent-contrast)] hover:text-white'
                 : 'border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40'
             }`}
           >
@@ -119,13 +119,15 @@ export function AttachmentCard({
           onClick={() => onPreview?.(attachment)}
           className={`group flex-1 min-w-0 flex items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors cursor-pointer ${
             isOwn
-              ? 'bg-white/15 hover:bg-white/20 text-white'
+              ? 'bg-[var(--cmj-accent-contrast)]/12 hover:bg-[var(--cmj-accent-contrast)]/20 text-[var(--cmj-accent-contrast)] border border-[var(--cmj-accent-contrast)]/20'
               : 'bg-[var(--cmj-surface-muted)] hover:bg-slate-200/70 dark:hover:bg-slate-800 text-[var(--cmj-text)] border border-[var(--cmj-border)]'
           }`}
         >
           <div
             className={`h-10 w-10 rounded-xl flex items-center justify-center shrink-0 ${
-              isOwn ? 'bg-white text-emerald-800' : 'bg-emerald-700 text-white'
+              isOwn
+                ? 'bg-[var(--cmj-accent-contrast)] text-[var(--cmj-accent)]'
+                : 'bg-[var(--cmj-accent)] text-[var(--cmj-accent-contrast)]'
             }`}
           >
             <Play className="h-4 w-4 ml-0.5" />
@@ -148,7 +150,7 @@ export function AttachmentCard({
             aria-label="Eliminar video"
             className={`min-h-[36px] min-w-[36px] rounded-xl flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
               isOwn
-                ? 'bg-white/15 hover:bg-rose-500 text-white'
+                ? 'bg-[var(--cmj-accent-contrast)]/15 hover:bg-rose-500 text-[var(--cmj-accent-contrast)] hover:text-white'
                 : 'border border-[var(--cmj-border)] bg-[var(--cmj-surface-muted)] text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40'
             }`}
           >
@@ -174,7 +176,7 @@ export function AttachmentCard({
     <div
       className={`flex items-center gap-2.5 rounded-xl px-3 py-2 max-w-[320px] ${
         isOwn
-          ? 'bg-white/15 text-white'
+          ? 'bg-[var(--cmj-accent-contrast)]/12 text-[var(--cmj-accent-contrast)] border border-[var(--cmj-accent-contrast)]/20'
           : 'bg-[var(--cmj-surface-muted)] text-[var(--cmj-text)] border border-[var(--cmj-border)]'
       }`}
     >
@@ -199,7 +201,7 @@ export function AttachmentCard({
             title="Vista previa PDF"
             aria-label="Vista previa PDF"
             className={`h-8 w-8 rounded-lg flex items-center justify-center cursor-pointer ${
-              isOwn ? 'hover:bg-white/20' : 'hover:bg-slate-200 dark:hover:bg-slate-700'
+              isOwn ? 'hover:bg-[var(--cmj-accent-contrast)]/18' : 'hover:bg-slate-200 dark:hover:bg-slate-700'
             }`}
           >
             <Eye className="h-4 w-4" />
@@ -212,7 +214,7 @@ export function AttachmentCard({
           title="Descargar archivo"
           aria-label="Descargar archivo"
           className={`h-8 w-8 rounded-lg flex items-center justify-center cursor-pointer disabled:opacity-50 ${
-            isOwn ? 'hover:bg-white/20' : 'hover:bg-slate-200 dark:hover:bg-slate-700'
+            isOwn ? 'hover:bg-[var(--cmj-accent-contrast)]/18' : 'hover:bg-slate-200 dark:hover:bg-slate-700'
           }`}
         >
           {downloading ? (
@@ -229,7 +231,7 @@ export function AttachmentCard({
             aria-label="Eliminar archivo"
             className={`h-8 w-8 rounded-lg flex items-center justify-center cursor-pointer transition-colors ${
               isOwn
-                ? 'hover:bg-rose-500 text-white'
+                ? 'hover:bg-rose-500 text-[var(--cmj-accent-contrast)] hover:text-white'
                 : 'text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40'
             }`}
           >

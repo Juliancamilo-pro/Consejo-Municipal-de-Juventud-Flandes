@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { CheckCircle2, AlertCircle, Info, X } from 'lucide-react';
+import { soundSystem } from '../lib/soundSystem';
 
 type ToastVariant = 'success' | 'error' | 'info';
 
@@ -34,6 +35,13 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     (title: string, variant: ToastVariant = 'info', description?: string) => {
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       setToasts((prev) => [...prev.slice(-3), { id, title, variant, description }]);
+      soundSystem.play(
+        variant === 'success'
+          ? 'notifySuccess'
+          : variant === 'error'
+          ? 'notifyError'
+          : 'notifyInfo'
+      );
       window.setTimeout(() => {
         dismiss(id);
       }, 4500);

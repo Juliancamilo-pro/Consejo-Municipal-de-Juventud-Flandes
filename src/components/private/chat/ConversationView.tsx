@@ -594,7 +594,7 @@ export function ConversationView({
               className="hidden sm:flex min-h-[40px] min-w-[40px] rounded-xl text-[var(--cmj-text-muted)] hover:bg-[var(--cmj-surface-muted)] hover:text-[var(--cmj-text)] items-center justify-center cursor-pointer transition-colors"
             >
               {soundEnabled ? (
-                <Volume2 className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
+                <Volume2 className="h-4 w-4 text-[var(--cmj-accent)]" />
               ) : (
                 <VolumeX className="h-4 w-4 text-[var(--cmj-text-muted)]" />
               )}
@@ -608,7 +608,7 @@ export function ConversationView({
             title="Buscar en conversación"
             className={`min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center cursor-pointer transition-colors ${
               searchOpen
-                ? 'bg-emerald-700 text-white'
+                ? 'bg-[var(--cmj-accent)] text-[var(--cmj-accent-contrast)]'
                 : 'text-[var(--cmj-text-muted)] hover:bg-[var(--cmj-surface-muted)] hover:text-[var(--cmj-text)]'
             }`}
           >
@@ -636,7 +636,7 @@ export function ConversationView({
             title="Miembros, fijados, destacados y archivos"
             className={`min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center cursor-pointer transition-colors ${
               infoOpen
-                ? 'bg-emerald-700 text-white'
+                ? 'bg-[var(--cmj-accent)] text-[var(--cmj-accent-contrast)]'
                 : 'text-[var(--cmj-text-muted)] hover:bg-[var(--cmj-surface-muted)] hover:text-[var(--cmj-text)]'
             }`}
           >
@@ -904,6 +904,23 @@ export function ConversationView({
                 );
               })
             )}
+            {typingUsers.length > 0 && (
+              <div className="cmj-msg-enter flex items-center gap-2 px-2 sm:px-3 pt-2">
+                <div className="w-8 shrink-0" aria-hidden="true" />
+                <div className="inline-flex items-center gap-2 rounded-2xl rounded-bl-[4px] border border-[var(--cmj-border)] bg-[var(--cmj-surface)] px-3 py-2 text-xs text-[var(--cmj-text-muted)] shadow-xs">
+                  <span className="inline-flex items-center gap-1" aria-hidden="true">
+                    <span className="h-1.5 w-1.5 rounded-full bg-[var(--cmj-accent)] cmj-typing-dot" />
+                    <span className="h-1.5 w-1.5 rounded-full bg-[var(--cmj-accent)] cmj-typing-dot [animation-delay:0.18s]" />
+                    <span className="h-1.5 w-1.5 rounded-full bg-[var(--cmj-accent)] cmj-typing-dot [animation-delay:0.36s]" />
+                  </span>
+                  <span className="font-medium">
+                    {typingUsers.length === 1
+                      ? `${typingUsers[0].fullName.split(' ')[0]} está escribiendo...`
+                      : `${typingUsers.length} personas escribiendo...`}
+                  </span>
+                </div>
+              </div>
+            )}
           </>
         )}
       </div>
@@ -914,10 +931,14 @@ export function ConversationView({
           type="button"
           onClick={scrollToBottom}
           aria-label="Ir al final"
-          className="absolute bottom-22 right-4 z-20 min-h-[40px] px-3.5 rounded-full bg-[var(--cmj-surface)] border border-[var(--cmj-border)] shadow-md flex items-center gap-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-400 hover:bg-[var(--cmj-surface-muted)] cursor-pointer transition-colors"
+          className="absolute bottom-20 right-4 z-20 min-h-[40px] px-3.5 rounded-full bg-[var(--cmj-surface)]/95 backdrop-blur-md border border-[var(--cmj-border)] shadow-lg flex items-center gap-2 text-xs font-bold text-[var(--cmj-accent)] hover:bg-[var(--cmj-surface-muted)] cursor-pointer transition-all hover:scale-105"
         >
           <ArrowDown className="h-4 w-4" />
-          {unseenBelow > 0 && <span className="font-mono-num">{unseenBelow} nuevos</span>}
+          {unseenBelow > 0 && (
+            <span className="font-mono-num rounded-full bg-[var(--cmj-accent)] text-[var(--cmj-accent-contrast)] px-2 py-0.5 text-[10px]">
+              {unseenBelow} {unseenBelow === 1 ? 'nuevo' : 'nuevos'}
+            </span>
+          )}
         </button>
       )}
 

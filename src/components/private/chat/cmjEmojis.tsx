@@ -200,8 +200,8 @@ export function renderMessageBodyWithEmojis(
       return (
         <span
           key={`mn-${idx}`}
-          className={`font-bold underline decoration-dotted underline-offset-2 ${
-            options?.isOwn ? 'text-amber-200' : 'text-emerald-700 dark:text-emerald-400'
+          className={`font-extrabold underline decoration-dotted underline-offset-2 ${
+            options?.isOwn ? 'text-[var(--cmj-accent-contrast)]' : 'text-[var(--cmj-accent)]'
           }`}
         >
           {part}

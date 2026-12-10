@@ -133,15 +133,15 @@ export function PWAInstallButton({
         onClick={() => void handleClick()}
         title="Instalar aplicación CMJ Flandes en tu celular o computador"
         className={`inline-flex items-center gap-1.5 rounded-xl border font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-          compact ? 'min-h-[38px] px-2.5 py-1.5 text-[11px]' : 'min-h-[40px] px-3 py-2 text-xs'
+          compact ? 'min-h-[38px] px-3 py-1.5 text-xs' : 'min-h-[40px] px-3.5 py-2 text-xs'
         } ${
           isInstallable
-            ? 'border-[var(--cmj-accent)]/35 bg-[var(--cmj-surface-muted)] text-[var(--cmj-accent)] hover:opacity-90'
+            ? 'border-[var(--cmj-accent)]/40 bg-[var(--cmj-surface-muted)] text-[var(--cmj-accent)] hover:border-[var(--cmj-accent)]'
             : 'border-[var(--cmj-border)] bg-[var(--cmj-surface)] text-[var(--cmj-text)] hover:bg-[var(--cmj-surface-muted)]'
         }`}
       >
-        <Download className="h-3.5 w-3.5 shrink-0" />
-        <span className={alwaysShowLabel ? 'inline' : 'hidden sm:inline'}>Instalar app</span>
+        <Download className="h-3.5 w-3.5 text-[var(--cmj-accent)] shrink-0" />
+        <span className={alwaysShowLabel ? 'inline' : 'hidden xl:inline'}>Instalar app</span>
       </button>
 
       {showGuide && (

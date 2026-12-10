@@ -61,10 +61,10 @@ function createMemoryWindow() {
   return { win, store };
 }
 
-test('v1.8.0: changelog registra versión 1.8.0 como release más reciente', () => {
-  assert.equal(APP_VERSION, '1.8.0');
+test('v1.8.0: changelog registra versión actual 3.0.0 como release más reciente', () => {
+  assert.equal(APP_VERSION, '3.0.0');
   const latest = getLatestChangelog();
-  assert.equal(latest.version, '1.8.0');
+  assert.equal(latest.version, '3.0.0');
   assert.ok(latest.highlights.length >= 4);
 });
 

@@ -27,6 +27,7 @@ import {
   processImageWithPreset,
   validateFileMagicBytes,
 } from '../../../lib/mediaProcessor';
+import { soundSystem } from '../../../lib/soundSystem';
 import { registerDraftFlusher, useBusyActivityGuard } from '../../../lib/unsavedChanges';
 import type {
   ChatAttachment,
@@ -420,6 +421,7 @@ export function Composer({
             : p
         )
       );
+      soundSystem.play('uploadSuccess');
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Error al subir archivo.';
       setPendingUploads((prev) =>
@@ -427,6 +429,7 @@ export function Composer({
           p.localId === localId ? { ...p, status: 'error', errorMsg: msg } : p
         )
       );
+      soundSystem.play('uploadError');
       onError(msg);
     }
   };
@@ -470,6 +473,9 @@ export function Composer({
           ? 'text'
           : 'file';
 
+      const previewUrl =
+        cat === 'audio' || cat === 'video' ? URL.createObjectURL(file) : undefined;
+
       setPendingUploads((prev) => [
         ...prev,
         {
@@ -478,6 +484,7 @@ export function Composer({
           fileName: file.name,
           fileSize: file.size,
           kind: initialKind,
+          previewUrl,
           progress: 5,
           status: cat === 'image' ? 'processing' : 'uploading',
         },
@@ -766,8 +773,8 @@ export function Composer({
         const dropped = Array.from(e.dataTransfer.files || []);
         if (dropped.length > 0) setStagedFiles(dropped.slice(0, 8));
       }}
-      className={`relative border-t border-[var(--cmj-border)] bg-[var(--cmj-surface)]/95 backdrop-blur-sm px-2.5 sm:px-4 py-2.5 sm:py-3 space-y-2 transition-colors ${
-        draggingOver ? 'ring-2 ring-inset ring-emerald-500 bg-emerald-50/40 dark:bg-emerald-950/20' : ''
+      className={`relative border-t border-[var(--cmj-border)] bg-[var(--cmj-surface)]/95 backdrop-blur-sm px-2.5 sm:px-4 py-2.5 sm:py-3 pb-safe-bottom space-y-2 transition-colors ${
+        draggingOver ? 'ring-2 ring-inset ring-[var(--cmj-accent)] bg-emerald-50/40 dark:bg-emerald-950/20' : ''
       }`}
     >
       {/* Hidden File Inputs */}
@@ -798,13 +805,13 @@ export function Composer({
       <input
         ref={audioInputRef}
         type="file"
-        accept="audio/*"
+        accept="audio/*,.mp3,.wav,.ogg,.oga,.opus,.aac,.m4a,.flac,.weba,.webm,.aiff,.amr,.3gp"
         multiple
         className="hidden"
         onChange={(e) => {
           const files = Array.from(e.target.files || []);
           e.target.value = '';
-          enqueueFiles(files);
+          if (files.length > 0) setStagedFiles(files.slice(0, 8));
         }}
       />
       <input
@@ -1269,7 +1276,7 @@ export function Composer({
               disabled={sending}
               onClick={handleSubmit}
               aria-label={editingMessage ? 'Guardar cambios' : 'Enviar mensaje'}
-              className="min-h-[44px] min-w-[44px] sm:min-h-[44px] sm:px-4 rounded-2xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0 whitespace-nowrap transition-colors shadow-xs"
+              className="min-h-[44px] min-w-[44px] sm:min-h-[44px] sm:px-4 rounded-2xl bg-[var(--cmj-accent)] hover:bg-[var(--cmj-accent-strong)] text-[var(--cmj-accent-contrast)] text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0 whitespace-nowrap transition-all active:scale-95 shadow-xs"
             >
               {sending ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -1283,10 +1290,13 @@ export function Composer({
           ) : (
             <button
               type="button"
-              onClick={() => setRecordingVoice(true)}
+              onClick={() => {
+                soundSystem.play('click');
+                setRecordingVoice(true);
+              }}
               aria-label="Grabar nota de voz"
               title="Grabar nota de voz"
-              className="min-h-[44px] min-w-[44px] rounded-2xl bg-emerald-700 hover:bg-emerald-800 text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors shadow-xs"
+              className="min-h-[44px] min-w-[44px] rounded-2xl bg-[var(--cmj-accent)] hover:bg-[var(--cmj-accent-strong)] text-[var(--cmj-accent-contrast)] flex items-center justify-center cursor-pointer shrink-0 transition-all active:scale-95 shadow-xs"
             >
               <Mic className="h-4 w-4" />
             </button>

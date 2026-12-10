@@ -147,13 +147,21 @@ export interface ResolvedThemeInfo {
 }
 
 export type UpdateUrgency = 'normal' | 'recommended' | 'critical';
+export type ChangelogChangeType = 'nuevo' | 'mejorado' | 'corregido';
+
+export interface ChangelogChangeItem {
+  type: ChangelogChangeType;
+  text: string;
+}
 
 export interface ChangelogRelease {
   version: string;
   date: string;
   urgency: UpdateUrgency;
+  isCurrent?: boolean;
   title: string;
   highlights: string[];
+  changes?: ChangelogChangeItem[];
 }
 
 export interface AppVersionInfo {

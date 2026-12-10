@@ -1,31 +1,47 @@
+/* ============================================================================
+   EDITAR AQUÍ: DESIGN TOKENS DEL PORTAL CMJ FLANDES (Versión 3.0.0)
+   ============================================================================
+   - Cambia tipografías, colores institucionales, espaciados, radios y sombras
+     en un solo lugar para actualizar toda la aplicación pública y privada.
+   - Los 25 temas festivos sobrescriben dinámicamente --cmj-bg, --cmj-surface,
+     --cmj-accent y afines desde src/components/theme/ThemeProvider.tsx.
+   ============================================================================ */
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *, .theme-dark, .theme-dark *));
 
 @layer base {
   :root {
+    /* EDITAR AQUÍ: Tipografías globales (cargadas en index.html) */
     --font-display: 'Outfit', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     --font-body: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 
-    /* Escala de espaciado base (4px) */
+    /* EDITAR AQUÍ: Escala de espaciado base (4px) */
     --space-1: 0.25rem;
     --space-2: 0.5rem;
     --space-3: 0.75rem;
     --space-4: 1rem;
+    --space-5: 1.25rem;
     --space-6: 1.5rem;
     --space-8: 2rem;
     --space-12: 3rem;
 
-    /* Escala tipográfica cohesiva */
+    /* EDITAR AQUÍ: Escala tipográfica cohesiva */
     --text-page: clamp(1.75rem, 2.5vw, 2.25rem);
     --text-section: clamp(1.1875rem, 1.5vw, 1.5rem);
     --text-body: 0.9375rem;
     --text-secondary: 0.875rem;
 
-    /* Tokens institucionales CMJ Flandes · Puerta de Oro del Tolima */
-    --cmj-bg: #f6f9fb;
+    /* EDITAR AQUÍ: Curvas de animación 60fps */
+    --cmj-ease-smooth: cubic-bezier(0.16, 1, 0.3, 1);
+    --cmj-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+    --cmj-duration-fast: 150ms;
+    --cmj-duration-base: 240ms;
+
+    /* EDITAR AQUÍ: Colores institucionales CMJ Flandes · Puerta de Oro del Tolima */
+    --cmj-bg: #f4f7fb;
     --cmj-surface: #ffffff;
-    --cmj-surface-muted: #f1f5f9;
+    --cmj-surface-muted: #edf2f7;
     --cmj-border: #cbd5e1;
     --cmj-border-soft: #e2e8f0;
     --cmj-text: #0f172a;
@@ -51,23 +67,27 @@
     --cmj-river: #0284c7;
     --cmj-rice-gold: #eab308;
     --cmj-sunset: #ea580c;
+
+    /* EDITAR AQUÍ: Radios, glassmorphism y elevación */
     --cmj-radius-card: 1.375rem;
     --cmj-radius-modal: 1.75rem;
     --cmj-radius-control: 0.75rem;
-    --cmj-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 10px 30px -14px rgba(15, 23, 42, 0.09);
-    --cmj-shadow-elevated: 0 4px 12px rgba(15, 23, 42, 0.06), 0 20px 44px -16px rgba(4, 120, 87, 0.14);
+    --cmj-glass-bg: rgba(255, 255, 255, 0.88);
+    --cmj-glass-border: rgba(203, 213, 225, 0.75);
+    --cmj-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.05), 0 10px 30px -14px rgba(15, 23, 42, 0.08);
+    --cmj-shadow-elevated: 0 6px 16px rgba(15, 23, 42, 0.08), 0 22px 46px -16px rgba(4, 120, 87, 0.16);
   }
 
   .dark {
-    --cmj-bg: #060a13;
-    --cmj-surface: #0e1726;
-    --cmj-surface-muted: #182337;
-    --cmj-border: #334155;
+    --cmj-bg: #070c16;
+    --cmj-surface: #0f172a;
+    --cmj-surface-muted: #172235;
+    --cmj-border: #2a3950;
     --cmj-border-soft: #1e293b;
-    --cmj-text: #f8fafc;
+    --cmj-text: #f1f5f9;
     --cmj-text-muted: #cbd5e1;
     --cmj-accent: #10b981;
-    --cmj-accent-strong: #059669;
+    --cmj-accent-strong: #34d399;
     --cmj-accent-contrast: #022c22;
     --cmj-secondary: #fbbf24;
     --cmj-cyan: #38bdf8;
@@ -78,7 +98,7 @@
     --cmj-hero-bg: #022c22;
     --cmj-banner-bg: #064e3b;
     --cmj-banner-text: #ecfdf5;
-    --cmj-ring: rgba(16, 185, 129, 0.3);
+    --cmj-ring: rgba(16, 185, 129, 0.32);
     --cmj-ring-danger: rgba(244, 63, 94, 0.28);
     --cmj-co-yellow: #facc15;
     --cmj-co-blue: #3b82f6;
@@ -87,8 +107,8 @@
     --cmj-river: #38bdf8;
     --cmj-rice-gold: #facc15;
     --cmj-sunset: #fb923c;
-    --cmj-shadow-card: 0 1px 3px rgba(0, 0, 0, 0.4), 0 14px 32px -14px rgba(0, 0, 0, 0.65);
-    --cmj-shadow-elevated: 0 6px 16px rgba(0, 0, 0, 0.45), 0 24px 48px -18px rgba(16, 185, 129, 0.18);
+    --cmj-shadow-card: 0 1px 3px rgba(0, 0, 0, 0.45), 0 14px 32px -14px rgba(0, 0, 0, 0.7);
+    --cmj-shadow-elevated: 0 6px 16px rgba(0, 0, 0, 0.5), 0 24px 48px -18px rgba(16, 185, 129, 0.2);
   }
 
   html {
@@ -172,6 +192,21 @@
   animation: cmj-typing-dot 1.2s infinite ease-in-out;
 }
 
+@keyframes cmj-msg-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.cmj-msg-enter {
+  animation: cmj-msg-in 210ms var(--cmj-ease-smooth) both;
+}
+
 .cmj-container {
   width: 100%;
   max-width: 1360px;
@@ -200,17 +235,31 @@
 }
 
 .cmj-glass-card {
-  background: rgba(255, 255, 255, 0.78);
+  background: var(--cmj-glass-bg);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
-  border: 1px solid rgba(255, 255, 255, 0.7);
+  border: 1px solid var(--cmj-glass-border);
   border-radius: var(--cmj-radius-card);
   box-shadow: var(--cmj-shadow-card);
+  transition: box-shadow var(--cmj-duration-base) var(--cmj-ease-smooth),
+    border-color var(--cmj-duration-base) var(--cmj-ease-smooth),
+    transform var(--cmj-duration-base) var(--cmj-ease-smooth);
 }
 
 .dark .cmj-glass-card {
   background: rgba(14, 23, 38, 0.76);
   border-color: rgba(148, 163, 184, 0.14);
+}
+
+.cmj-hover-lift {
+  transition: transform var(--cmj-duration-base) var(--cmj-ease-smooth),
+    box-shadow var(--cmj-duration-base) var(--cmj-ease-smooth),
+    border-color var(--cmj-duration-base) var(--cmj-ease-smooth);
+}
+
+.cmj-hover-lift:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--cmj-shadow-elevated);
 }
 
 .cmj-section-card {
@@ -293,13 +342,15 @@ html.cmj-lite-mode .cmj-flandes-pattern {
 }
 
 .cmj-glass {
-  background: rgba(255, 255, 255, 0.84);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: rgba(255, 255, 255, 0.9);
+  background: color-mix(in srgb, var(--cmj-surface) 90%, transparent);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
 }
 
 .dark .cmj-glass {
-  background: rgba(8, 13, 24, 0.84);
+  background: rgba(15, 23, 42, 0.9);
+  background: color-mix(in srgb, var(--cmj-surface) 90%, transparent);
 }
 
 .cmj-btn-primary {

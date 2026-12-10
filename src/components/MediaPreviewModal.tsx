@@ -18,6 +18,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { AudioPlayer } from './AudioPlayer';
 
 export interface PreviewMediaPayload {
   title: string;
@@ -53,6 +54,7 @@ export function MediaPreviewModal({
     Array<{ kind: 'heading' | 'paragraph'; text: string } | { kind: 'table'; rows: string[][] }> | null
   >(null);
   const [loadingDoc, setLoadingDoc] = useState(false);
+  const [videoError, setVideoError] = useState(false);
 
   const touchStartX = useRef<number | null>(null);
 
@@ -68,6 +70,7 @@ export function MediaPreviewModal({
     setTextContent(null);
     setSheetRows(null);
     setDocxBlocks(null);
+    setVideoError(false);
 
     if (!item || item.mediaType !== 'document') return;
 
@@ -214,7 +217,9 @@ export function MediaPreviewModal({
   const isAudio =
     item?.mediaType === 'audio' ||
     Boolean(item?.mimeType?.startsWith('audio/')) ||
-    /\.(mp3|wav|ogg|m4a|flac)$/i.test(item?.fileName || '');
+    /\.(mp3|wav|ogg|oga|opus|aac|m4a|flac|weba|aiff|aif|amr|3ga)$/i.test(
+      item?.fileName || item?.url || ''
+    );
 
   return (
     <AnimatePresence>
@@ -337,14 +342,17 @@ export function MediaPreviewModal({
               )}
 
               {isAudio && (
-                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 flex flex-col items-center gap-4">
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8 flex flex-col items-center gap-4">
                   <div className="h-14 w-14 rounded-2xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 flex items-center justify-center">
                     <Music className="h-7 w-7" />
                   </div>
-                  <p className="text-sm font-bold text-slate-900 dark:text-white">
-                    {item.fileName || item.title}
-                  </p>
-                  <audio controls src={item.url} className="w-full max-w-md" />
+                  <div className="w-full max-w-md">
+                    <AudioPlayer
+                      src={item.url}
+                      title={item.fileName || item.title}
+                      mimeType={item.mimeType}
+                    />
+                  </div>
                 </div>
               )}
 
@@ -361,12 +369,33 @@ export function MediaPreviewModal({
               )}
 
               {item.mediaType === 'video' && !isAudio && !isEmbedVideo && (
+                videoError ? (
+                  <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 text-center space-y-3">
+                    <p className="text-sm font-bold text-slate-900 dark:text-white">
+                      Tu navegador no admite reproducción directa para este formato de video.
+                    </p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Puedes descargar el archivo y reproducirlo en tu dispositivo.
+                    </p>
+                    <a
+                      href={item.url}
+                      download={item.fileName || true}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
+                    >
+                      <Download className="h-4 w-4" />
+                      Descargar video
+                    </a>
+                  </div>
+                ) : (
                 <div className="relative rounded-2xl overflow-hidden bg-black">
                   <video
                     ref={videoRef}
                     src={item.url}
                     poster={item.thumbnailUrl}
                     playsInline
+                    onError={() => setVideoError(true)}
                     onTimeUpdate={() => {
                       const v = videoRef.current;
                       if (v && v.duration) setProgress((v.currentTime / v.duration) * 100);
@@ -444,6 +473,7 @@ export function MediaPreviewModal({
                     </button>
                   </div>
                 </div>
+                )
               )}
 
               {item.mediaType === 'pdf' && (
